@@ -4,14 +4,24 @@ All specs, contracts, database schemas, and TypeScript symbols across `cilqe-aut
 
 ## Core Supply Concepts (Pipeline A)
 
-- **Blank Template (`BlankTemplate`):** A print-ready physical POD product definition (e.g., 11oz ceramic mug, unisex t-shirt) linking a vendor catalog item (`GelatoProductUid`), blank mockup imagery, supported variants, and exact **Print Areas**.
+- **Blank Template (`BlankTemplate`):** A provider-agnostic physical POD product definition (e.g., 11oz ceramic mug, unisex t-shirt) identified by `(provider, externalTemplateId)`, holding `version`, canonical `contentHash`, lifecycle `status` (`DRAFT` | `ACTIVE` | `NEEDS_REVIEW` | `ARCHIVED`), mirrored `PreviewAsset` imagery, **Template Variants**, and **Print Areas**.
+- **Blank Template Revision (`BlankTemplateRevision`):** An immutable append-only snapshot and structured diff (`priceChanges`, `variantsAdded`/`Removed`, `printAreaChanges`, `breakingPrintChange`) recorded whenever a `BlankTemplate`'s `contentHash` changes.
+- **Provider ID (`ProviderId`):** Canonical identifier of an integrated POD supplier (`gelato` as the first provider), resolved behind a `ProviderTemplateAdapter` port.
+- **Provider Template Adapter (`ProviderTemplateAdapter`):** Clean Architecture domain port for fetching external blank templates and unit base costs without leaking vendor DTOs into `domain/`.
+- **Template Variant (`TemplateVariant`):** A purchasable configuration (e.g., `White - M`, lifecycle `ACTIVE` | `DISCONTINUED`) belonging to a `BlankTemplate`, binding `externalVariantId`, `externalProductUid` (`GelatoProductUid` for Gelato), options, per-market **Market Prices**, and variant-specific **Print Areas**.
+- **Market Price (`MarketPrice`):** A `(country, currency, unitCostCents)` cost entry attached to a `TemplateVariant`, enabling multi-region pricing without overwriting other markets.
 - **Gelato Product UID (`GelatoProductUid`):** The canonical external product identifier in Gelato's catalog API mapped via an Anti-Corruption Layer.
-- **Print Area (`PrintArea`):** A named printable surface (`front`, `back`, `wraparound`) with physical dimensions, minimum required DPI (`>= 300`), bleed margin, and safe-zone coordinates.
+- **Preview Asset (`PreviewAsset`):** A mirrored copy of a vendor blank preview image stored in MinIO/S3 by content hash (`storageKey`, `contentHash`, `mimeType`) so expiring vendor URLs never break Dashboard previews.
+- **Ingestion Run (`IngestionRun`):** A tracked batch execution (`TemplateIngestionWorkflow`) importing one or more external templates, reporting `RUNNING`, `COMPLETED`, `PARTIAL_SUCCESS`, or `FAILED` with per-template results.
+- **Print Area (`PrintArea`):** A named printable surface (`front`, `back`, `wraparound`) with `placeholderName` (e.g., `ImageFront`), physical dimensions, minimum required DPI (`>= 300`), bleed margin, and safe-zone coordinates.
 - **Artwork Package (`ArtworkPackage`):** A versioned bundle of generated or batch-processed print files validated against a target `PrintArea` (DPI, color profile, aspect ratio, transparency/bleed).
 - **Product Draft (`ProductDraft`):** A candidate product combining a `BlankTemplate`, an `ArtworkPackage`, rendered multi-angle mockups, and SEO copy, awaiting HITL approval before Shopify sync.
 
-## Governance & HITL Concepts
+## Governance, Identity & HITL Concepts
 
+- **Operator Identity (`OperatorIdentity`):** Authenticated internal control-plane user managed by `services/identity`, carrying canonical `userId`, `email`, `roles[]` (`Role`), optional unique `slackUserId`, and `isActive`.
+- **Role (`Role`):** Authorization level (`admin` | `operator` | `viewer`) enforced across `apps/dashboard`, backend Fastify services via `@cilqe/auth`, and Slack HITL actions.
+- **Internal Auth Token (`InternalAuthToken`):** Short-lived (`<= 300s`) EdDSA-signed JWT (`OperatorClaims`) minted by `services/identity` for the Next.js BFF to authenticate calls to backend microservices.
 - **Review Item (`ReviewItem`):** A staged artifact (`ProductDraft` or `CampaignPackage`) queued in `staging-hitl` for human approval via `apps/dashboard` or Slack interactive messages.
 - **Review Version (`ReviewVersion`):** Monotonically increasing integer version on a `ReviewItem`. Every HITL decision (`APPROVE`, `REJECT`, `REQUEST_CHANGES`) MUST bind to an exact `(reviewId, version)` to prevent stale approvals.
 
