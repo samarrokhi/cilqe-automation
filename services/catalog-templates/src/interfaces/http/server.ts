@@ -1,60 +1,273 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import {
-  validateCreateBlankTemplateRequest,
-  type BlankTemplateDto,
-} from '@cilqe/generated-types';
-import type { BlankTemplateRepository } from '../../domain/ports/blank-template.repository.js';
+  DEFAULT_JWT_AUDIENCE,
+  DEFAULT_JWT_ISSUER,
+  createFastifyAuthGuard,
+} from '@cilqe/auth';
 import {
-  CreateBlankTemplateUseCase,
-  type BlankTemplateRecord,
-} from '../../application/use-cases/create-blank-template.use-case.js';
+  validateIngestTemplatesRequest,
+  validateUpdateBlankTemplateRequest,
+  type BlankTemplateStatus,
+  type ProviderId,
+} from '@cilqe/generated-types';
+import { resolveProviderConfig } from '@cilqe/observability';
+import { GetBlankTemplateUseCase } from '../../application/use-cases/get-blank-template.use-case.js';
+import { GetIngestionRunUseCase } from '../../application/use-cases/get-ingestion-run.use-case.js';
 import { ListBlankTemplatesUseCase } from '../../application/use-cases/list-blank-templates.use-case.js';
+import { ListTemplateRevisionsUseCase } from '../../application/use-cases/list-template-revisions.use-case.js';
+import { StartTemplateIngestionUseCase } from '../../application/use-cases/start-template-ingestion.use-case.js';
+import { UpdateBlankTemplateUseCase } from '../../application/use-cases/update-blank-template.use-case.js';
+import type { AssetMirrorPort } from '../../domain/ports/asset-mirror.port.js';
+import type { BlankTemplateRepository } from '../../domain/ports/blank-template.repository.js';
+import type { IngestionRunRepository } from '../../domain/ports/ingestion-run.repository.js';
+import type { ProviderTemplateAdapter } from '../../domain/ports/provider-template.adapter.js';
+import type { TemplateIngestionDispatcherPort } from '../../domain/ports/template-ingestion.dispatcher.js';
+import { GelatoTemplateAdapter } from '../../infrastructure/adapters/gelato/gelato-template.adapter.js';
+import { MinioAssetMirrorAdapter } from '../../infrastructure/adapters/storage/minio-asset-mirror.adapter.js';
+import { MockAssetMirrorAdapter } from '../../infrastructure/adapters/storage/mock-asset-mirror.adapter.js';
+import { InMemoryIngestionRunRepository } from '../../infrastructure/persistence/in-memory-blank-template.repository.js';
+import { createCatalogTemplateIngestionActivities } from '../temporal/catalog-ingestion.activities.js';
+import { InProcessIngestionDispatcher } from '../temporal/in-process-ingestion.dispatcher.js';
+
+export interface CatalogAuthConfig {
+  readonly publicKeyPem?: string;
+  readonly jwksUrl?: string;
+  readonly allowMockKey?: boolean;
+}
 
 export interface BuildServerDeps {
-  repository: BlankTemplateRepository;
+  readonly repository: BlankTemplateRepository;
+  readonly runRepository?: IngestionRunRepository;
+  readonly dispatcher?: TemplateIngestionDispatcherPort;
+  readonly auth?: CatalogAuthConfig;
 }
 
-function toBlankTemplateDto(record: BlankTemplateRecord): BlankTemplateDto {
-  return {
-    ...record,
-    printAreas: record.printAreas as BlankTemplateDto['printAreas'],
-  };
-}
+const VALID_PROVIDERS = new Set<ProviderId>(['gelato']);
+const VALID_STATUSES = new Set<BlankTemplateStatus>([
+  'DRAFT',
+  'ACTIVE',
+  'NEEDS_REVIEW',
+  'ARCHIVED',
+]);
 
 export function buildServer(deps: BuildServerDeps): FastifyInstance {
   const app = Fastify({ logger: false });
-  const createTemplate = new CreateBlankTemplateUseCase(deps.repository);
+  const providerConfig = resolveProviderConfig();
+
+  const runRepository = deps.runRepository ?? new InMemoryIngestionRunRepository();
+  let dispatcher = deps.dispatcher;
+  if (!dispatcher) {
+    const adapters = new Map<ProviderId, ProviderTemplateAdapter>([
+      ['gelato', new GelatoTemplateAdapter({ mode: providerConfig.mode })],
+    ]);
+    const assetMirror: AssetMirrorPort =
+      providerConfig.mode === 'mock'
+        ? new MockAssetMirrorAdapter()
+        : new MinioAssetMirrorAdapter();
+    const activities = createCatalogTemplateIngestionActivities({
+      adapters,
+      assetMirror,
+      templateRepository: deps.repository,
+      runRepository,
+    });
+    dispatcher = new InProcessIngestionDispatcher(activities);
+  }
+
+  const startIngestion = new StartTemplateIngestionUseCase(runRepository, dispatcher);
+  const getIngestionRun = new GetIngestionRunUseCase(runRepository);
   const listTemplates = new ListBlankTemplatesUseCase(deps.repository);
+  const getTemplate = new GetBlankTemplateUseCase(deps.repository);
+  const updateTemplate = new UpdateBlankTemplateUseCase(deps.repository);
+  const listRevisions = new ListTemplateRevisionsUseCase(deps.repository);
+
+  const publicKeyPem = deps.auth?.publicKeyPem ?? process.env.INTERNAL_JWT_PUBLIC_KEY;
+  const jwksUrl = deps.auth?.jwksUrl ?? process.env.INTERNAL_JWT_JWKS_URL;
+  const allowMockKey = deps.auth?.allowMockKey ?? providerConfig.mode === 'mock';
+
+  const baseAuthConfig = {
+    issuer: DEFAULT_JWT_ISSUER,
+    audience: DEFAULT_JWT_AUDIENCE,
+    allowMockKey,
+    ...(publicKeyPem !== undefined ? { publicKeyPem } : {}),
+    ...(jwksUrl !== undefined ? { jwksUrl } : {}),
+  };
+
+  const viewerOrAboveGuard = createFastifyAuthGuard({
+    ...baseAuthConfig,
+    allowedRoles: ['viewer', 'operator', 'admin'],
+  });
+  const operatorOrAdminGuard = createFastifyAuthGuard({
+    ...baseAuthConfig,
+    allowedRoles: ['operator', 'admin'],
+  });
 
   app.get('/health', async () => ({
     status: 'ok',
     service: 'catalog-templates',
   }));
 
-  app.get('/v1/blank-templates', async () => {
-    const records = await listTemplates.execute();
-    return { items: records.map(toBlankTemplateDto) };
-  });
+  app.post<{ Params: { provider: string } }>(
+    '/v1/providers/:provider/ingest-templates',
+    { preHandler: operatorOrAdminGuard },
+    async (request, reply) => {
+      const provider = request.params.provider.trim().toLowerCase() as ProviderId;
+      if (!VALID_PROVIDERS.has(provider)) {
+        return reply.status(400).send({
+          code: 'UNSUPPORTED_PROVIDER',
+          message: `Unsupported POD provider: ${request.params.provider}`,
+        });
+      }
 
-  app.post('/v1/blank-templates', async (request, reply) => {
-    const validation = validateCreateBlankTemplateRequest(request.body);
-    if (!validation.ok || !validation.data) {
-      return reply.status(400).send({
-        code: 'CONTRACT_VALIDATION_ERROR',
-        message: 'Request body failed CreateBlankTemplateRequest schema validation.',
+      const validation = validateIngestTemplatesRequest(request.body);
+      if (!validation.ok || !validation.data) {
+        return reply.status(400).send({
+          code: 'CONTRACT_VALIDATION_ERROR',
+          message: 'Request body failed IngestTemplatesRequest schema validation.',
+        });
+      }
+
+      const overwriteOverrides = validation.data.overwritePlacementOverrides ?? false;
+      const isAdmin = request.actor?.roles.includes('admin') ?? false;
+      if (overwriteOverrides && !isAdmin) {
+        return reply.status(403).send({
+          code: 'FORBIDDEN_OVERRIDE_FLAG',
+          message: 'Only admin operators may pass overwritePlacementOverrides=true.',
+        });
+      }
+
+      const rawIdem = request.headers['idempotency-key'];
+      const idempotencyKey = typeof rawIdem === 'string' ? rawIdem : undefined;
+
+      const result = await startIngestion.execute({
+        provider,
+        templateIds: validation.data.templateIds,
+        overwritePlacementOverrides: overwriteOverrides,
+        requestedBy: request.actor?.sub ?? 'unknown',
+        ...(validation.data.country !== undefined ? { country: validation.data.country } : {}),
+        ...(validation.data.currency !== undefined ? { currency: validation.data.currency } : {}),
+        ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
       });
-    }
 
-    const result = await createTemplate.execute(validation.data);
-    if (!result.ok) {
-      return reply.status(400).send({
-        code: result.error.code,
-        message: result.error.message,
+      if (!result.ok) {
+        const status = result.error.code === 'IDEMPOTENCY_KEY_CONFLICT' ? 409 : 400;
+        return reply.status(status).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+
+      return reply.status(202).send(result.value);
+    },
+  );
+
+  app.get<{ Params: { runId: string } }>(
+    '/v1/ingestion-runs/:runId',
+    { preHandler: viewerOrAboveGuard },
+    async (request, reply) => {
+      const result = await getIngestionRun.execute(request.params.runId);
+      if (!result.ok) {
+        return reply.status(404).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+      return reply.status(200).send(result.value);
+    },
+  );
+
+  app.get<{ Querystring: { provider?: string; status?: string } }>(
+    '/v1/blank-templates',
+    { preHandler: viewerOrAboveGuard },
+    async (request, reply) => {
+      const rawProvider = request.query.provider?.trim().toLowerCase();
+      const rawStatus = request.query.status?.trim().toUpperCase();
+
+      if (rawProvider && !VALID_PROVIDERS.has(rawProvider as ProviderId)) {
+        return reply.status(400).send({
+          code: 'INVALID_FILTER',
+          message: `Unsupported provider filter: ${rawProvider}`,
+        });
+      }
+      if (rawStatus && !VALID_STATUSES.has(rawStatus as BlankTemplateStatus)) {
+        return reply.status(400).send({
+          code: 'INVALID_FILTER',
+          message: `Unsupported status filter: ${rawStatus}`,
+        });
+      }
+
+      const items = await listTemplates.execute({
+        ...(rawProvider ? { provider: rawProvider as ProviderId } : {}),
+        ...(rawStatus ? { status: rawStatus as BlankTemplateStatus } : {}),
       });
-    }
+      return reply.status(200).send({ items });
+    },
+  );
 
-    return reply.status(201).send(toBlankTemplateDto(result.value));
-  });
+  app.get<{ Params: { id: string } }>(
+    '/v1/blank-templates/:id',
+    { preHandler: viewerOrAboveGuard },
+    async (request, reply) => {
+      const result = await getTemplate.execute(request.params.id);
+      if (!result.ok) {
+        return reply.status(404).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+      return reply.status(200).send(result.value);
+    },
+  );
+
+  app.patch<{ Params: { id: string } }>(
+    '/v1/blank-templates/:id',
+    { preHandler: operatorOrAdminGuard },
+    async (request, reply) => {
+      const validation = validateUpdateBlankTemplateRequest(request.body);
+      if (!validation.ok || !validation.data) {
+        return reply.status(400).send({
+          code: 'CONTRACT_VALIDATION_ERROR',
+          message: 'Request body failed UpdateBlankTemplateRequest schema validation.',
+        });
+      }
+
+      const result = await updateTemplate.execute({
+        ...validation.data,
+        id: request.params.id,
+        actorId: request.actor?.sub ?? 'unknown',
+        isAdmin: request.actor?.roles.includes('admin') ?? false,
+      });
+
+      if (!result.ok) {
+        const status =
+          result.error.code === 'FORBIDDEN_ARCHIVE'
+            ? 403
+            : result.error.code === 'TEMPLATE_NOT_FOUND'
+              ? 404
+              : 400;
+        return reply.status(status).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+
+      return reply.status(200).send(result.value);
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/v1/blank-templates/:id/revisions',
+    { preHandler: viewerOrAboveGuard },
+    async (request, reply) => {
+      const result = await listRevisions.execute(request.params.id);
+      if (!result.ok) {
+        return reply.status(404).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+      return reply.status(200).send({ items: result.value });
+    },
+  );
 
   return app;
 }

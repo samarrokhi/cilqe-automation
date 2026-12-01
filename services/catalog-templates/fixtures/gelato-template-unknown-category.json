@@ -1,0 +1,22 @@
+{
+  "id": "gelato-tpl-unknown",
+  "templateName": "Specialty Acrylic Desk Plaque",
+  "title": "Specialty Acrylic Desk Plaque",
+  "previewUrl": "https://s3.gelato.mock/previews/broken-preview-plaque.png",
+  "variants": [
+    {
+      "id": "gelato-var-plaque-1",
+      "title": "Clear / 5x7",
+      "productUid": "specialty_plaque_5x7_clear",
+      "variantOptions": [{ "name": "Size", "value": "5x7" }],
+      "imagePlaceholders": [
+        {
+          "name": "ImageFront",
+          "printArea": "front",
+          "width": 127.0,
+          "height": 177.8
+        }
+      ]
+    }
+  ]
+}

@@ -1,11 +1,11 @@
 # Feature Spec 001: Gelato Template Ingestion (Provider-Agnostic Supply Foundation)
 
-- **Status:** Draft
+- **Status:** Approved
 - **Owner:** Catalog / Platform
 - **Affected Bounded Contexts:** `catalog-templates`, `workflows`, `dashboard`
 - **Related ADRs:** [0002-provider-agnostic-template-ingestion](../../architecture/0002-provider-agnostic-template-ingestion.md), [0003-dashboard-auth-and-internal-jwt](../../architecture/0003-dashboard-auth-and-internal-jwt.md)
 - **Auth Dependency:** [002-dashboard-auth](../002-dashboard-auth/spec.md) (`@cilqe/auth` JWT identity & RBAC)
-- **Beads Epic:** TBD (create upon spec approval)
+- **Beads Epic:** `cilqe-di9`
 
 ---
 

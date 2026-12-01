@@ -1,0 +1,36 @@
+{
+  "mug_product_msku_11oz_white": {
+    "US:USD": [
+      { "productUid": "mug_product_msku_11oz_white", "country": "US", "currency": "USD", "quantity": 1, "price": 4.95 },
+      { "productUid": "mug_product_msku_11oz_white", "country": "US", "currency": "USD", "quantity": 10, "price": 4.45 }
+    ],
+    "DE:EUR": [
+      { "productUid": "mug_product_msku_11oz_white", "country": "DE", "currency": "EUR", "quantity": 1, "price": 4.6 }
+    ]
+  },
+  "apparel_product_gca_t-shirt_black_m": {
+    "US:USD": [
+      { "productUid": "apparel_product_gca_t-shirt_black_m", "country": "US", "currency": "USD", "quantity": 1, "price": 12.49 },
+      { "productUid": "apparel_product_gca_t-shirt_black_m", "country": "US", "currency": "USD", "quantity": 25, "price": 10.99 }
+    ],
+    "DE:EUR": [
+      { "productUid": "apparel_product_gca_t-shirt_black_m", "country": "DE", "currency": "EUR", "quantity": 1, "price": 11.8 }
+    ]
+  },
+  "apparel_product_gca_t-shirt_white_l": {
+    "US:USD": [
+      { "productUid": "apparel_product_gca_t-shirt_white_l", "country": "US", "currency": "USD", "quantity": 1, "price": 10.95 }
+    ],
+    "DE:EUR": [
+      { "productUid": "apparel_product_gca_t-shirt_white_l", "country": "DE", "currency": "EUR", "quantity": 1, "price": 10.2 }
+    ]
+  },
+  "specialty_plaque_5x7_clear": {
+    "US:USD": [
+      { "productUid": "specialty_plaque_5x7_clear", "country": "US", "currency": "USD", "quantity": 1, "price": 8.75 }
+    ],
+    "DE:EUR": [
+      { "productUid": "specialty_plaque_5x7_clear", "country": "DE", "currency": "EUR", "quantity": 1, "price": 8.15 }
+    ]
+  }
+}

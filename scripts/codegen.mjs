@@ -41,54 +41,65 @@ async function generateOpenApi(outDir) {
 }
 
 async function generateJsonSchemas(outDir) {
-  const schemaPath = path.join(ROOT, 'contracts', 'jsonschema', 'domain-primitives.json');
-  const raw = await fs.readFile(schemaPath, 'utf8');
-  const schema = JSON.parse(raw);
-
+  const jsonSchemaDir = path.join(ROOT, 'contracts', 'jsonschema');
   const targetDir = path.join(outDir, 'schemas');
   await ensureDir(targetDir);
 
-  const chunks = [];
-  for (const [defName, defSchema] of Object.entries(schema.definitions ?? {})) {
-    const compiled = await compile(
-      {
-        $schema: schema.$schema,
-        title: defName,
-        definitions: schema.definitions,
-        ...defSchema,
-      },
-      defName,
-      {
-        bannerComment: '',
-        unreachableDefinitions: false,
-        declareExternallyReferenced: false,
-      },
-    );
-    chunks.push(compiled.trim());
-  }
+  const files = (await fs.readdir(jsonSchemaDir)).filter((f) => f.endsWith('.json')).sort();
+  const exports = [];
+  const schemasByFile = {};
 
-  // Deduplicate repeated exported type/interface definitions if $ref pulled PrintArea in twice
-  const seen = new Set();
-  const deduped = [];
-  for (const chunk of chunks) {
-    const blocks = chunk.split(/\n(?=export (?:interface|type) )/);
-    for (const block of blocks) {
-      const match = block.match(/^export (?:interface|type) ([A-Za-z0-9_]+)/);
-      if (match) {
-        if (seen.has(match[1])) continue;
-        seen.add(match[1]);
-      }
-      deduped.push(block);
+  for (const file of files) {
+    const base = file.replace(/\.json$/, '');
+    const schemaPath = path.join(jsonSchemaDir, file);
+    const raw = await fs.readFile(schemaPath, 'utf8');
+    const schema = JSON.parse(raw);
+
+    const chunks = [];
+    for (const [defName, defSchema] of Object.entries(schema.definitions ?? {})) {
+      const compiled = await compile(
+        {
+          $schema: schema.$schema,
+          title: defName,
+          definitions: schema.definitions,
+          ...defSchema,
+        },
+        defName,
+        {
+          bannerComment: '',
+          unreachableDefinitions: false,
+          declareExternallyReferenced: false,
+        },
+      );
+      chunks.push(compiled.trim());
     }
+
+    // Deduplicate repeated exported type/interface definitions pulled via $ref
+    const seen = new Set();
+    const deduped = [];
+    for (const chunk of chunks) {
+      const blocks = chunk.split(/\n(?=export (?:interface|type) )/);
+      for (const block of blocks) {
+        const match = block.match(/^export (?:interface|type) ([A-Za-z0-9_]+)/);
+        if (match) {
+          if (seen.has(match[1])) continue;
+          seen.add(match[1]);
+        }
+        deduped.push(block);
+      }
+    }
+
+    await fs.writeFile(
+      path.join(targetDir, `${base}.ts`),
+      HEADER + deduped.join('\n\n') + '\n',
+      'utf8',
+    );
+
+    exports.push(`export * from './schemas/${base}.js';`);
+    schemasByFile[file] = { base, schema };
   }
 
-  await fs.writeFile(
-    path.join(targetDir, 'domain-primitives.ts'),
-    HEADER + deduped.join('\n\n') + '\n',
-    'utf8',
-  );
-
-  return schema;
+  return { exports, schemasByFile };
 }
 
 async function generateAsyncApiEvents(outDir) {
@@ -118,23 +129,72 @@ async function generateAsyncApiEvents(outDir) {
   );
 }
 
-async function generateValidators(outDir, domainPrimitivesSchema) {
-  const schemaLiteral = JSON.stringify(domainPrimitivesSchema, null, 2);
+const VALIDATOR_EXPORTS = [
+  { file: 'domain-primitives.json', base: 'domain-primitives', def: 'PrintArea' },
+  { file: 'domain-primitives.json', base: 'domain-primitives', def: 'BlankTemplateDto' },
+  { file: 'domain-primitives.json', base: 'domain-primitives', def: 'IngestTemplatesRequest' },
+  { file: 'domain-primitives.json', base: 'domain-primitives', def: 'UpdateBlankTemplateRequest' },
+  { file: 'domain-primitives.json', base: 'domain-primitives', def: 'IngestionRunDto' },
+  { file: 'domain-primitives.json', base: 'domain-primitives', def: 'BlankTemplateRevisionDto' },
+  { file: 'auth.json', base: 'auth', def: 'UserProfileDto' },
+  { file: 'auth.json', base: 'auth', def: 'CreateUserRequest' },
+  { file: 'auth.json', base: 'auth', def: 'UpdateUserRolesRequest' },
+  { file: 'auth.json', base: 'auth', def: 'LinkSlackUserRequest' },
+  { file: 'auth.json', base: 'auth', def: 'InternalTokenResponse' },
+];
+
+async function generateValidators(outDir, schemasByFile) {
+  const activeExports = VALIDATOR_EXPORTS.filter(
+    (item) => schemasByFile[item.file]?.schema?.definitions?.[item.def],
+  );
+
+  const importsByBase = new Map();
+  for (const item of activeExports) {
+    const list = importsByBase.get(item.base) ?? [];
+    list.push(item.def);
+    importsByBase.set(item.base, list);
+  }
+
+  const typeImportLines = [...importsByBase.entries()]
+    .map(
+      ([base, defs]) =>
+        `import type {\n  ${defs.join(',\n  ')},\n} from './schemas/${base}.js';`,
+    )
+    .join('\n');
+
+  const schemaEntries = Object.entries(schemasByFile).sort(([a], [b]) => a.localeCompare(b));
+  const schemaDecls = schemaEntries
+    .map(([file, { base }]) => {
+      const constName = `${toUpperSnakeCase(base)}_SCHEMA`;
+      return `const ${constName} = ${JSON.stringify(schemasByFile[file].schema, null, 2)} as const;`;
+    })
+    .join('\n\n');
+
+  const addSchemaLines = schemaEntries
+    .map(([file, { base }]) => {
+      const constName = `${toUpperSnakeCase(base)}_SCHEMA`;
+      return `ajv.addSchema(${constName}, '${file}');`;
+    })
+    .join('\n');
+
+  const validatorLines = activeExports
+    .map(
+      (item) =>
+        `export const validate${item.def} = makeValidator<${item.def}>('${item.file}', '${item.def}');`,
+    )
+    .join('\n');
+
   const content = `${HEADER}import { Ajv, type ErrorObject } from 'ajv';
 import addFormatsModule from 'ajv-formats';
-import type {
-  BlankTemplateDto,
-  CreateBlankTemplateRequest,
-  PrintArea,
-} from './schemas/domain-primitives.js';
+${typeImportLines}
 
 const addFormats = addFormatsModule as unknown as (ajv: Ajv) => Ajv;
 
-const DOMAIN_PRIMITIVES_SCHEMA = ${schemaLiteral} as const;
+${schemaDecls}
 
 const ajv = new Ajv({ allErrors: true, strict: false });
 addFormats(ajv);
-ajv.addSchema(DOMAIN_PRIMITIVES_SCHEMA, 'domain-primitives.json');
+${addSchemaLines}
 
 export interface ValidationOutcome<T> {
   ok: boolean;
@@ -142,10 +202,10 @@ export interface ValidationOutcome<T> {
   errors?: ErrorObject[];
 }
 
-function makeValidator<T>(defName: string) {
-  const validate = ajv.getSchema<T>(\`domain-primitives.json#/definitions/\${defName}\`);
+function makeValidator<T>(schemaFile: string, defName: string) {
+  const validate = ajv.getSchema<T>(\`\${schemaFile}#/definitions/\${defName}\`);
   if (!validate) {
-    throw new Error(\`Missing compiled schema definition: \${defName}\`);
+    throw new Error(\`Missing compiled schema definition: \${schemaFile}#\${defName}\`);
   }
   return (input: unknown): ValidationOutcome<T> => {
     if (validate(input)) {
@@ -155,11 +215,7 @@ function makeValidator<T>(defName: string) {
   };
 }
 
-export const validatePrintArea = makeValidator<PrintArea>('PrintArea');
-export const validateBlankTemplateDto = makeValidator<BlankTemplateDto>('BlankTemplateDto');
-export const validateCreateBlankTemplateRequest = makeValidator<CreateBlankTemplateRequest>(
-  'CreateBlankTemplateRequest',
-);
+${validatorLines}
 `;
   await fs.writeFile(path.join(outDir, 'validators.ts'), content, 'utf8');
 }
@@ -168,21 +224,25 @@ function toCamelCase(str) {
   return str.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
 }
 
+function toUpperSnakeCase(str) {
+  return str.replace(/-/g, '_').toUpperCase();
+}
+
 async function main() {
   const outDir = parseArgs(process.argv.slice(2));
   await fs.rm(outDir, { recursive: true, force: true });
   await ensureDir(outDir);
 
   const openapiExports = await generateOpenApi(outDir);
-  const domainSchema = await generateJsonSchemas(outDir);
+  const { exports: jsonSchemaExports, schemasByFile } = await generateJsonSchemas(outDir);
   await generateAsyncApiEvents(outDir);
-  await generateValidators(outDir, domainSchema);
+  await generateValidators(outDir, schemasByFile);
 
   const indexContent = [
     HEADER.trimEnd(),
     '',
     ...openapiExports,
-    "export * from './schemas/domain-primitives.js';",
+    ...jsonSchemaExports,
     "export * from './events/events.js';",
     "export * from './validators.js';",
     '',

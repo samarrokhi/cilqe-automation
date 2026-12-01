@@ -16,6 +16,8 @@ RUN pnpm --filter @cilqe/dashboard... build
 
 FROM node:24-alpine AS runtime
 ENV NODE_ENV=production
+ENV HOSTNAME=0.0.0.0
+ENV PORT=3000
 WORKDIR /app
 COPY --from=build /app/apps/dashboard/.next/standalone ./
 COPY --from=build /app/apps/dashboard/.next/static ./apps/dashboard/.next/static

@@ -1,0 +1,10 @@
+.git
+.beads
+node_modules
+**/node_modules
+**/.next
+**/dist
+**/.turbo
+playwright-report
+test-results
+coverage

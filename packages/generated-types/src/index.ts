@@ -1,6 +1,8 @@
 /* AUTO-GENERATED — DO NOT EDIT MANUALLY. Update contracts/ and run pnpm contracts:codegen. */
 
 export * as catalogTemplatesApi from './openapi/catalog-templates.js';
+export * as identityApi from './openapi/identity.js';
+export * from './schemas/auth.js';
 export * from './schemas/domain-primitives.js';
 export * from './events/events.js';
 export * from './validators.js';

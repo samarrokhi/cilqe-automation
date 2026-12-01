@@ -1,0 +1,26 @@
+{
+  "id": "gelato-tpl-mug-11oz",
+  "templateName": "Classic 11oz White Ceramic Mug",
+  "title": "Classic 11oz White Ceramic Mug",
+  "description": "Dishwasher-safe 11oz white ceramic mug with wraparound sublimation print.",
+  "previewUrl": "https://s3.gelato.mock/previews/gelato-tpl-mug-11oz.png",
+  "variants": [
+    {
+      "id": "gelato-var-mug-white-11oz",
+      "title": "White / 11oz",
+      "productUid": "mug_product_msku_11oz_white",
+      "variantOptions": [
+        { "name": "Color", "value": "White" },
+        { "name": "Size", "value": "11oz" }
+      ],
+      "imagePlaceholders": [
+        {
+          "name": "ImageFront",
+          "printArea": "wraparound",
+          "width": 215.9,
+          "height": 88.9
+        }
+      ]
+    }
+  ]
+}

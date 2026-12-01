@@ -13,9 +13,9 @@ async function run(): Promise<void> {
   const namespace = process.env.TEMPORAL_NAMESPACE ?? 'default';
 
   const connection = await NativeConnection.connect({ address });
-  const workflowsPath = require.resolve('./workflows/catalog-readiness.workflow.js');
+  const workflowsPath = require.resolve('./workflows/index.js');
 
-  const worker = await Worker.create({
+  const readinessWorker = await Worker.create({
     connection,
     namespace,
     taskQueue: TASK_QUEUES.CATALOG_READINESS,
@@ -28,8 +28,24 @@ async function run(): Promise<void> {
     }),
   });
 
-  logger.info({ address, namespace, taskQueue: TASK_QUEUES.CATALOG_READINESS }, 'Temporal worker started');
-  await worker.run();
+  // Split task queue: workflows run on TEMPLATE_INGESTION and proxy activities to CATALOG_ACTIVITIES
+  const ingestionWorker = await Worker.create({
+    connection,
+    namespace,
+    taskQueue: TASK_QUEUES.TEMPLATE_INGESTION,
+    workflowsPath,
+  });
+
+  logger.info(
+    {
+      address,
+      namespace,
+      taskQueues: [TASK_QUEUES.CATALOG_READINESS, TASK_QUEUES.TEMPLATE_INGESTION],
+    },
+    'Temporal workers started',
+  );
+
+  await Promise.all([readinessWorker.run(), ingestionWorker.run()]);
 }
 
 run().catch((err) => {

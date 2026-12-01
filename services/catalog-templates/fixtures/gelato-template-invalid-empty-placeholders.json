@@ -1,0 +1,15 @@
+{
+  "id": "gelato-tpl-invalid",
+  "templateName": "Broken Template Missing Placeholders",
+  "title": "Broken Template",
+  "previewUrl": null,
+  "variants": [
+    {
+      "id": "gelato-var-broken",
+      "title": "Broken Variant",
+      "productUid": "mug_product_msku_11oz_white",
+      "variantOptions": [],
+      "imagePlaceholders": []
+    }
+  ]
+}

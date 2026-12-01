@@ -1,6 +1,6 @@
 # ADR 0003: Self-Hosted Dashboard Authentication & Short-Lived Internal JWT Propagation
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-01
 - **Related Spec:** [002-dashboard-auth](../features/002-dashboard-auth/spec.md)
 

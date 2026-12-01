@@ -1,10 +1,10 @@
 # Feature Spec 002: Dashboard Authentication, Internal JWT Propagation & RBAC
 
-- **Status:** Draft
+- **Status:** Approved
 - **Owner:** Identity / Platform
 - **Affected Bounded Contexts:** `identity`, `dashboard`, `catalog-templates` (consumer), shared `@cilqe/auth`
 - **Related ADR:** [0003-dashboard-auth-and-internal-jwt](../../architecture/0003-dashboard-auth-and-internal-jwt.md)
-- **Beads Epic:** TBD (create upon spec approval)
+- **Beads Epic:** `cilqe-c01`
 
 ---
 

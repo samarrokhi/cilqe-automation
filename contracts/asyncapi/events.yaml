@@ -9,6 +9,21 @@ channels:
     messages:
       BlankTemplateCreated:
         $ref: '#/components/messages/BlankTemplateCreated'
+  catalogBlankTemplateIngested:
+    address: catalog.blank-template.ingested
+    messages:
+      BlankTemplateIngested:
+        $ref: '#/components/messages/BlankTemplateIngested'
+  catalogBlankTemplateRevisionRecorded:
+    address: catalog.blank-template.revision-recorded
+    messages:
+      BlankTemplateRevisionRecorded:
+        $ref: '#/components/messages/BlankTemplateRevisionRecorded'
+  catalogTemplateIngestionCompleted:
+    address: catalog.template-ingestion.completed
+    messages:
+      TemplateIngestionCompleted:
+        $ref: '#/components/messages/TemplateIngestionCompleted'
   hitlProductDraftStaged:
     address: hitl.product-draft.staged
     messages:
@@ -19,6 +34,21 @@ channels:
     messages:
       ReviewDecisionRecorded:
         $ref: '#/components/messages/ReviewDecisionRecorded'
+  identityOperatorUserCreated:
+    address: identity.operator-user.created
+    messages:
+      OperatorUserCreated:
+        $ref: '#/components/messages/OperatorUserCreated'
+  identityOperatorRoleUpdated:
+    address: identity.operator-role.updated
+    messages:
+      OperatorRoleUpdated:
+        $ref: '#/components/messages/OperatorRoleUpdated'
+  identityOperatorSessionRevoked:
+    address: identity.operator-session.revoked
+    messages:
+      OperatorSessionRevoked:
+        $ref: '#/components/messages/OperatorSessionRevoked'
 components:
   messages:
     BlankTemplateCreated:
@@ -43,6 +73,119 @@ components:
           gelatoProductUid:
             type: string
           category:
+            type: string
+    BlankTemplateIngested:
+      name: BlankTemplateIngested
+      payload:
+        type: object
+        additionalProperties: false
+        required:
+          - eventId
+          - occurredAt
+          - templateId
+          - provider
+          - externalTemplateId
+          - version
+          - variantCount
+          - isNew
+          - idempotencyKey
+        properties:
+          eventId:
+            type: string
+          occurredAt:
+            type: string
+            format: date-time
+          templateId:
+            type: string
+          provider:
+            type: string
+          externalTemplateId:
+            type: string
+          version:
+            type: integer
+          variantCount:
+            type: integer
+          isNew:
+            type: boolean
+          idempotencyKey:
+            type: string
+    BlankTemplateRevisionRecorded:
+      name: BlankTemplateRevisionRecorded
+      payload:
+        type: object
+        additionalProperties: false
+        required:
+          - eventId
+          - occurredAt
+          - templateId
+          - provider
+          - version
+          - changeSource
+          - breakingPrintChange
+          - demotedToNeedsReview
+          - contentHash
+          - idempotencyKey
+        properties:
+          eventId:
+            type: string
+          occurredAt:
+            type: string
+            format: date-time
+          templateId:
+            type: string
+          provider:
+            type: string
+          version:
+            type: integer
+          changeSource:
+            type: string
+            enum: [INGESTION, OPERATOR_EDIT, STATUS_CHANGE]
+          breakingPrintChange:
+            type: boolean
+          demotedToNeedsReview:
+            type: boolean
+          contentHash:
+            type: string
+          idempotencyKey:
+            type: string
+    TemplateIngestionCompleted:
+      name: TemplateIngestionCompleted
+      payload:
+        type: object
+        additionalProperties: false
+        required:
+          - eventId
+          - occurredAt
+          - runId
+          - provider
+          - status
+          - createdCount
+          - updatedCount
+          - unchangedCount
+          - failedCount
+          - idempotencyKey
+        properties:
+          eventId:
+            type: string
+          occurredAt:
+            type: string
+            format: date-time
+          runId:
+            type: string
+          provider:
+            type: string
+          status:
+            type: string
+            enum: [COMPLETED, PARTIAL_SUCCESS, FAILED]
+          createdCount:
+            type: integer
+          updatedCount:
+            type: integer
+          unchangedCount:
+            type: integer
+          failedCount:
+            type: integer
+          idempotencyKey:
             type: string
     ProductDraftStaged:
       name: ProductDraftStaged
@@ -98,4 +241,88 @@ components:
           reviewerId:
             type: string
           notes:
+            type: string
+    OperatorUserCreated:
+      name: OperatorUserCreated
+      payload:
+        type: object
+        additionalProperties: false
+        required:
+          - eventId
+          - occurredAt
+          - userId
+          - email
+          - roles
+          - actorId
+        properties:
+          eventId:
+            type: string
+          occurredAt:
+            type: string
+            format: date-time
+          userId:
+            type: string
+          email:
+            type: string
+          roles:
+            type: array
+            items:
+              type: string
+              enum: [admin, operator, viewer]
+          actorId:
+            type: string
+    OperatorRoleUpdated:
+      name: OperatorRoleUpdated
+      payload:
+        type: object
+        additionalProperties: false
+        required:
+          - eventId
+          - occurredAt
+          - userId
+          - roles
+          - isActive
+          - actorId
+        properties:
+          eventId:
+            type: string
+          occurredAt:
+            type: string
+            format: date-time
+          userId:
+            type: string
+          roles:
+            type: array
+            items:
+              type: string
+              enum: [admin, operator, viewer]
+          isActive:
+            type: boolean
+          actorId:
+            type: string
+    OperatorSessionRevoked:
+      name: OperatorSessionRevoked
+      payload:
+        type: object
+        additionalProperties: false
+        required:
+          - eventId
+          - occurredAt
+          - userId
+          - revokedCount
+          - reason
+          - actorId
+        properties:
+          eventId:
+            type: string
+          occurredAt:
+            type: string
+            format: date-time
+          userId:
+            type: string
+          revokedCount:
+            type: integer
+          reason:
+            type: string
+          actorId:
             type: string

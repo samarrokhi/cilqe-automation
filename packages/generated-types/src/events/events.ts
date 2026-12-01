@@ -8,6 +8,44 @@ export interface BlankTemplateCreated {
   category: string;
 }
 
+export interface BlankTemplateIngested {
+  eventId: string;
+  occurredAt: string;
+  templateId: string;
+  provider: string;
+  externalTemplateId: string;
+  version: number;
+  variantCount: number;
+  isNew: boolean;
+  idempotencyKey: string;
+}
+
+export interface BlankTemplateRevisionRecorded {
+  eventId: string;
+  occurredAt: string;
+  templateId: string;
+  provider: string;
+  version: number;
+  changeSource: "INGESTION" | "OPERATOR_EDIT" | "STATUS_CHANGE";
+  breakingPrintChange: boolean;
+  demotedToNeedsReview: boolean;
+  contentHash: string;
+  idempotencyKey: string;
+}
+
+export interface TemplateIngestionCompleted {
+  eventId: string;
+  occurredAt: string;
+  runId: string;
+  provider: string;
+  status: "COMPLETED" | "PARTIAL_SUCCESS" | "FAILED";
+  createdCount: number;
+  updatedCount: number;
+  unchangedCount: number;
+  failedCount: number;
+  idempotencyKey: string;
+}
+
 export interface ProductDraftStaged {
   eventId: string;
   occurredAt: string;
@@ -25,4 +63,31 @@ export interface ReviewDecisionRecorded {
   decision: "APPROVE" | "REJECT" | "REQUEST_CHANGES";
   reviewerId: string;
   notes?: string;
+}
+
+export interface OperatorUserCreated {
+  eventId: string;
+  occurredAt: string;
+  userId: string;
+  email: string;
+  roles: ("admin" | "operator" | "viewer")[];
+  actorId: string;
+}
+
+export interface OperatorRoleUpdated {
+  eventId: string;
+  occurredAt: string;
+  userId: string;
+  roles: ("admin" | "operator" | "viewer")[];
+  isActive: boolean;
+  actorId: string;
+}
+
+export interface OperatorSessionRevoked {
+  eventId: string;
+  occurredAt: string;
+  userId: string;
+  revokedCount: number;
+  reason: string;
+  actorId: string;
 }

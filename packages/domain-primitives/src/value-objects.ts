@@ -23,6 +23,7 @@ export class PrintDpi extends ValueObject<{ value: number }> {
 }
 
 export interface PrintCoordinatesProps {
+  placeholderName: string;
   name: string;
   widthInches: number;
   heightInches: number;
@@ -47,6 +48,12 @@ export class PrintCoordinates extends ValueObject<PrintCoordinatesProps> {
   }
 
   public static create(input: PrintCoordinatesProps): Result<PrintCoordinates> {
+    const trimmedPlaceholder = input.placeholderName.trim();
+    if (trimmedPlaceholder.length === 0) {
+      return err(
+        new DomainError('INVALID_PRINT_AREA', 'Print area placeholderName cannot be empty.'),
+      );
+    }
     const trimmedName = input.name.trim();
     if (trimmedName.length === 0) {
       return err(new DomainError('INVALID_PRINT_AREA', 'Print area name cannot be empty.'));
@@ -89,6 +96,7 @@ export class PrintCoordinates extends ValueObject<PrintCoordinatesProps> {
     return ok(
       new PrintCoordinates({
         ...input,
+        placeholderName: trimmedPlaceholder,
         name: trimmedName,
       }),
     );

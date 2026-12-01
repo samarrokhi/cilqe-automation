@@ -1,6 +1,6 @@
 # ADR 0002: Provider-Agnostic Template Ingestion & Hybrid Gelato Flow
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-01
 - **Related Spec:** [001-gelato-template-ingestion](../features/001-gelato-template-ingestion/spec.md)
 

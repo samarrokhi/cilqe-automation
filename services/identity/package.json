@@ -1,0 +1,30 @@
+{
+  "name": "@cilqe/identity",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "dev": "tsx watch src/interfaces/http/index.ts",
+    "start": "node dist/interfaces/http/index.js"
+  },
+  "dependencies": {
+    "@cilqe/auth": "workspace:*",
+    "@cilqe/domain-primitives": "workspace:*",
+    "@cilqe/generated-types": "workspace:*",
+    "@cilqe/observability": "workspace:*",
+    "better-auth": "^1.2.0",
+    "drizzle-orm": "^0.44.7",
+    "fastify": "^5.6.2",
+    "jose": "^6.1.0",
+    "pg": "^8.16.3"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.16.0",
+    "drizzle-kit": "^0.31.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.16"
+  }
+}

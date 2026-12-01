@@ -1,0 +1,28 @@
+{
+  "users": [
+    {
+      "id": "usr-mock-admin",
+      "email": "admin@cilqe.local",
+      "displayName": "Cilqe Admin",
+      "roles": ["admin"],
+      "slackUserId": null,
+      "isActive": true
+    },
+    {
+      "id": "usr-mock-operator",
+      "email": "operator@cilqe.local",
+      "displayName": "Cilqe Operator",
+      "roles": ["operator"],
+      "slackUserId": "U_MOCK_OPERATOR",
+      "isActive": true
+    },
+    {
+      "id": "usr-mock-viewer",
+      "email": "viewer@cilqe.local",
+      "displayName": "Cilqe Viewer",
+      "roles": ["viewer"],
+      "slackUserId": null,
+      "isActive": true
+    }
+  ]
+}
