@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "cilqe",
+  "project_id": "779fc338-b0d2-418e-9d1b-0c7c226ca3d3"
+}

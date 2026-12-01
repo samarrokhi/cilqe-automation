@@ -1,0 +1,43 @@
+{
+  "name": "cilqe-automation",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.16.1",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "contracts:lint": "node scripts/lint-contracts.mjs",
+    "contracts:codegen": "node scripts/codegen.mjs",
+    "contracts:check": "node scripts/check-contracts-drift.mjs",
+    "arch:check": "depcruise --config .dependency-cruiser.cjs services packages apps",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "turbo run typecheck",
+    "build": "turbo run build",
+    "test": "pnpm test:unit && pnpm test:arch && pnpm test:harness",
+    "test:unit": "turbo run test",
+    "test:arch": "vitest run tests/architecture",
+    "test:harness": "vitest run tests/harness",
+    "verify": "pnpm contracts:lint && pnpm contracts:check && pnpm lint && pnpm arch:check && pnpm typecheck && pnpm build && pnpm test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "@types/node": "^24.0.0",
+    "ajv": "^8.17.1",
+    "ajv-formats": "^3.0.1",
+    "dependency-cruiser": "^17.3.0",
+    "eslint": "^9.39.0",
+    "eslint-config-prettier": "^10.1.8",
+    "json-schema-to-typescript": "^15.0.4",
+    "openapi-typescript": "^7.10.1",
+    "prettier": "^3.7.4",
+    "tsx": "^4.21.0",
+    "turbo": "^2.7.5",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.49.0",
+    "vitest": "^4.0.16",
+    "yaml": "^2.8.2"
+  }
+}

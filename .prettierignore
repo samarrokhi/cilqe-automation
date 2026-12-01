@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.next/
+.turbo/
+packages/generated-types/src/
+pnpm-lock.yaml
+.beads/
+tests/architecture/negative-fixtures/

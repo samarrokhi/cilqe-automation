@@ -1,0 +1,101 @@
+asyncapi: 3.0.0
+info:
+  title: Cilqe POD Domain Integration Events
+  version: 0.1.0
+  description: Cross-bounded-context domain integration events for Pipeline A and Pipeline B.
+channels:
+  catalogBlankTemplateCreated:
+    address: catalog.blank-template.created
+    messages:
+      BlankTemplateCreated:
+        $ref: '#/components/messages/BlankTemplateCreated'
+  hitlProductDraftStaged:
+    address: hitl.product-draft.staged
+    messages:
+      ProductDraftStaged:
+        $ref: '#/components/messages/ProductDraftStaged'
+  hitlReviewDecisionRecorded:
+    address: hitl.review-decision.recorded
+    messages:
+      ReviewDecisionRecorded:
+        $ref: '#/components/messages/ReviewDecisionRecorded'
+components:
+  messages:
+    BlankTemplateCreated:
+      name: BlankTemplateCreated
+      payload:
+        type: object
+        additionalProperties: false
+        required:
+          - eventId
+          - occurredAt
+          - templateId
+          - gelatoProductUid
+          - category
+        properties:
+          eventId:
+            type: string
+          occurredAt:
+            type: string
+            format: date-time
+          templateId:
+            type: string
+          gelatoProductUid:
+            type: string
+          category:
+            type: string
+    ProductDraftStaged:
+      name: ProductDraftStaged
+      payload:
+        type: object
+        additionalProperties: false
+        required:
+          - eventId
+          - occurredAt
+          - reviewId
+          - version
+          - draftId
+          - contentHash
+        properties:
+          eventId:
+            type: string
+          occurredAt:
+            type: string
+            format: date-time
+          reviewId:
+            type: string
+          version:
+            type: integer
+          draftId:
+            type: string
+          contentHash:
+            type: string
+    ReviewDecisionRecorded:
+      name: ReviewDecisionRecorded
+      payload:
+        type: object
+        additionalProperties: false
+        required:
+          - eventId
+          - occurredAt
+          - reviewId
+          - version
+          - decision
+          - reviewerId
+        properties:
+          eventId:
+            type: string
+          occurredAt:
+            type: string
+            format: date-time
+          reviewId:
+            type: string
+          version:
+            type: integer
+          decision:
+            type: string
+            enum: [APPROVE, REJECT, REQUEST_CHANGES]
+          reviewerId:
+            type: string
+          notes:
+            type: string

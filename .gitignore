@@ -1,0 +1,42 @@
+# Dependencies & Build Outputs
+node_modules/
+dist/
+.next/
+.turbo/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+
+# Test & Coverage Artifacts
+coverage/
+playwright-report/
+test-results/
+.nyc_output/
+
+# OS & Editor
+.DS_Store
+*.swp
+*.swo
+*~
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Transient Beads / Dolt runtime locks (keep .beads tracked)
+.beads/dolt/*.lock
+.beads/dolt/server.log
+.beads/*.pid
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+*.db
+.beads-credential-key
+.beads/proxieddb/
+*.gate.lock*

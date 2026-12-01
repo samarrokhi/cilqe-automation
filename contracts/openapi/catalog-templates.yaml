@@ -1,0 +1,166 @@
+openapi: 3.1.0
+info:
+  title: Catalog Templates Service API
+  version: 0.1.0
+  description: Blank POD template definitions, print placement coordinates, and Gelato catalog mappings.
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Service health check
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - status
+                  - service
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  service:
+                    type: string
+  /v1/blank-templates:
+    get:
+      operationId: listBlankTemplates
+      summary: List registered blank POD templates
+      responses:
+        '200':
+          description: List of blank templates
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - items
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/BlankTemplate'
+    post:
+      operationId: createBlankTemplate
+      summary: Register a new blank POD template
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBlankTemplateRequest'
+      responses:
+        '201':
+          description: Blank template created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BlankTemplate'
+        '400':
+          description: Domain or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+components:
+  schemas:
+    PrintArea:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - widthInches
+        - heightInches
+        - minDpi
+        - xOffsetPx
+        - yOffsetPx
+        - bleedMarginPx
+        - safeMarginPx
+      properties:
+        name:
+          type: string
+        widthInches:
+          type: number
+        heightInches:
+          type: number
+        minDpi:
+          type: integer
+        xOffsetPx:
+          type: integer
+        yOffsetPx:
+          type: integer
+        bleedMarginPx:
+          type: integer
+        safeMarginPx:
+          type: integer
+    BlankTemplate:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - category
+        - gelatoProductUid
+        - printAreas
+        - baseCostCents
+        - currency
+        - createdAt
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        category:
+          type: string
+          enum: [mug, t-shirt, hoodie, poster, tote]
+        gelatoProductUid:
+          type: string
+        printAreas:
+          type: array
+          items:
+            $ref: '#/components/schemas/PrintArea'
+        baseCostCents:
+          type: integer
+        currency:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    CreateBlankTemplateRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - category
+        - gelatoProductUid
+        - printAreas
+        - baseCostCents
+        - currency
+      properties:
+        name:
+          type: string
+        category:
+          type: string
+          enum: [mug, t-shirt, hoodie, poster, tote]
+        gelatoProductUid:
+          type: string
+        printAreas:
+          type: array
+          items:
+            $ref: '#/components/schemas/PrintArea'
+        baseCostCents:
+          type: integer
+        currency:
+          type: string
+    ErrorResponse:
+      type: object
+      required:
+        - code
+        - message
+      properties:
+        code:
+          type: string
+        message:
+          type: string
