@@ -32,5 +32,61 @@
     "DE:EUR": [
       { "productUid": "specialty_plaque_5x7_clear", "country": "DE", "currency": "EUR", "quantity": 1, "price": 8.15 }
     ]
+  },
+  "apparel_product_gca_t-shirt_gsc_longsleeve-crew_gcu_unisex_gqa_organic_gsi_xxs_gco_black_gpr_4-0_stanley-stella_sttu200": {
+    "DE:EUR": [
+      { "productUid": "apparel_product_gca_t-shirt_gsc_longsleeve-crew_gcu_unisex_gqa_organic_gsi_xxs_gco_black_gpr_4-0_stanley-stella_sttu200", "country": "DE", "currency": "EUR", "quantity": 1, "price": 24.94 }
+    ],
+    "US:USD": [
+      { "productUid": "apparel_product_gca_t-shirt_gsc_longsleeve-crew_gcu_unisex_gqa_organic_gsi_xxs_gco_black_gpr_4-0_stanley-stella_sttu200", "country": "US", "currency": "USD", "quantity": 1, "price": 26.5 }
+    ]
+  },
+  "apparel_product_gca_t-shirt_gsc_longsleeve-crew_gcu_unisex_gqa_organic_gsi_m_gco_black_gpr_4-0_stanley-stella_sttu200": {
+    "DE:EUR": [
+      { "productUid": "apparel_product_gca_t-shirt_gsc_longsleeve-crew_gcu_unisex_gqa_organic_gsi_m_gco_black_gpr_4-0_stanley-stella_sttu200", "country": "DE", "currency": "EUR", "quantity": 1, "price": 24.94 }
+    ],
+    "US:USD": [
+      { "productUid": "apparel_product_gca_t-shirt_gsc_longsleeve-crew_gcu_unisex_gqa_organic_gsi_m_gco_black_gpr_4-0_stanley-stella_sttu200", "country": "US", "currency": "USD", "quantity": 1, "price": 26.5 }
+    ]
+  },
+  "apparel_product_gca_t-shirt_gsc_longsleeve-crew_gcu_unisex_gqa_organic_gsi_l_gco_white_gpr_4-0_stanley-stella_sttu200": {
+    "DE:EUR": [
+      { "productUid": "apparel_product_gca_t-shirt_gsc_longsleeve-crew_gcu_unisex_gqa_organic_gsi_l_gco_white_gpr_4-0_stanley-stella_sttu200", "country": "DE", "currency": "EUR", "quantity": 1, "price": 23.9 }
+    ],
+    "US:USD": [
+      { "productUid": "apparel_product_gca_t-shirt_gsc_longsleeve-crew_gcu_unisex_gqa_organic_gsi_l_gco_white_gpr_4-0_stanley-stella_sttu200", "country": "US", "currency": "USD", "quantity": 1, "price": 25.4 }
+    ]
+  },
+  "apparel_product_gca_t-shirt_gsc_crewneck_gcu_unisex_gqa_classic_gsi_m_gco_ash_gpr_4-0_gildan_64000": {
+    "DE:EUR": [
+      { "productUid": "apparel_product_gca_t-shirt_gsc_crewneck_gcu_unisex_gqa_classic_gsi_m_gco_ash_gpr_4-0_gildan_64000", "country": "DE", "currency": "EUR", "quantity": 1, "price": 11.45 }
+    ],
+    "US:USD": [
+      { "productUid": "apparel_product_gca_t-shirt_gsc_crewneck_gcu_unisex_gqa_classic_gsi_m_gco_ash_gpr_4-0_gildan_64000", "country": "US", "currency": "USD", "quantity": 1, "price": 12.1 }
+    ]
+  },
+  "mug_product_msz_11-oz_mmat_ceramic-white_cl_4-0": {
+    "DE:EUR": [
+      { "productUid": "mug_product_msz_11-oz_mmat_ceramic-white_cl_4-0", "country": "DE", "currency": "EUR", "quantity": 1, "price": 5.2 }
+    ],
+    "US:USD": [
+      { "productUid": "mug_product_msz_11-oz_mmat_ceramic-white_cl_4-0", "country": "US", "currency": "USD", "quantity": 1, "price": 5.45 }
+    ]
+  },
+  "mug_product_msz_11-oz_mmat_ceramic-black_cl_4-0": {
+    "DE:EUR": [
+      { "productUid": "mug_product_msz_11-oz_mmat_ceramic-black_cl_4-0", "country": "DE", "currency": "EUR", "quantity": 1, "price": 6.1 }
+    ],
+    "US:USD": [
+      { "productUid": "mug_product_msz_11-oz_mmat_ceramic-black_cl_4-0", "country": "US", "currency": "USD", "quantity": 1, "price": 6.35 }
+    ]
+  },
+  "posters_pf_a3_pt_200-gsm-uncoated_cl_4-0_ver": {
+    "DE:EUR": [
+      { "productUid": "posters_pf_a3_pt_200-gsm-uncoated_cl_4-0_ver", "country": "DE", "currency": "EUR", "quantity": 1, "price": 6.8 }
+    ],
+    "US:USD": [
+      { "productUid": "posters_pf_a3_pt_200-gsm-uncoated_cl_4-0_ver", "country": "US", "currency": "USD", "quantity": 1, "price": 7.25 }
+    ]
   }
 }

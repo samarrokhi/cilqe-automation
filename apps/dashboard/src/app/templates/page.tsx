@@ -1,5 +1,6 @@
 import type { BlankTemplateDto } from '@cilqe/generated-types';
 import { cookies } from 'next/headers';
+import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { AppHeader } from '@/components/AppHeader';
 import {
@@ -44,8 +45,12 @@ export default async function TemplatesPage() {
           </p>
           <h1 className="mt-1 text-2xl font-bold text-white">Blank POD Templates</h1>
           <p className="mt-1 text-sm text-slate-400">
-            Ingest templates from Gelato, verify 300+ DPI print areas and market pricing, and
-            activate blanks for product initialization.
+            Dedicated view for defined Gelato templates, 300+ DPI print areas, and activation.
+            Looking to browse or ingest raw catalog SKUs?{' '}
+            <Link href="/raw-products" className="text-emerald-400 underline hover:text-emerald-300">
+              Go to Raw Products
+            </Link>
+            .
           </p>
         </header>
 

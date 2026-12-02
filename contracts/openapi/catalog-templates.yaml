@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: Catalog Templates Service API
-  version: 0.2.0
-  description: Provider-agnostic blank POD template ingestion, print placement overrides, multi-market pricing, and revision history.
+  version: 0.3.4
+  description: Provider-agnostic blank POD template ingestion, raw catalog product families, on-demand pricing, print placement overrides, and revision history.
 paths:
   /health:
     get:
@@ -247,6 +247,428 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Template not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/providers/{provider}/catalogs:
+    get:
+      operationId: listProviderCatalogs
+      summary: List available product catalogs from a POD provider
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProviderId'
+      responses:
+        '200':
+          description: Available catalogs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ProviderCatalogSummaryDto'
+        '400':
+          description: Unsupported provider
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/providers/{provider}/catalogs/{catalogUid}:
+    get:
+      operationId: getProviderCatalog
+      summary: Get filterable attribute definitions for a provider catalog
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProviderId'
+        - name: catalogUid
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Catalog metadata and filter attributes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProviderCatalogDetailDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Catalog not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/providers/{provider}/catalogs/{catalogUid}/search:
+    post:
+      operationId: searchProviderCatalog
+      summary: Preview raw provider products matching attribute filters with faceted hit counts
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProviderId'
+        - name: catalogUid
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CatalogSearchRequest'
+      responses:
+        '200':
+          description: Search preview and attribute hit counts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogSearchResponseDto'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/providers/{provider}/catalogs/{catalogUid}/hydrate-families:
+    post:
+      operationId: hydrateProviderCatalogFamilies
+      summary: Hydrate full variant counts, full color/size ranges, fabric specs, and representative market base prices for catalog family previews
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProviderId'
+        - name: catalogUid
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HydrateCatalogFamiliesRequest'
+      responses:
+        '200':
+          description: Hydrated product family summaries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HydrateCatalogFamiliesResponseDto'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Catalog not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/providers/{provider}/ingest-raw-products:
+    post:
+      operationId: ingestRawProducts
+      summary: Trigger idempotent Temporal ingestion of raw products grouped into product families
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProviderId'
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IngestRawProductsRequest'
+      responses:
+        '202':
+          description: Raw product ingestion run accepted or idempotent replay returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RawProductIngestionRunDto'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Idempotency-Key conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/raw-product-runs/{runId}:
+    get:
+      operationId: getRawProductRun
+      summary: Get raw product ingestion or price enrichment run status
+      parameters:
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Raw product run state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RawProductIngestionRunDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Run not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/raw-product-families:
+    get:
+      operationId: listRawProductFamilies
+      summary: List ingested raw product families
+      parameters:
+        - name: provider
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ProviderId'
+        - name: catalogUid
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/RawProductFamilyStatus'
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Paginated list of grouped raw product families
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedRawProductFamiliesResponseDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/raw-product-families/{id}:
+    get:
+      operationId: getRawProductFamily
+      summary: Get a single raw product family with all grouped variants
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Raw product family details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RawProductFamilyDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Family not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    patch:
+      operationId: updateRawProductFamily
+      summary: Update raw product family name, category, or status (shortlist/archive)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRawProductFamilyRequest'
+      responses:
+        '200':
+          description: Updated raw product family
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RawProductFamilyDto'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Family not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/raw-product-families/{id}/enrich-prices:
+    post:
+      operationId: enrichRawProductFamilyPrices
+      summary: Trigger on-demand variant price enrichment for a raw product family
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnrichFamilyPricesRequest'
+      responses:
+        '202':
+          description: Price enrichment run accepted or idempotent replay returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RawProductIngestionRunDto'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Family not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Idempotency-Key conflict
           content:
             application/json:
               schema:
@@ -547,3 +969,602 @@ components:
           type: string
         message:
           type: string
+    RawProductFamilyStatus:
+      type: string
+      enum: [IMPORTED, SHORTLISTED, ARCHIVED]
+    RawProductVariantStatus:
+      type: string
+      enum: [ACTIVE, DEACTIVATED, DEPRECATED, DISCONTINUED]
+    RawProductRunMode:
+      type: string
+      enum: [catalog_filter, product_uids, enrich_prices]
+    ProviderCatalogSummaryDto:
+      type: object
+      additionalProperties: false
+      required: [catalogUid, title]
+      properties:
+        catalogUid:
+          type: string
+        title:
+          type: string
+    ProviderCatalogAttributeValueDto:
+      type: object
+      additionalProperties: false
+      required: [valueUid, title]
+      properties:
+        valueUid:
+          type: string
+        title:
+          type: string
+    ProviderCatalogAttributeDto:
+      type: object
+      additionalProperties: false
+      required: [attributeUid, title, values]
+      properties:
+        attributeUid:
+          type: string
+        title:
+          type: string
+        values:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProviderCatalogAttributeValueDto'
+    ProviderCatalogDetailDto:
+      type: object
+      additionalProperties: false
+      required: [catalogUid, title, attributes]
+      properties:
+        catalogUid:
+          type: string
+        title:
+          type: string
+        attributes:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProviderCatalogAttributeDto'
+    CatalogSearchRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        attributeFilters:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+        limit:
+          type: integer
+        offset:
+          type: integer
+    CatalogSearchPreviewItemDto:
+      type: object
+      additionalProperties: false
+      required:
+        - externalProductUid
+        - familyKey
+        - familyTitle
+        - variantTitle
+        - attributes
+        - colorHex
+        - weightGrams
+        - isPrintable
+        - productStatus
+      properties:
+        externalProductUid:
+          type: string
+        familyKey:
+          type: string
+        familyTitle:
+          type: string
+        variantTitle:
+          type: string
+        attributes:
+          type: object
+          additionalProperties:
+            type: string
+        colorHex:
+          type: [string, 'null']
+        weightGrams:
+          type: [number, 'null']
+        isPrintable:
+          type: [boolean, 'null']
+        productStatus:
+          $ref: '#/components/schemas/RawProductVariantStatus'
+    CatalogColorOptionDto:
+      type: object
+      additionalProperties: false
+      required: [name, hex]
+      properties:
+        name:
+          type: string
+        hex:
+          type: [string, 'null']
+    CatalogFamilyBasePriceDto:
+      type: object
+      additionalProperties: false
+      required: [country, currency, unitCostCents]
+      properties:
+        country:
+          type: string
+        currency:
+          type: string
+        unitCostCents:
+          type: integer
+    CatalogSearchFamilyPreviewDto:
+      type: object
+      additionalProperties: false
+      required:
+        - familyKey
+        - familyTitle
+        - catalogUid
+        - inferredCategory
+        - brand
+        - printPlacementLabel
+        - fabricSummary
+        - supplierUrl
+        - previewImageUrl
+        - familyAttributes
+        - variantCount
+        - isExactSummary
+        - colorOptions
+        - sizeOptions
+        - colorSwatches
+        - sampleProductUids
+        - basePrice
+      properties:
+        familyKey:
+          type: string
+        familyTitle:
+          type: string
+        catalogUid:
+          type: string
+        inferredCategory:
+          $ref: '#/components/schemas/BlankCategory'
+        brand:
+          type: [string, 'null']
+        printPlacementLabel:
+          type: [string, 'null']
+        fabricSummary:
+          type: [string, 'null']
+        supplierUrl:
+          type: string
+        previewImageUrl:
+          type: [string, 'null']
+        familyAttributes:
+          type: object
+          additionalProperties:
+            type: string
+        variantCount:
+          type: integer
+        isExactSummary:
+          type: boolean
+        colorOptions:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogColorOptionDto'
+        sizeOptions:
+          type: array
+          items:
+            type: string
+        colorSwatches:
+          type: array
+          items:
+            type: string
+        sampleProductUids:
+          type: array
+          items:
+            type: string
+        basePrice:
+          oneOf:
+            - $ref: '#/components/schemas/CatalogFamilyBasePriceDto'
+            - type: 'null'
+    HydrateCatalogFamilyItemRequest:
+      type: object
+      additionalProperties: false
+      required: [familyKey, familyAttributes, sampleProductUid]
+      properties:
+        familyKey:
+          type: string
+        familyAttributes:
+          type: object
+          additionalProperties:
+            type: string
+        sampleProductUid:
+          type: string
+    HydrateCatalogFamiliesRequest:
+      type: object
+      additionalProperties: false
+      required: [country, currency, families]
+      properties:
+        country:
+          type: string
+        currency:
+          type: string
+        families:
+          type: array
+          minItems: 1
+          maxItems: 25
+          items:
+            $ref: '#/components/schemas/HydrateCatalogFamilyItemRequest'
+    HydratedCatalogFamilySummaryDto:
+      type: object
+      additionalProperties: false
+      required:
+        - familyKey
+        - variantCount
+        - isExactSummary
+        - colorOptions
+        - sizeOptions
+        - fabricSummary
+        - basePrice
+      properties:
+        familyKey:
+          type: string
+        variantCount:
+          type: integer
+        isExactSummary:
+          type: boolean
+        colorOptions:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogColorOptionDto'
+        sizeOptions:
+          type: array
+          items:
+            type: string
+        fabricSummary:
+          type: [string, 'null']
+        basePrice:
+          oneOf:
+            - $ref: '#/components/schemas/CatalogFamilyBasePriceDto'
+            - type: 'null'
+    HydrateCatalogFamiliesResponseDto:
+      type: object
+      additionalProperties: false
+      required: [catalogUid, country, currency, summaries]
+      properties:
+        catalogUid:
+          type: string
+        country:
+          type: string
+        currency:
+          type: string
+        summaries:
+          type: array
+          items:
+            $ref: '#/components/schemas/HydratedCatalogFamilySummaryDto'
+    CatalogSearchResponseDto:
+      type: object
+      additionalProperties: false
+      required: [catalogUid, totalEstimated, totalFamilies, limit, offset, hasMore, families, items, attributeHits]
+      properties:
+        catalogUid:
+          type: string
+        totalEstimated:
+          type: integer
+        totalFamilies:
+          type: [integer, 'null']
+        limit:
+          type: integer
+        offset:
+          type: integer
+        hasMore:
+          type: boolean
+        families:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogSearchFamilyPreviewDto'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogSearchPreviewItemDto'
+        attributeHits:
+          type: object
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: integer
+    PaginatedRawProductFamiliesResponseDto:
+      type: object
+      additionalProperties: false
+      required: [items, total, limit, offset, hasMore]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RawProductFamilyDto'
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+        hasMore:
+          type: boolean
+    RawProductDimensionDto:
+      type: object
+      additionalProperties: false
+      required: [key, value, measureUnit]
+      properties:
+        key:
+          type: string
+        value:
+          type: string
+        measureUnit:
+          type: string
+    RawProductFamilyBasePriceSummaryDto:
+      type: object
+      additionalProperties: false
+      required:
+        - country
+        - currency
+        - minUnitCostCents
+        - maxUnitCostCents
+        - pricedVariantCount
+        - totalVariantCount
+      properties:
+        country:
+          type: string
+        currency:
+          type: string
+        minUnitCostCents:
+          type: integer
+        maxUnitCostCents:
+          type: integer
+        pricedVariantCount:
+          type: integer
+        totalVariantCount:
+          type: integer
+    RawProductVariantDto:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - externalProductUid
+        - status
+        - title
+        - options
+        - colorHex
+        - weightGrams
+        - dimensions
+        - isPrintable
+        - isStockable
+        - supportedCountries
+        - notSupportedCountries
+        - isSelectedForOffers
+        - prices
+      properties:
+        id:
+          type: string
+        externalProductUid:
+          type: string
+        status:
+          $ref: '#/components/schemas/RawProductVariantStatus'
+        title:
+          type: string
+        options:
+          type: object
+          additionalProperties:
+            type: string
+        colorHex:
+          type: [string, 'null']
+        weightGrams:
+          type: [number, 'null']
+        dimensions:
+          type: array
+          items:
+            $ref: '#/components/schemas/RawProductDimensionDto'
+        isPrintable:
+          type: [boolean, 'null']
+        isStockable:
+          type: [boolean, 'null']
+        supportedCountries:
+          type: array
+          items:
+            type: string
+        notSupportedCountries:
+          type: array
+          items:
+            type: string
+        isSelectedForOffers:
+          type: boolean
+        prices:
+          type: array
+          items:
+            $ref: '#/components/schemas/MarketPrice'
+    RawProductFamilyDto:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - provider
+        - externalFamilyKey
+        - catalogUid
+        - name
+        - category
+        - status
+        - version
+        - contentHash
+        - familyAttributes
+        - variantAxes
+        - basePriceSummaries
+        - variants
+        - lastSyncedAt
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+        provider:
+          $ref: '#/components/schemas/ProviderId'
+        externalFamilyKey:
+          type: string
+        catalogUid:
+          type: string
+        name:
+          type: string
+        category:
+          $ref: '#/components/schemas/BlankCategory'
+        status:
+          $ref: '#/components/schemas/RawProductFamilyStatus'
+        version:
+          type: integer
+        contentHash:
+          type: string
+        familyAttributes:
+          type: object
+          additionalProperties:
+            type: string
+        variantAxes:
+          type: array
+          items:
+            type: string
+        basePriceSummaries:
+          type: array
+          items:
+            $ref: '#/components/schemas/RawProductFamilyBasePriceSummaryDto'
+        variants:
+          type: array
+          items:
+            $ref: '#/components/schemas/RawProductVariantDto'
+        lastSyncedAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    IngestRawProductsRequest:
+      type: object
+      additionalProperties: false
+      required: [mode]
+      properties:
+        mode:
+          type: string
+          enum: [catalog_filter, product_uids]
+        catalogUid:
+          type: string
+        attributeFilters:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+        limit:
+          type: integer
+        offset:
+          type: integer
+        productUids:
+          type: array
+          items:
+            type: string
+        country:
+          type: string
+        currency:
+          type: string
+        fetchBasePrice:
+          type: boolean
+    RawProductVariantSelectionPatch:
+      type: object
+      additionalProperties: false
+      required: [externalProductUid, isSelectedForOffers]
+      properties:
+        externalProductUid:
+          type: string
+        isSelectedForOffers:
+          type: boolean
+    UpdateRawProductFamilyRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        category:
+          $ref: '#/components/schemas/BlankCategory'
+        status:
+          $ref: '#/components/schemas/RawProductFamilyStatus'
+        variantSelections:
+          type: array
+          items:
+            $ref: '#/components/schemas/RawProductVariantSelectionPatch'
+    EnrichFamilyPricesRequest:
+      type: object
+      additionalProperties: false
+      required: [country, currency]
+      properties:
+        country:
+          type: string
+        currency:
+          type: string
+        variantProductUids:
+          type: array
+          items:
+            type: string
+    RawProductIngestionItemResultDto:
+      type: object
+      additionalProperties: false
+      required: [externalFamilyKey, familyTitle, outcome, familyId, version, variantCount, errorCode, errorMessage]
+      properties:
+        externalFamilyKey:
+          type: string
+        familyTitle:
+          type: [string, 'null']
+        outcome:
+          $ref: '#/components/schemas/IngestionItemOutcome'
+        familyId:
+          type: [string, 'null']
+        version:
+          type: [integer, 'null']
+        variantCount:
+          type: integer
+        errorCode:
+          type: [string, 'null']
+        errorMessage:
+          type: [string, 'null']
+    RawProductIngestionRunDto:
+      type: object
+      additionalProperties: false
+      required:
+        - runId
+        - workflowId
+        - provider
+        - mode
+        - idempotencyKey
+        - requestedBy
+        - country
+        - currency
+        - status
+        - items
+        - createdAt
+        - updatedAt
+      properties:
+        runId:
+          type: string
+        workflowId:
+          type: string
+        provider:
+          $ref: '#/components/schemas/ProviderId'
+        mode:
+          $ref: '#/components/schemas/RawProductRunMode'
+        idempotencyKey:
+          type: string
+        requestedBy:
+          type: string
+        country:
+          type: string
+        currency:
+          type: string
+        status:
+          $ref: '#/components/schemas/IngestionRunStatus'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/RawProductIngestionItemResultDto'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time

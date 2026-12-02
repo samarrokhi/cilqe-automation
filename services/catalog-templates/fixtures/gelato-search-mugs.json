@@ -1,0 +1,51 @@
+{
+  "products": [
+    {
+      "productUid": "mug_product_msz_11-oz_mmat_ceramic-white_cl_4-0",
+      "attributes": {
+        "ColorType": "4-0",
+        "MugMaterial": "ceramic-white",
+        "MugSize": "11-oz",
+        "ProductStatus": "activated",
+        "State": "published"
+      },
+      "weight": { "value": 346, "measureUnit": "grams" },
+      "supportedCountries": ["US", "DE", "GB"],
+      "notSupportedCountries": [],
+      "dimensions": {
+        "Width": { "value": "80", "measureUnit": "mm" },
+        "Height": { "value": "96", "measureUnit": "mm" },
+        "Diameter": { "value": "80", "measureUnit": "mm" }
+      },
+      "isPrintable": true,
+      "isStockable": null
+    },
+    {
+      "productUid": "mug_product_msz_11-oz_mmat_ceramic-black_cl_4-0",
+      "attributes": {
+        "ColorType": "4-0",
+        "MugMaterial": "ceramic-black",
+        "MugSize": "11-oz",
+        "ProductStatus": "activated",
+        "State": "published"
+      },
+      "weight": { "value": 346, "measureUnit": "grams" },
+      "supportedCountries": ["US", "DE", "GB"],
+      "notSupportedCountries": [],
+      "dimensions": {
+        "Width": { "value": "80", "measureUnit": "mm" },
+        "Height": { "value": "96", "measureUnit": "mm" },
+        "Diameter": { "value": "80", "measureUnit": "mm" }
+      },
+      "isPrintable": true,
+      "isStockable": null
+    }
+  ],
+  "hits": {
+    "attributeHits": {
+      "MugSize": { "11-oz": 2 },
+      "MugMaterial": { "ceramic-white": 1, "ceramic-black": 1 },
+      "ProductStatus": { "activated": 2 }
+    }
+  }
+}

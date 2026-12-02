@@ -46,6 +46,31 @@ export interface TemplateIngestionCompleted {
   idempotencyKey: string;
 }
 
+export interface RawProductFamilyIngested {
+  eventId: string;
+  occurredAt: string;
+  familyId: string;
+  provider: string;
+  externalFamilyKey: string;
+  catalogUid: string;
+  version: number;
+  variantCount: number;
+  isNew: boolean;
+  idempotencyKey: string;
+}
+
+export interface RawProductPricesEnriched {
+  eventId: string;
+  occurredAt: string;
+  familyId: string;
+  provider: string;
+  country: string;
+  currency: string;
+  pricedVariantCount: number;
+  version: number;
+  idempotencyKey: string;
+}
+
 export interface ProductDraftStaged {
   eventId: string;
   occurredAt: string;

@@ -1,0 +1,36 @@
+{
+  "productUid": "apparel_product_gca_t-shirt_gsc_longsleeve-crew_gcu_unisex_gqa_organic_gsi_xxs_gco_black_gpr_4-0_stanley-stella_sttu200",
+  "attributes": {
+    "GarmentColor": "black",
+    "ProductStatus": "activated",
+    "GarmentCategory": "t-shirt",
+    "State": "published",
+    "GarmentPrint": "4-0",
+    "GarmentSubcategory": "longsleeve-crew",
+    "ApparelManufacturer": "stanley-stella",
+    "ApparelManufacturerSKU": "sttu200",
+    "GarmentSize": "xxs",
+    "GarmentQuality": "organic",
+    "GarmentCut": "unisex"
+  },
+  "weight": { "value": 232, "measureUnit": "grams" },
+  "supportedCountries": [],
+  "notSupportedCountries": ["RU", "BY"],
+  "dimensions": {
+    "Width": { "value": "401", "measureUnit": "mm" },
+    "Height": { "value": "715.6", "measureUnit": "mm" },
+    "Thickness": { "value": "5", "measureUnit": "mm" },
+    "Color HEX Code": { "value": "#25282A", "measureUnit": "code" },
+    "Color HEX Code (contents should be copied to original colorHexCode once apparel v2 migration is finished)": {
+      "value": "#FFFFFF",
+      "measureUnit": "code"
+    },
+    "Primary fabric type": { "value": "cotton", "measureUnit": "fabric" }
+  },
+  "hasFlatShippingPriceType": true,
+  "isPrintable": true,
+  "validPageCounts": [],
+  "isStockable": false,
+  "productTypeUid": null,
+  "contentAreas": []
+}

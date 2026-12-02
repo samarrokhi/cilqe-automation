@@ -35,6 +35,9 @@ export function AppHeader({ user }: AppHeaderProps) {
             <Link href="/" className="text-slate-300 transition hover:text-white">
               Overview
             </Link>
+            <Link href="/raw-products" className="text-slate-300 transition hover:text-white">
+              Raw Products
+            </Link>
             <Link href="/templates" className="text-slate-300 transition hover:text-white">
               Blank Templates
             </Link>

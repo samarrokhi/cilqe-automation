@@ -1,0 +1,315 @@
+import { describe, expect, it, vi } from 'vitest';
+import { GelatoCatalogAdapter } from '../gelato-catalog.adapter.js';
+import {
+  buildFamilyTitle,
+  buildGelatoSupplierUrl,
+  extractColorHex,
+  formatPrintPlacementLabel,
+  groupGelatoProductsIntoFamilies,
+  mapGelatoCatalogDetailResponse,
+  mapGelatoSearchResponse,
+  sortSizes,
+} from '../gelato-catalog.mapper.js';
+import { inferBlankCategory } from '../gelato-template.mapper.js';
+
+describe('GelatoCatalogMapper & GelatoCatalogAdapter', () => {
+  it('normalizes array and object-map attribute values and groups STTU200 variants into one family', async () => {
+    const adapter = new GelatoCatalogAdapter({ mode: 'mock' });
+    const catalogs = await adapter.listCatalogs();
+    expect(catalogs.map((c) => c.catalogUid)).toContain('t-shirts');
+
+    const detail = await adapter.getCatalog('t-shirts');
+    const productModelAttr = detail.attributes.find(
+      (a) => a.attributeUid === 'ProductModel',
+    );
+    expect(productModelAttr?.values).toEqual([
+      { valueUid: 'apparel_product', title: 'apparel_product' },
+    ]);
+
+    const search = await adapter.searchCatalogProducts('t-shirts', {});
+    expect(search.totalEstimated).toBe(4);
+    expect(search.totalFamilies).toBe(2);
+    expect(search.limit).toBe(12);
+    expect(search.offset).toBe(0);
+    expect(search.hasMore).toBe(false);
+    expect(search.items).toHaveLength(4);
+    expect(search.families).toHaveLength(2);
+    expect(
+      search.families.find((f) => f.familyTitle.toLowerCase().includes('stanley stella'))
+        ?.variantCount,
+    ).toBe(3);
+
+    const pagedSearch = await adapter.searchCatalogProducts('t-shirts', {
+      limit: 1,
+      offset: 0,
+    });
+    expect(pagedSearch.totalEstimated).toBe(4);
+    expect(pagedSearch.totalFamilies).toBe(2);
+    expect(pagedSearch.limit).toBe(1);
+    expect(pagedSearch.offset).toBe(0);
+    expect(pagedSearch.hasMore).toBe(true);
+    expect(pagedSearch.families).toHaveLength(1);
+
+    const lastPageSearch = await adapter.searchCatalogProducts('t-shirts', {
+      limit: 1,
+      offset: 1,
+    });
+    expect(lastPageSearch.offset).toBe(1);
+    expect(lastPageSearch.totalFamilies).toBe(2);
+    expect(lastPageSearch.hasMore).toBe(false);
+    expect(lastPageSearch.families).toHaveLength(1);
+    expect(lastPageSearch.families[0]?.familyKey).not.toBe(
+      pagedSearch.families[0]?.familyKey,
+    );
+
+    const families = await adapter.fetchAndGroupCatalogSearch({
+      catalogUid: 't-shirts',
+    });
+    expect(families).toHaveLength(2);
+    const sttuFamily = families.find((f) =>
+      f.name.toLowerCase().includes('stanley stella sttu200'),
+    );
+    expect(sttuFamily).toBeDefined();
+    expect(sttuFamily?.variants).toHaveLength(3);
+    expect(sttuFamily?.variantAxes).toEqual(['GarmentColor', 'GarmentSize']);
+    expect(sttuFamily?.variants[0]?.colorHex).toBe('#25282A');
+  });
+
+  it('prefers real Color HEX Code over v2 migration placeholder and supports live fetch with User-Agent', async () => {
+    expect(
+      extractColorHex({
+        'Color HEX Code': { value: '#25282A', measureUnit: 'code' },
+        'Color HEX Code (contents should be copied to original colorHexCode once apparel v2 migration is finished)':
+          { value: '#FFFFFF', measureUnit: 'code' },
+      }),
+    ).toBe('#25282A');
+
+    const mappedDetail = mapGelatoCatalogDetailResponse({
+      catalogUid: 'test',
+      title: 'Test',
+      productAttributes: [
+        {
+          productAttributeUid: 'ProductModel',
+          title: 'ProductModel',
+          values: { m1: { productAttributeValueUid: 'm1', title: 'Model 1' } },
+        },
+      ],
+    });
+    expect(mappedDetail.attributes[0]?.values).toEqual([
+      { valueUid: 'm1', title: 'Model 1' },
+    ]);
+
+    const grouped = groupGelatoProductsIntoFamilies(
+      [
+        {
+          productUid: 'uid-1',
+          attributes: {
+            GarmentCategory: 't-shirt',
+            ApparelManufacturer: 'stanley-stella',
+            GarmentColor: 'black',
+            GarmentSize: 's',
+            ProductStatus: 'activated',
+          },
+        },
+        {
+          productUid: 'uid-2',
+          attributes: {
+            GarmentCategory: 't-shirt',
+            ApparelManufacturer: 'stanley-stella',
+            GarmentColor: 'white',
+            GarmentSize: 'm',
+            ProductStatus: 'activated',
+          },
+        },
+      ],
+      { catalogUid: 't-shirts', mergeVariantsOnly: false },
+    );
+    expect(grouped).toHaveLength(1);
+    expect(grouped[0]?.variants).toHaveLength(2);
+
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
+      const headers = new Headers(init?.headers);
+      expect(headers.get('User-Agent')).toBe('cilqe-automation/0.1');
+      expect(headers.get('X-API-KEY')).toBe('test-key');
+
+      const urlStr = String(url);
+      if (urlStr.endsWith('/v3/catalogs')) {
+        return new Response(
+          JSON.stringify({ data: [{ catalogUid: 't-shirts', title: 'T-shirts' }] }),
+          { status: 200 },
+        );
+      }
+      if (urlStr.includes('/prices')) {
+        return new Response(
+          JSON.stringify([
+            {
+              country: 'DE',
+              currency: 'EUR',
+              quantity: 1,
+              price: 24.94,
+            },
+          ]),
+          { status: 200 },
+        );
+      }
+      return new Response('not found', { status: 404 });
+    });
+
+    const liveAdapter = new GelatoCatalogAdapter({
+      mode: 'sandbox',
+      apiKey: 'test-key',
+      fetchFn: fetchMock,
+    });
+
+    const catalogs = await liveAdapter.listCatalogs();
+    expect(catalogs).toEqual([{ catalogUid: 't-shirts', title: 'T-shirts' }]);
+
+    const prices = await liveAdapter.fetchUnitPricesBestEffort(['uid-1'], 'DE', 'EUR');
+    expect(prices['uid-1']?.unitCostCents).toBe(2494);
+
+    // Clean titles, print placement labels, and cached hydration
+    expect(
+      buildFamilyTitle('t-shirts', {
+        ApparelManufacturer: 'none',
+        ApparelManufacturerSKU: 'none',
+        GarmentQuality: 'classic',
+        GarmentCut: 'kids',
+        GarmentSubcategory: 'crewneck',
+        GarmentCategory: 't-shirt',
+        GarmentPrint: '0-4_inlbl',
+      }),
+    ).toBe('Classic Kids Crewneck T-Shirt');
+    expect(formatPrintPlacementLabel('0-4_inlbl')).toBe('Back Print + Inner Label');
+
+    const adapter = new GelatoCatalogAdapter({ mode: 'mock' });
+    const search = await adapter.searchCatalogProducts('t-shirts', {});
+    const sttuPreview = search.families.find((f) =>
+      f.familyTitle.toLowerCase().includes('stanley stella'),
+    );
+    expect(sttuPreview).toBeDefined();
+    expect(sttuPreview?.familyTitle).not.toContain('(4-0)');
+    expect(sttuPreview?.printPlacementLabel).toBe('Front Print');
+    expect(sttuPreview?.supplierUrl).toBe('https://www.gelato.com/c/t-shirts');
+    expect(sttuPreview?.isExactSummary).toBe(false);
+    expect(buildGelatoSupplierUrl('unknown-cat')).toBe(
+      'https://www.gelato.com/product-catalog',
+    );
+    expect(inferBlankCategory(['mugs', 'Porcelain White'])).toBe('mug');
+
+    const mugsSearch = await adapter.searchCatalogProducts('mugs', {});
+    expect(mugsSearch.families).toHaveLength(2);
+    expect(mugsSearch.families.every((f) => f.inferredCategory === 'mug')).toBe(true);
+    expect(mugsSearch.families.map((f) => f.familyTitle).sort()).toEqual([
+      'Ceramic Black Mug',
+      'Ceramic White Mug',
+    ]);
+    expect(mugsSearch.families[0]?.supplierUrl).toBe('https://www.gelato.com/c/mugs');
+
+    const filteredHitsResponse = mapGelatoSearchResponse(
+      't-shirts',
+      {
+        products: [],
+        hits: {
+          attributeHits: {
+            ProductStatus: { activated: 78, deprecated: 22, deactivated: 15 },
+          },
+        },
+      },
+      {
+        limit: 12,
+        offset: 0,
+        activeAttributeFilters: { ProductStatus: ['activated'] },
+      },
+    );
+    expect(filteredHitsResponse.totalEstimated).toBe(78);
+
+    const hydrated = await adapter.hydrateFamilyPreviews('t-shirts', {
+      country: 'DE',
+      currency: 'EUR',
+      families: [
+        {
+          familyKey: sttuPreview!.familyKey,
+          familyAttributes: sttuPreview!.familyAttributes,
+          sampleProductUid: sttuPreview!.sampleProductUids[0]!,
+        },
+      ],
+    });
+    expect(hydrated.summaries).toHaveLength(1);
+    expect(hydrated.summaries[0]?.isExactSummary).toBe(true);
+    expect(hydrated.summaries[0]?.variantCount).toBe(3);
+    expect(hydrated.summaries[0]?.colorOptions.length).toBeGreaterThan(0);
+    expect(hydrated.summaries[0]?.sizeOptions.length).toBeGreaterThan(0);
+    expect(hydrated.summaries[0]?.basePrice).toEqual({
+      country: 'DE',
+      currency: 'EUR',
+      unitCostCents: 2494,
+    });
+
+    // Combo size canonical sorting
+    expect(sortSizes(['XL', 'S M', 'XS', 'M'])).toEqual(['XS', 'S M', 'M', 'XL']);
+  });
+
+  it('deduplicates multi-batch live catalog searches across pages into distinct families', async () => {
+    const batch0Products = Array.from({ length: 100 }, (_, i) => ({
+      productUid: `hoodie-sku-b0-${i}`,
+      attributes: {
+        GarmentCategory: 'hoodie',
+        ApparelManufacturerSKU: `SKU-${Math.floor(i / 40)}`, // 0..39 SKU-0, 40..79 SKU-1, 80..99 SKU-2 (20 SKUs)
+        GarmentColor: i % 2 === 0 ? 'black' : 'white',
+        GarmentSize: i % 3 === 0 ? 's-m' : 'l',
+        ProductStatus: 'activated',
+      },
+    }));
+    const batch1Products = Array.from({ length: 50 }, (_, i) => ({
+      productUid: `hoodie-sku-b1-${i}`,
+      attributes: {
+        GarmentCategory: 'hoodie',
+        // First 20 finish SKU-2, next 30 create SKU-3 -> 4 distinct families total
+        ApparelManufacturerSKU: i < 20 ? 'SKU-2' : 'SKU-3',
+        GarmentColor: 'navy',
+        GarmentSize: 'm',
+        ProductStatus: 'activated',
+      },
+    }));
+
+    const multiBatchFetch = vi.fn<typeof fetch>().mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as { offset?: number };
+      const reqOffset = body.offset ?? 0;
+      const products =
+        reqOffset === 0 ? batch0Products : reqOffset === 100 ? batch1Products : [];
+      return new Response(
+        JSON.stringify({
+          products,
+          hits: { attributeHits: { ProductStatus: { activated: 150 } } },
+        }),
+        { status: 200 },
+      );
+    });
+
+    const multiAdapter = new GelatoCatalogAdapter({
+      mode: 'sandbox',
+      apiKey: 'test-key',
+      fetchFn: multiBatchFetch,
+    });
+
+    const page0 = await multiAdapter.searchCatalogProducts('hoodies', {
+      limit: 3,
+      offset: 0,
+    });
+    expect(page0.families).toHaveLength(3);
+    expect(page0.totalEstimated).toBe(150);
+    expect(page0.totalFamilies).toBe(4);
+    expect(page0.hasMore).toBe(true);
+    // SKU-2 was merged across batch 0 (20 SKUs) + batch 1 (20 SKUs) = 40 variants
+    expect(page0.families[2]?.variantCount).toBe(40);
+
+    const page1 = await multiAdapter.searchCatalogProducts('hoodies', {
+      limit: 3,
+      offset: 3,
+    });
+    expect(page1.families).toHaveLength(1);
+    expect(page1.totalFamilies).toBe(4);
+    expect(page1.hasMore).toBe(false);
+    expect(page1.families[0]?.familyTitle).toContain('SKU-3');
+  });
+});

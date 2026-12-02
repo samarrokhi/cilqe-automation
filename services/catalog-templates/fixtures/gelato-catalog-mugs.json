@@ -1,0 +1,29 @@
+{
+  "catalogUid": "mugs",
+  "title": "Mugs",
+  "productAttributes": [
+    {
+      "productAttributeUid": "MugSize",
+      "title": "MugSize",
+      "values": [
+        { "productAttributeValueUid": "11-oz", "title": "11 oz" },
+        { "productAttributeValueUid": "15-oz", "title": "15 oz" }
+      ]
+    },
+    {
+      "productAttributeUid": "MugMaterial",
+      "title": "MugMaterial",
+      "values": [
+        { "productAttributeValueUid": "ceramic-white", "title": "Ceramic White" },
+        { "productAttributeValueUid": "ceramic-black", "title": "Ceramic Black" }
+      ]
+    },
+    {
+      "productAttributeUid": "ProductStatus",
+      "title": "ProductStatus",
+      "values": [
+        { "productAttributeValueUid": "activated", "title": "Activated" }
+      ]
+    }
+  ]
+}

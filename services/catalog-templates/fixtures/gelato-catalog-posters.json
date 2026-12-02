@@ -1,0 +1,29 @@
+{
+  "catalogUid": "posters",
+  "title": "Posters",
+  "productAttributes": [
+    {
+      "productAttributeUid": "PaperType",
+      "title": "PaperType",
+      "values": [
+        { "productAttributeValueUid": "200-gsm-uncoated", "title": "200 gsm uncoated" },
+        { "productAttributeValueUid": "170-gsm-coated-silk", "title": "170 gsm coated silk" }
+      ]
+    },
+    {
+      "productAttributeUid": "UnifiedPaperFormat",
+      "title": "UnifiedPaperFormat",
+      "values": [
+        { "productAttributeValueUid": "A3", "title": "A3" },
+        { "productAttributeValueUid": "A2", "title": "A2" }
+      ]
+    },
+    {
+      "productAttributeUid": "ProductStatus",
+      "title": "ProductStatus",
+      "values": [
+        { "productAttributeValueUid": "activated", "title": "Activated" }
+      ]
+    }
+  ]
+}

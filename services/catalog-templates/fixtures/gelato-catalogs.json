@@ -1,0 +1,13 @@
+{
+  "data": [
+    { "catalogUid": "t-shirts", "title": "T-shirts", "productAttributes": [] },
+    { "catalogUid": "hoodies", "title": "Hoodies", "productAttributes": [] },
+    { "catalogUid": "mugs", "title": "Mugs", "productAttributes": [] },
+    { "catalogUid": "posters", "title": "Posters", "productAttributes": [] },
+    { "catalogUid": "tote-bags", "title": "Tote Bags", "productAttributes": [] }
+  ],
+  "pagination": {
+    "total": 5,
+    "offset": 5
+  }
+}

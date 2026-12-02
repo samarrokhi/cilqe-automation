@@ -81,16 +81,28 @@ export default async function HomePage() {
           </p>
         </header>
 
-        <section className="grid gap-6 md:grid-cols-3">
+        <section className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+          <Link
+            href="/raw-products"
+            className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 transition hover:border-emerald-500/60"
+          >
+            <h2 className="text-sm font-medium text-slate-400">Supply Pipeline (A)</h2>
+            <p className="mt-2 text-xl font-semibold text-white">Raw Products &amp; Families</p>
+            <p className="mt-2 text-xs text-slate-400">
+              Browse Gelato v3 catalogs, ingest grouped product families with base costs, shortlist
+              candidates, and enrich variant prices on demand.
+            </p>
+          </Link>
+
           <Link
             href="/templates"
             className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 transition hover:border-emerald-500/60"
           >
             <h2 className="text-sm font-medium text-slate-400">Supply Pipeline (A)</h2>
-            <p className="mt-2 text-xl font-semibold text-white">Blank Templates &amp; HITL</p>
+            <p className="mt-2 text-xl font-semibold text-white">Defined Templates</p>
             <p className="mt-2 text-xs text-slate-400">
-              Ingest Gelato blanks, validate 300+ DPI print areas, inspect revisions, and activate
-              templates for Pipeline A.
+              Dedicated view for created Gelato blank templates, 300+ DPI print areas, revisions,
+              and activation.
             </p>
           </Link>
 

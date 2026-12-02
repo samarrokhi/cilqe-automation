@@ -1,0 +1,82 @@
+{
+  "catalogUid": "t-shirts",
+  "title": "T-shirts",
+  "productAttributes": [
+    {
+      "productAttributeUid": "ApparelManufacturer",
+      "title": "ApparelManufacturer",
+      "values": [
+        { "productAttributeValueUid": "stanley-stella", "title": "Stanley/Stella" },
+        { "productAttributeValueUid": "gildan", "title": "Gildan" }
+      ]
+    },
+    {
+      "productAttributeUid": "ApparelManufacturerSKU",
+      "title": "ApparelManufacturerSKU",
+      "values": [
+        { "productAttributeValueUid": "sttu200", "title": "STTU200" },
+        { "productAttributeValueUid": "64000", "title": "64000" }
+      ]
+    },
+    {
+      "productAttributeUid": "GarmentCut",
+      "title": "GarmentCut",
+      "values": [
+        { "productAttributeValueUid": "unisex", "title": "Unisex cut (Mens/unisex)" },
+        { "productAttributeValueUid": "womens", "title": "Womens" }
+      ]
+    },
+    {
+      "productAttributeUid": "GarmentSubcategory",
+      "title": "GarmentSubcategory",
+      "values": [
+        { "productAttributeValueUid": "longsleeve-crew", "title": "Longsleeve crew" },
+        { "productAttributeValueUid": "crewneck", "title": "Crewneck" }
+      ]
+    },
+    {
+      "productAttributeUid": "GarmentQuality",
+      "title": "GarmentQuality",
+      "values": [
+        { "productAttributeValueUid": "organic", "title": "Organic" },
+        { "productAttributeValueUid": "classic", "title": "Classic" }
+      ]
+    },
+    {
+      "productAttributeUid": "GarmentColor",
+      "title": "GarmentColor",
+      "values": [
+        { "productAttributeValueUid": "black", "title": "Black" },
+        { "productAttributeValueUid": "white", "title": "White" }
+      ]
+    },
+    {
+      "productAttributeUid": "GarmentSize",
+      "title": "GarmentSize",
+      "values": [
+        { "productAttributeValueUid": "XXS", "title": "XXS" },
+        { "productAttributeValueUid": "S", "title": "Small" },
+        { "productAttributeValueUid": "M", "title": "Medium" },
+        { "productAttributeValueUid": "L", "title": "Large" }
+      ]
+    },
+    {
+      "productAttributeUid": "ProductStatus",
+      "title": "ProductStatus",
+      "values": [
+        { "productAttributeValueUid": "activated", "title": "Activated" },
+        { "productAttributeValueUid": "deactivated", "title": "Deactivated" }
+      ]
+    },
+    {
+      "productAttributeUid": "ProductModel",
+      "title": "ProductModel",
+      "values": {
+        "apparel_product": {
+          "productAttributeValueUid": "apparel_product",
+          "title": "apparel_product"
+        }
+      }
+    }
+  ]
+}

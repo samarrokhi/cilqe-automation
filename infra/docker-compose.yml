@@ -84,6 +84,7 @@ services:
       PORT: 3001
       HOST: 0.0.0.0
       PROVIDER_MODE: ${PROVIDER_MODE:-mock}
+      CATALOG_PROVIDER_MODE: ${CATALOG_PROVIDER_MODE:-${PROVIDER_MODE:-mock}}
       DRY_RUN_PUBLISH: ${DRY_RUN_PUBLISH:-true}
       DATABASE_URL: postgresql://${POSTGRES_USER:-cilqe}:${POSTGRES_PASSWORD:-cilqe_dev}@postgres:5432/${POSTGRES_DB:-cilqe}
       TEMPORAL_ADDRESS: temporal:7233
@@ -124,6 +125,7 @@ services:
     restart: unless-stopped
     environment:
       PROVIDER_MODE: ${PROVIDER_MODE:-mock}
+      CATALOG_PROVIDER_MODE: ${CATALOG_PROVIDER_MODE:-${PROVIDER_MODE:-mock}}
       DRY_RUN_PUBLISH: ${DRY_RUN_PUBLISH:-true}
       DATABASE_URL: postgresql://${POSTGRES_USER:-cilqe}:${POSTGRES_PASSWORD:-cilqe_dev}@postgres:5432/${POSTGRES_DB:-cilqe}
       TEMPORAL_ADDRESS: temporal:7233
@@ -147,6 +149,7 @@ services:
     restart: unless-stopped
     environment:
       PROVIDER_MODE: ${PROVIDER_MODE:-mock}
+      CATALOG_PROVIDER_MODE: ${CATALOG_PROVIDER_MODE:-${PROVIDER_MODE:-mock}}
       DRY_RUN_PUBLISH: ${DRY_RUN_PUBLISH:-true}
       TEMPORAL_ADDRESS: temporal:7233
       TEMPORAL_NAMESPACE: ${TEMPORAL_NAMESPACE:-default}

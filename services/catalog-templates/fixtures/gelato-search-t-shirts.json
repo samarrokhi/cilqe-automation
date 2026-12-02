@@ -1,0 +1,124 @@
+{
+  "products": [
+    {
+      "productUid": "apparel_product_gca_t-shirt_gsc_longsleeve-crew_gcu_unisex_gqa_organic_gsi_xxs_gco_black_gpr_4-0_stanley-stella_sttu200",
+      "attributes": {
+        "ApparelManufacturer": "stanley-stella",
+        "ApparelManufacturerSKU": "sttu200",
+        "GarmentCategory": "t-shirt",
+        "GarmentSubcategory": "longsleeve-crew",
+        "GarmentCut": "unisex",
+        "GarmentQuality": "organic",
+        "GarmentPrint": "4-0",
+        "GarmentColor": "black",
+        "GarmentSize": "xxs",
+        "ProductStatus": "activated",
+        "State": "published"
+      },
+      "weight": { "value": 232, "measureUnit": "grams" },
+      "supportedCountries": [],
+      "notSupportedCountries": ["RU", "BY"],
+      "dimensions": {
+        "Width": { "value": "401", "measureUnit": "mm" },
+        "Height": { "value": "715.6", "measureUnit": "mm" },
+        "Thickness": { "value": "5", "measureUnit": "mm" },
+        "Colorhexcodetmpnew": { "value": "#25282A", "measureUnit": "code" },
+        "Primaryfabrictype": { "value": "cotton", "measureUnit": "fabric" }
+      },
+      "isPrintable": true,
+      "isStockable": false
+    },
+    {
+      "productUid": "apparel_product_gca_t-shirt_gsc_longsleeve-crew_gcu_unisex_gqa_organic_gsi_m_gco_black_gpr_4-0_stanley-stella_sttu200",
+      "attributes": {
+        "ApparelManufacturer": "stanley-stella",
+        "ApparelManufacturerSKU": "sttu200",
+        "GarmentCategory": "t-shirt",
+        "GarmentSubcategory": "longsleeve-crew",
+        "GarmentCut": "unisex",
+        "GarmentQuality": "organic",
+        "GarmentPrint": "4-0",
+        "GarmentColor": "black",
+        "GarmentSize": "m",
+        "ProductStatus": "activated",
+        "State": "published"
+      },
+      "weight": { "value": 255, "measureUnit": "grams" },
+      "supportedCountries": [],
+      "notSupportedCountries": ["RU", "BY"],
+      "dimensions": {
+        "Width": { "value": "515", "measureUnit": "mm" },
+        "Height": { "value": "740", "measureUnit": "mm" },
+        "Thickness": { "value": "5", "measureUnit": "mm" },
+        "Colorhexcodetmpnew": { "value": "#25282A", "measureUnit": "code" },
+        "Primaryfabrictype": { "value": "cotton", "measureUnit": "fabric" }
+      },
+      "isPrintable": true,
+      "isStockable": false
+    },
+    {
+      "productUid": "apparel_product_gca_t-shirt_gsc_longsleeve-crew_gcu_unisex_gqa_organic_gsi_l_gco_white_gpr_4-0_stanley-stella_sttu200",
+      "attributes": {
+        "ApparelManufacturer": "stanley-stella",
+        "ApparelManufacturerSKU": "sttu200",
+        "GarmentCategory": "t-shirt",
+        "GarmentSubcategory": "longsleeve-crew",
+        "GarmentCut": "unisex",
+        "GarmentQuality": "organic",
+        "GarmentPrint": "4-0",
+        "GarmentColor": "white",
+        "GarmentSize": "l",
+        "ProductStatus": "activated",
+        "State": "published"
+      },
+      "weight": { "value": 265, "measureUnit": "grams" },
+      "supportedCountries": [],
+      "notSupportedCountries": ["RU", "BY"],
+      "dimensions": {
+        "Width": { "value": "540", "measureUnit": "mm" },
+        "Height": { "value": "760", "measureUnit": "mm" },
+        "Thickness": { "value": "5", "measureUnit": "mm" },
+        "Colorhexcodetmpnew": { "value": "#FFFFFF", "measureUnit": "code" },
+        "Primaryfabrictype": { "value": "cotton", "measureUnit": "fabric" }
+      },
+      "isPrintable": true,
+      "isStockable": false
+    },
+    {
+      "productUid": "apparel_product_gca_t-shirt_gsc_crewneck_gcu_unisex_gqa_classic_gsi_m_gco_ash_gpr_4-0_gildan_64000",
+      "attributes": {
+        "ApparelManufacturer": "gildan",
+        "ApparelManufacturerSKU": "64000",
+        "GarmentCategory": "t-shirt",
+        "GarmentSubcategory": "crewneck",
+        "GarmentCut": "unisex",
+        "GarmentQuality": "classic",
+        "GarmentPrint": "4-0",
+        "GarmentColor": "ash",
+        "GarmentSize": "M",
+        "ProductStatus": "activated",
+        "State": "published"
+      },
+      "weight": { "value": 155, "measureUnit": "grams" },
+      "supportedCountries": [],
+      "notSupportedCountries": [],
+      "dimensions": {
+        "Width": { "value": "508", "measureUnit": "mm" },
+        "Height": { "value": "736", "measureUnit": "mm" },
+        "Thickness": { "value": "5", "measureUnit": "mm" },
+        "Colorhexcodetmpnew": { "value": "#C8C9C7", "measureUnit": "code" },
+        "Primaryfabrictype": { "value": "cotton", "measureUnit": "fabric" }
+      },
+      "isPrintable": true,
+      "isStockable": false
+    }
+  ],
+  "hits": {
+    "attributeHits": {
+      "ApparelManufacturer": { "stanley-stella": 3, "gildan": 1 },
+      "GarmentColor": { "black": 2, "white": 1, "ash": 1 },
+      "GarmentSize": { "xxs": 1, "m": 1, "l": 1, "M": 1 },
+      "ProductStatus": { "activated": 4 }
+    }
+  }
+}

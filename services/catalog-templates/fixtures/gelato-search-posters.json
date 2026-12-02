@@ -1,0 +1,33 @@
+{
+  "products": [
+    {
+      "productUid": "posters_pf_a3_pt_200-gsm-uncoated_cl_4-0_ver",
+      "attributes": {
+        "PaperType": "200-gsm-uncoated",
+        "UnifiedPaperFormat": "A3",
+        "Orientation": "ver",
+        "ColorType": "4-0",
+        "CoatingType": "none",
+        "SpotFinishingType": "none",
+        "ProductStatus": "activated",
+        "State": "published"
+      },
+      "weight": { "value": 25, "measureUnit": "grams" },
+      "supportedCountries": ["US", "DE", "GB"],
+      "notSupportedCountries": [],
+      "dimensions": {
+        "Width": { "value": "297", "measureUnit": "mm" },
+        "Height": { "value": "420", "measureUnit": "mm" }
+      },
+      "isPrintable": true,
+      "isStockable": false
+    }
+  ],
+  "hits": {
+    "attributeHits": {
+      "PaperType": { "200-gsm-uncoated": 1 },
+      "UnifiedPaperFormat": { "A3": 1 },
+      "ProductStatus": { "activated": 1 }
+    }
+  }
+}

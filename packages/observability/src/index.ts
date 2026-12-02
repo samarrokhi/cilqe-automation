@@ -16,8 +16,13 @@ export function createLogger(service: string): Logger {
 
 export function resolveProviderConfig(
   env: NodeJS.ProcessEnv = process.env,
+  overrideEnvKey?: string,
 ): ProviderSafetyConfig {
-  const rawMode = (env.PROVIDER_MODE ?? 'mock').toLowerCase();
+  const overrideRaw = overrideEnvKey ? env[overrideEnvKey]?.trim() : undefined;
+  const rawMode = (overrideRaw && overrideRaw.length > 0
+    ? overrideRaw
+    : (env.PROVIDER_MODE ?? 'mock')
+  ).toLowerCase();
   const mode: ProviderMode =
     rawMode === 'sandbox' || rawMode === 'live' ? rawMode : 'mock';
 

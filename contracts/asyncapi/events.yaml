@@ -24,6 +24,16 @@ channels:
     messages:
       TemplateIngestionCompleted:
         $ref: '#/components/messages/TemplateIngestionCompleted'
+  catalogRawProductFamilyIngested:
+    address: catalog.raw-product-family.ingested
+    messages:
+      RawProductFamilyIngested:
+        $ref: '#/components/messages/RawProductFamilyIngested'
+  catalogRawProductPricesEnriched:
+    address: catalog.raw-product-prices.enriched
+    messages:
+      RawProductPricesEnriched:
+        $ref: '#/components/messages/RawProductPricesEnriched'
   hitlProductDraftStaged:
     address: hitl.product-draft.staged
     messages:
@@ -184,6 +194,79 @@ components:
           unchangedCount:
             type: integer
           failedCount:
+            type: integer
+          idempotencyKey:
+            type: string
+    RawProductFamilyIngested:
+      name: RawProductFamilyIngested
+      payload:
+        type: object
+        additionalProperties: false
+        required:
+          - eventId
+          - occurredAt
+          - familyId
+          - provider
+          - externalFamilyKey
+          - catalogUid
+          - version
+          - variantCount
+          - isNew
+          - idempotencyKey
+        properties:
+          eventId:
+            type: string
+          occurredAt:
+            type: string
+            format: date-time
+          familyId:
+            type: string
+          provider:
+            type: string
+          externalFamilyKey:
+            type: string
+          catalogUid:
+            type: string
+          version:
+            type: integer
+          variantCount:
+            type: integer
+          isNew:
+            type: boolean
+          idempotencyKey:
+            type: string
+    RawProductPricesEnriched:
+      name: RawProductPricesEnriched
+      payload:
+        type: object
+        additionalProperties: false
+        required:
+          - eventId
+          - occurredAt
+          - familyId
+          - provider
+          - country
+          - currency
+          - pricedVariantCount
+          - version
+          - idempotencyKey
+        properties:
+          eventId:
+            type: string
+          occurredAt:
+            type: string
+            format: date-time
+          familyId:
+            type: string
+          provider:
+            type: string
+          country:
+            type: string
+          currency:
+            type: string
+          pricedVariantCount:
+            type: integer
+          version:
             type: integer
           idempotencyKey:
             type: string

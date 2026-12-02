@@ -48,13 +48,15 @@ const DEFAULT_MIN_DPI = 300;
 
 export function inferBlankCategory(hints: readonly string[]): BlankCategory {
   const joined = hints.join(' ').toLowerCase();
-  if (/\bmug\b|ceramic/.test(joined)) return 'mug';
-  if (/t-shirt|tshirt|\btee\b/.test(joined)) return 't-shirt';
-  if (/hoodie|sweatshirt/.test(joined)) return 'hoodie';
-  if (/poster|canvas|print/.test(joined)) return 'poster';
-  if (/tote|bag/.test(joined)) return 'tote';
-  if (/phone[-_\s]?case|iphone/.test(joined)) return 'phone-case';
-  if (/pillow|cushion/.test(joined)) return 'pillow';
+  if (/\bmugs?\b|ceramic|porcelain|enamel|drinkware/.test(joined)) return 'mug';
+  if (/t-?shirts?|\btees?\b|crewneck|v-?neck|\bpolo\b|tank-?tops?|long-?sleeves?/.test(joined)) {
+    return 't-shirt';
+  }
+  if (/hoodies?|sweatshirts?/.test(joined)) return 'hoodie';
+  if (/posters?|canvas|fine[-_\s]?art|framed/.test(joined)) return 'poster';
+  if (/totes?|tote[-_\s]?bags?/.test(joined)) return 'tote';
+  if (/phone[-_\s]?cases?|iphone|samsung/.test(joined)) return 'phone-case';
+  if (/pillows?|cushions?/.test(joined)) return 'pillow';
   return 'uncategorized';
 }
 

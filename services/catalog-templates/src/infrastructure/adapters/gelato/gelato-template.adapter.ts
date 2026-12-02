@@ -155,6 +155,7 @@ export class GelatoTemplateAdapter implements ProviderTemplateAdapter {
       response = await this.fetchFn(url, {
         method: 'GET',
         headers: {
+          'User-Agent': 'cilqe-automation/0.1',
           'X-API-KEY': this.apiKey ?? '',
           Accept: 'application/json',
         },
