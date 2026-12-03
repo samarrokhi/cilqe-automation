@@ -1,9 +1,10 @@
 # ADR 0004: Raw Product Catalog Ingestion, Grouped Product Families & On-Demand Pricing
 
-- **Status:** Accepted
+- **Status:** Partially superseded by [ADR 0005](./0005-live-product-offers-and-merchandising-context.md) (live catalog discovery, grouping, pagination & caching retained; `RawProductFamily` DB persistence & raw Temporal workflows replaced)
 - **Date:** 2026-12-02
 - **Related Spec:** [003-raw-product-catalog-ingestion](../features/003-raw-product-catalog-ingestion/spec.md)
 - **Amends:** [ADR 0002: Provider-Agnostic Template Ingestion & Hybrid Gelato Flow](./0002-provider-agnostic-template-ingestion.md)
+- **Amended By:** [ADR 0005: Live Product Detail, Chunked Variant Pricing & Merchandising Bounded Context](./0005-live-product-offers-and-merchandising-context.md)
 
 ## Context
 

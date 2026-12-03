@@ -87,10 +87,10 @@ export default async function HomePage() {
             className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 transition hover:border-emerald-500/60"
           >
             <h2 className="text-sm font-medium text-slate-400">Supply Pipeline (A)</h2>
-            <p className="mt-2 text-xl font-semibold text-white">Raw Products &amp; Families</p>
+            <p className="mt-2 text-xl font-semibold text-white">Raw POD Products</p>
             <p className="mt-2 text-xs text-slate-400">
-              Browse Gelato v3 catalogs, ingest grouped product families with base costs, shortlist
-              candidates, and enrich variant prices on demand.
+              Browse live Gelato v3 catalogs, configure variants and market pricing on demand,
+              and commit to Single Product Offers or Bundles.
             </p>
           </Link>
 
@@ -106,14 +106,17 @@ export default async function HomePage() {
             </p>
           </Link>
 
-          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
+          <Link
+            href="/offers"
+            className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 transition hover:border-emerald-500/60"
+          >
             <h2 className="text-sm font-medium text-slate-400">Demand Pipeline (B)</h2>
-            <p className="mt-2 text-xl font-semibold text-white">Merchandising &amp; Channels</p>
+            <p className="mt-2 text-xl font-semibold text-white">Offers &amp; Bundles</p>
             <p className="mt-2 text-xs text-slate-400">
-              Calendar-driven bundles, campaign asset reviews, and omnichannel publishing (Website,
-              LinkedIn, Instagram).
+              Manage curated Single Product Offers and market-locked Product Bundles, refresh live
+              base costs, and adjust bundle line items.
             </p>
-          </div>
+          </Link>
 
           <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
             <h2 className="text-sm font-medium text-slate-400">Contract Smoke Preview</h2>

@@ -1,0 +1,1067 @@
+openapi: 3.1.0
+info:
+  title: Merchandising Service API
+  version: 0.1.0
+  description: Curated Single Product Offers and market-locked Product Bundles with self-contained variant snapshots.
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Service health check
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, service]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  service:
+                    type: string
+  /v1/offers:
+    get:
+      operationId: listProductOffers
+      summary: List saved Single Product Offers with pagination and market/search filters
+      parameters:
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: country
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: currency
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 24
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Paginated Single Product Offers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedProductOffersResponseDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      operationId: createProductOffer
+      summary: Create a Single Product Offer snapshot from curated variants and loaded base prices
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProductOfferRequest'
+      responses:
+        '201':
+          description: Created Single Product Offer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductOfferDto'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/offers/{id}:
+    get:
+      operationId: getProductOffer
+      summary: Get a Single Product Offer by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Single Product Offer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductOfferDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Offer not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    patch:
+      operationId: updateProductOffer
+      summary: Rename a Single Product Offer or prune selected variants (keeping at least 1 variant)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProductOfferRequest'
+      responses:
+        '200':
+          description: Updated Single Product Offer
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductOfferDto'
+        '400':
+          description: Validation error (e.g., LAST_VARIANT_REQUIRED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Offer not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      operationId: deleteProductOffer
+      summary: Delete a Single Product Offer
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Offer not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/offers/{id}/refresh-prices:
+    post:
+      operationId: refreshProductOfferPrices
+      summary: Apply refreshed base price quotes for the offer's target market
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshOfferPricesRequest'
+      responses:
+        '200':
+          description: Updated Single Product Offer with refreshed prices
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductOfferDto'
+        '400':
+          description: Validation or market mismatch error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Offer not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/bundles:
+    get:
+      operationId: listProductBundles
+      summary: List saved Product Bundles with pagination and market/search filters
+      parameters:
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: country
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: currency
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 24
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Paginated Product Bundles
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedProductBundlesResponseDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      operationId: createProductBundle
+      summary: Create a new market-locked Product Bundle (optionally with an initial item)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProductBundleRequest'
+      responses:
+        '201':
+          description: Created Product Bundle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductBundleDto'
+        '400':
+          description: Validation or market mismatch error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/bundles/{id}:
+    get:
+      operationId: getProductBundle
+      summary: Get a Product Bundle by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Product Bundle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductBundleDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Bundle not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    patch:
+      operationId: updateProductBundle
+      summary: Rename a Product Bundle
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProductBundleRequest'
+      responses:
+        '200':
+          description: Updated Product Bundle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductBundleDto'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Bundle not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      operationId: deleteProductBundle
+      summary: Delete a Product Bundle
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Bundle not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/bundles/{id}/items:
+    post:
+      operationId: addProductBundleItem
+      summary: Add a configured product item to an existing matching-market Product Bundle
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddBundleItemRequest'
+      responses:
+        '201':
+          description: Updated Product Bundle including the new item
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductBundleDto'
+        '400':
+          description: Validation or MARKET_MISMATCH error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Bundle not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/bundles/{id}/items/{itemId}:
+    patch:
+      operationId: updateProductBundleItem
+      summary: Update a bundle item label, quantity, or selected variants (keeping at least 1 variant)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateBundleItemRequest'
+      responses:
+        '200':
+          description: Updated Product Bundle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductBundleDto'
+        '400':
+          description: Validation error (e.g., LAST_VARIANT_REQUIRED)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Bundle or item not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      operationId: removeProductBundleItem
+      summary: Remove a line item from a Product Bundle
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Updated Product Bundle after item removal
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductBundleDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Bundle or item not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/bundles/{id}/refresh-prices:
+    post:
+      operationId: refreshProductBundlePrices
+      summary: Apply refreshed base price quotes across all matching items in a Product Bundle
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefreshBundlePricesRequest'
+      responses:
+        '200':
+          description: Updated Product Bundle with refreshed prices
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductBundleDto'
+        '400':
+          description: Validation or market mismatch error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Bundle not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+components:
+  schemas:
+    ProviderId:
+      type: string
+      enum: [gelato]
+    CatalogProductDimensionDto:
+      type: object
+      additionalProperties: false
+      required: [key, value, measureUnit]
+      properties:
+        key:
+          type: string
+        value:
+          type: string
+        measureUnit:
+          type: string
+    CatalogVariantPriceQuoteDto:
+      type: object
+      additionalProperties: false
+      required: [externalProductUid, country, currency, unitCostCents, priceFetchedAt]
+      properties:
+        externalProductUid:
+          type: string
+        country:
+          type: string
+        currency:
+          type: string
+        unitCostCents:
+          type: integer
+        priceFetchedAt:
+          type: string
+          format: date-time
+    OfferVariantSnapshotDto:
+      type: object
+      additionalProperties: false
+      required:
+        - externalProductUid
+        - title
+        - options
+        - colorHex
+        - weightGrams
+        - dimensions
+        - supportedCountries
+        - notSupportedCountries
+        - unitCostCents
+        - currency
+        - priceFetchedAt
+      properties:
+        externalProductUid:
+          type: string
+        title:
+          type: string
+        options:
+          type: object
+          additionalProperties:
+            type: string
+        colorHex:
+          type: [string, 'null']
+        weightGrams:
+          type: [number, 'null']
+        dimensions:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogProductDimensionDto'
+        supportedCountries:
+          type: array
+          items:
+            type: string
+        notSupportedCountries:
+          type: array
+          items:
+            type: string
+        unitCostCents:
+          type: integer
+        currency:
+          type: string
+        priceFetchedAt:
+          type: string
+          format: date-time
+    ProductOfferDto:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - title
+        - provider
+        - catalogUid
+        - externalFamilyKey
+        - country
+        - currency
+        - familyName
+        - brand
+        - printPlacementLabel
+        - fabricSummary
+        - familyAttributes
+        - variantAxes
+        - variants
+        - createdBy
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        provider:
+          $ref: '#/components/schemas/ProviderId'
+        catalogUid:
+          type: string
+        externalFamilyKey:
+          type: string
+        country:
+          type: string
+        currency:
+          type: string
+        familyName:
+          type: string
+        brand:
+          type: [string, 'null']
+        printPlacementLabel:
+          type: [string, 'null']
+        fabricSummary:
+          type: [string, 'null']
+        familyAttributes:
+          type: object
+          additionalProperties:
+            type: string
+        variantAxes:
+          type: array
+          items:
+            type: string
+        variants:
+          type: array
+          items:
+            $ref: '#/components/schemas/OfferVariantSnapshotDto'
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    CreateProductOfferRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - title
+        - provider
+        - catalogUid
+        - externalFamilyKey
+        - country
+        - currency
+        - familyName
+        - familyAttributes
+        - variantAxes
+        - variants
+      properties:
+        title:
+          type: string
+        provider:
+          $ref: '#/components/schemas/ProviderId'
+        catalogUid:
+          type: string
+        externalFamilyKey:
+          type: string
+        country:
+          type: string
+        currency:
+          type: string
+        familyName:
+          type: string
+        brand:
+          type: [string, 'null']
+        printPlacementLabel:
+          type: [string, 'null']
+        fabricSummary:
+          type: [string, 'null']
+        familyAttributes:
+          type: object
+          additionalProperties:
+            type: string
+        variantAxes:
+          type: array
+          items:
+            type: string
+        variants:
+          type: array
+          items:
+            $ref: '#/components/schemas/OfferVariantSnapshotDto'
+    UpdateProductOfferRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+        variantUids:
+          type: array
+          items:
+            type: string
+    RefreshOfferPricesRequest:
+      type: object
+      additionalProperties: false
+      required: [country, currency, quotes]
+      properties:
+        country:
+          type: string
+        currency:
+          type: string
+        quotes:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogVariantPriceQuoteDto'
+    PaginatedProductOffersResponseDto:
+      type: object
+      additionalProperties: false
+      required: [items, total, limit, offset, hasMore]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductOfferDto'
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+        hasMore:
+          type: boolean
+    ProductBundleItemDto:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - bundleId
+        - position
+        - label
+        - quantity
+        - provider
+        - catalogUid
+        - externalFamilyKey
+        - familyName
+        - brand
+        - printPlacementLabel
+        - fabricSummary
+        - familyAttributes
+        - variantAxes
+        - variants
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+        bundleId:
+          type: string
+        position:
+          type: integer
+        label:
+          type: string
+        quantity:
+          type: integer
+        provider:
+          $ref: '#/components/schemas/ProviderId'
+        catalogUid:
+          type: string
+        externalFamilyKey:
+          type: string
+        familyName:
+          type: string
+        brand:
+          type: [string, 'null']
+        printPlacementLabel:
+          type: [string, 'null']
+        fabricSummary:
+          type: [string, 'null']
+        familyAttributes:
+          type: object
+          additionalProperties:
+            type: string
+        variantAxes:
+          type: array
+          items:
+            type: string
+        variants:
+          type: array
+          items:
+            $ref: '#/components/schemas/OfferVariantSnapshotDto'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ProductBundleDto:
+      type: object
+      additionalProperties: false
+      required: [id, title, country, currency, items, createdBy, createdAt, updatedAt]
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        country:
+          type: string
+        currency:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductBundleItemDto'
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    AddBundleItemRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - provider
+        - catalogUid
+        - externalFamilyKey
+        - country
+        - currency
+        - familyName
+        - familyAttributes
+        - variantAxes
+        - variants
+      properties:
+        label:
+          type: string
+        quantity:
+          type: integer
+        provider:
+          $ref: '#/components/schemas/ProviderId'
+        catalogUid:
+          type: string
+        externalFamilyKey:
+          type: string
+        country:
+          type: string
+        currency:
+          type: string
+        familyName:
+          type: string
+        brand:
+          type: [string, 'null']
+        printPlacementLabel:
+          type: [string, 'null']
+        fabricSummary:
+          type: [string, 'null']
+        familyAttributes:
+          type: object
+          additionalProperties:
+            type: string
+        variantAxes:
+          type: array
+          items:
+            type: string
+        variants:
+          type: array
+          items:
+            $ref: '#/components/schemas/OfferVariantSnapshotDto'
+    CreateProductBundleRequest:
+      type: object
+      additionalProperties: false
+      required: [title, country, currency]
+      properties:
+        title:
+          type: string
+        country:
+          type: string
+        currency:
+          type: string
+        initialItem:
+          $ref: '#/components/schemas/AddBundleItemRequest'
+    UpdateProductBundleRequest:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title:
+          type: string
+    UpdateBundleItemRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        label:
+          type: string
+        quantity:
+          type: integer
+        variantUids:
+          type: array
+          items:
+            type: string
+    RefreshBundlePricesRequest:
+      type: object
+      additionalProperties: false
+      required: [country, currency, quotes]
+      properties:
+        country:
+          type: string
+        currency:
+          type: string
+        quotes:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogVariantPriceQuoteDto'
+    PaginatedProductBundlesResponseDto:
+      type: object
+      additionalProperties: false
+      required: [items, total, limit, offset, hasMore]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductBundleDto'
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+        hasMore:
+          type: boolean
+    ErrorResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code:
+          type: string
+        message:
+          type: string

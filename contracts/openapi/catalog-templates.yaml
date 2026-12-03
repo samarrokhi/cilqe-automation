@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: Catalog Templates Service API
-  version: 0.3.4
-  description: Provider-agnostic blank POD template ingestion, raw catalog product families, on-demand pricing, print placement overrides, and revision history.
+  version: 0.4.0
+  description: Provider-agnostic blank POD template ingestion, live supplier catalog discovery, family variant loading, chunked pricing, print placement overrides, and revision history.
 paths:
   /health:
     get:
@@ -406,174 +406,17 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-  /v1/providers/{provider}/ingest-raw-products:
+  /v1/providers/{provider}/catalogs/{catalogUid}/family-variants:
     post:
-      operationId: ingestRawProducts
-      summary: Trigger idempotent Temporal ingestion of raw products grouped into product families
+      operationId: getProviderCatalogFamilyVariants
+      summary: Load all active variants for a supplier product family live without database persistence
       parameters:
         - name: provider
           in: path
           required: true
-          schema:
-            $ref: '#/components/schemas/ProviderId'
-        - name: Idempotency-Key
-          in: header
-          required: false
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/IngestRawProductsRequest'
-      responses:
-        '202':
-          description: Raw product ingestion run accepted or idempotent replay returned
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RawProductIngestionRunDto'
-        '400':
-          description: Validation error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Forbidden
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '409':
-          description: Idempotency-Key conflict
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-  /v1/raw-product-runs/{runId}:
-    get:
-      operationId: getRawProductRun
-      summary: Get raw product ingestion or price enrichment run status
-      parameters:
-        - name: runId
-          in: path
-          required: true
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Raw product run state
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RawProductIngestionRunDto'
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '404':
-          description: Run not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-  /v1/raw-product-families:
-    get:
-      operationId: listRawProductFamilies
-      summary: List ingested raw product families
-      parameters:
-        - name: provider
-          in: query
-          required: false
           schema:
             $ref: '#/components/schemas/ProviderId'
         - name: catalogUid
-          in: query
-          required: false
-          schema:
-            type: string
-        - name: status
-          in: query
-          required: false
-          schema:
-            $ref: '#/components/schemas/RawProductFamilyStatus'
-        - name: search
-          in: query
-          required: false
-          schema:
-            type: string
-        - name: limit
-          in: query
-          required: false
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
-            default: 50
-        - name: offset
-          in: query
-          required: false
-          schema:
-            type: integer
-            minimum: 0
-            default: 0
-      responses:
-        '200':
-          description: Paginated list of grouped raw product families
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/PaginatedRawProductFamiliesResponseDto'
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-  /v1/raw-product-families/{id}:
-    get:
-      operationId: getRawProductFamily
-      summary: Get a single raw product family with all grouped variants
-      parameters:
-        - name: id
-          in: path
-          required: true
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Raw product family details
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/RawProductFamilyDto'
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '404':
-          description: Family not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-    patch:
-      operationId: updateRawProductFamily
-      summary: Update raw product family name, category, or status (shortlist/archive)
-      parameters:
-        - name: id
           in: path
           required: true
           schema:
@@ -583,14 +426,14 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/UpdateRawProductFamilyRequest'
+              $ref: '#/components/schemas/CatalogFamilyVariantsRequest'
       responses:
         '200':
-          description: Updated raw product family
+          description: Full live family metadata and active variant list
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/RawProductFamilyDto'
+                $ref: '#/components/schemas/CatalogFamilyVariantsResponseDto'
         '400':
           description: Validation error
           content:
@@ -603,46 +446,35 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-        '403':
-          description: Forbidden
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
         '404':
-          description: Family not found
+          description: Catalog or family not found
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-  /v1/raw-product-families/{id}/enrich-prices:
+  /v1/providers/{provider}/prices:
     post:
-      operationId: enrichRawProductFamilyPrices
-      summary: Trigger on-demand variant price enrichment for a raw product family
+      operationId: getProviderVariantPrices
+      summary: Fetch live base manufacturing prices for up to 15 product UIDs in a target country and currency
       parameters:
-        - name: id
+        - name: provider
           in: path
           required: true
           schema:
-            type: string
-        - name: Idempotency-Key
-          in: header
-          required: false
-          schema:
-            type: string
+            $ref: '#/components/schemas/ProviderId'
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/EnrichFamilyPricesRequest'
+              $ref: '#/components/schemas/CatalogVariantPricesRequest'
       responses:
-        '202':
-          description: Price enrichment run accepted or idempotent replay returned
+        '200':
+          description: Variant base price quotes and any missing product UIDs
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/RawProductIngestionRunDto'
+                $ref: '#/components/schemas/CatalogVariantPricesResponseDto'
         '400':
           description: Validation error
           content:
@@ -661,14 +493,8 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
-        '404':
-          description: Family not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
-        '409':
-          description: Idempotency-Key conflict
+        '503':
+          description: Upstream provider pricing temporarily unavailable
           content:
             application/json:
               schema:
@@ -969,15 +795,9 @@ components:
           type: string
         message:
           type: string
-    RawProductFamilyStatus:
-      type: string
-      enum: [IMPORTED, SHORTLISTED, ARCHIVED]
-    RawProductVariantStatus:
+    CatalogVariantStatus:
       type: string
       enum: [ACTIVE, DEACTIVATED, DEPRECATED, DISCONTINUED]
-    RawProductRunMode:
-      type: string
-      enum: [catalog_filter, product_uids, enrich_prices]
     ProviderCatalogSummaryDto:
       type: object
       additionalProperties: false
@@ -1069,7 +889,7 @@ components:
         isPrintable:
           type: [boolean, 'null']
         productStatus:
-          $ref: '#/components/schemas/RawProductVariantStatus'
+          $ref: '#/components/schemas/CatalogVariantStatus'
     CatalogColorOptionDto:
       type: object
       additionalProperties: false
@@ -1264,24 +1084,7 @@ components:
             type: object
             additionalProperties:
               type: integer
-    PaginatedRawProductFamiliesResponseDto:
-      type: object
-      additionalProperties: false
-      required: [items, total, limit, offset, hasMore]
-      properties:
-        items:
-          type: array
-          items:
-            $ref: '#/components/schemas/RawProductFamilyDto'
-        total:
-          type: integer
-        limit:
-          type: integer
-        offset:
-          type: integer
-        hasMore:
-          type: boolean
-    RawProductDimensionDto:
+    CatalogProductDimensionDto:
       type: object
       additionalProperties: false
       required: [key, value, measureUnit]
@@ -1292,34 +1095,10 @@ components:
           type: string
         measureUnit:
           type: string
-    RawProductFamilyBasePriceSummaryDto:
+    CatalogVariantDetailDto:
       type: object
       additionalProperties: false
       required:
-        - country
-        - currency
-        - minUnitCostCents
-        - maxUnitCostCents
-        - pricedVariantCount
-        - totalVariantCount
-      properties:
-        country:
-          type: string
-        currency:
-          type: string
-        minUnitCostCents:
-          type: integer
-        maxUnitCostCents:
-          type: integer
-        pricedVariantCount:
-          type: integer
-        totalVariantCount:
-          type: integer
-    RawProductVariantDto:
-      type: object
-      additionalProperties: false
-      required:
-        - id
         - externalProductUid
         - status
         - title
@@ -1331,15 +1110,11 @@ components:
         - isStockable
         - supportedCountries
         - notSupportedCountries
-        - isSelectedForOffers
-        - prices
       properties:
-        id:
-          type: string
         externalProductUid:
           type: string
         status:
-          $ref: '#/components/schemas/RawProductVariantStatus'
+          $ref: '#/components/schemas/CatalogVariantStatus'
         title:
           type: string
         options:
@@ -1353,7 +1128,7 @@ components:
         dimensions:
           type: array
           items:
-            $ref: '#/components/schemas/RawProductDimensionDto'
+            $ref: '#/components/schemas/CatalogProductDimensionDto'
         isPrintable:
           type: [boolean, 'null']
         isStockable:
@@ -1366,50 +1141,52 @@ components:
           type: array
           items:
             type: string
-        isSelectedForOffers:
-          type: boolean
-        prices:
-          type: array
-          items:
-            $ref: '#/components/schemas/MarketPrice'
-    RawProductFamilyDto:
+    CatalogFamilyVariantsRequest:
+      type: object
+      additionalProperties: false
+      required: [familyKey, familyAttributes]
+      properties:
+        familyKey:
+          type: string
+        familyAttributes:
+          type: object
+          additionalProperties:
+            type: string
+    CatalogFamilyVariantsResponseDto:
       type: object
       additionalProperties: false
       required:
-        - id
         - provider
-        - externalFamilyKey
         - catalogUid
-        - name
-        - category
-        - status
-        - version
-        - contentHash
+        - familyKey
+        - familyTitle
+        - inferredCategory
+        - brand
+        - printPlacementLabel
+        - fabricSummary
+        - supplierUrl
         - familyAttributes
         - variantAxes
-        - basePriceSummaries
+        - totalVariants
         - variants
-        - lastSyncedAt
-        - createdAt
-        - updatedAt
       properties:
-        id:
-          type: string
         provider:
           $ref: '#/components/schemas/ProviderId'
-        externalFamilyKey:
-          type: string
         catalogUid:
           type: string
-        name:
+        familyKey:
           type: string
-        category:
+        familyTitle:
+          type: string
+        inferredCategory:
           $ref: '#/components/schemas/BlankCategory'
-        status:
-          $ref: '#/components/schemas/RawProductFamilyStatus'
-        version:
-          type: integer
-        contentHash:
+        brand:
+          type: [string, 'null']
+        printPlacementLabel:
+          type: [string, 'null']
+        fabricSummary:
+          type: [string, 'null']
+        supplierUrl:
           type: string
         familyAttributes:
           type: object
@@ -1419,152 +1196,64 @@ components:
           type: array
           items:
             type: string
-        basePriceSummaries:
-          type: array
-          items:
-            $ref: '#/components/schemas/RawProductFamilyBasePriceSummaryDto'
+        totalVariants:
+          type: integer
         variants:
           type: array
           items:
-            $ref: '#/components/schemas/RawProductVariantDto'
-        lastSyncedAt:
-          type: string
-          format: date-time
-        createdAt:
-          type: string
-          format: date-time
-        updatedAt:
-          type: string
-          format: date-time
-    IngestRawProductsRequest:
-      type: object
-      additionalProperties: false
-      required: [mode]
-      properties:
-        mode:
-          type: string
-          enum: [catalog_filter, product_uids]
-        catalogUid:
-          type: string
-        attributeFilters:
-          type: object
-          additionalProperties:
-            type: array
-            items:
-              type: string
-        limit:
-          type: integer
-        offset:
-          type: integer
-        productUids:
-          type: array
-          items:
-            type: string
-        country:
-          type: string
-        currency:
-          type: string
-        fetchBasePrice:
-          type: boolean
-    RawProductVariantSelectionPatch:
-      type: object
-      additionalProperties: false
-      required: [externalProductUid, isSelectedForOffers]
-      properties:
-        externalProductUid:
-          type: string
-        isSelectedForOffers:
-          type: boolean
-    UpdateRawProductFamilyRequest:
-      type: object
-      additionalProperties: false
-      properties:
-        name:
-          type: string
-        category:
-          $ref: '#/components/schemas/BlankCategory'
-        status:
-          $ref: '#/components/schemas/RawProductFamilyStatus'
-        variantSelections:
-          type: array
-          items:
-            $ref: '#/components/schemas/RawProductVariantSelectionPatch'
-    EnrichFamilyPricesRequest:
-      type: object
-      additionalProperties: false
-      required: [country, currency]
-      properties:
-        country:
-          type: string
-        currency:
-          type: string
-        variantProductUids:
-          type: array
-          items:
-            type: string
-    RawProductIngestionItemResultDto:
-      type: object
-      additionalProperties: false
-      required: [externalFamilyKey, familyTitle, outcome, familyId, version, variantCount, errorCode, errorMessage]
-      properties:
-        externalFamilyKey:
-          type: string
-        familyTitle:
-          type: [string, 'null']
-        outcome:
-          $ref: '#/components/schemas/IngestionItemOutcome'
-        familyId:
-          type: [string, 'null']
-        version:
-          type: [integer, 'null']
-        variantCount:
-          type: integer
-        errorCode:
-          type: [string, 'null']
-        errorMessage:
-          type: [string, 'null']
-    RawProductIngestionRunDto:
+            $ref: '#/components/schemas/CatalogVariantDetailDto'
+    CatalogVariantPriceQuoteDto:
       type: object
       additionalProperties: false
       required:
-        - runId
-        - workflowId
-        - provider
-        - mode
-        - idempotencyKey
-        - requestedBy
+        - externalProductUid
         - country
         - currency
-        - status
-        - items
-        - createdAt
-        - updatedAt
+        - unitCostCents
+        - priceFetchedAt
       properties:
-        runId:
-          type: string
-        workflowId:
-          type: string
-        provider:
-          $ref: '#/components/schemas/ProviderId'
-        mode:
-          $ref: '#/components/schemas/RawProductRunMode'
-        idempotencyKey:
-          type: string
-        requestedBy:
+        externalProductUid:
           type: string
         country:
           type: string
         currency:
           type: string
-        status:
-          $ref: '#/components/schemas/IngestionRunStatus'
-        items:
+        unitCostCents:
+          type: integer
+        priceFetchedAt:
+          type: string
+          format: date-time
+    CatalogVariantPricesRequest:
+      type: object
+      additionalProperties: false
+      required: [productUids, country, currency]
+      properties:
+        productUids:
+          type: array
+          minItems: 1
+          maxItems: 15
+          items:
+            type: string
+        country:
+          type: string
+        currency:
+          type: string
+    CatalogVariantPricesResponseDto:
+      type: object
+      additionalProperties: false
+      required: [provider, country, currency, quotes, missingProductUids]
+      properties:
+        provider:
+          $ref: '#/components/schemas/ProviderId'
+        country:
+          type: string
+        currency:
+          type: string
+        quotes:
           type: array
           items:
-            $ref: '#/components/schemas/RawProductIngestionItemResultDto'
-        createdAt:
-          type: string
-          format: date-time
-        updatedAt:
-          type: string
-          format: date-time
+            $ref: '#/components/schemas/CatalogVariantPriceQuoteDto'
+        missingProductUids:
+          type: array
+          items:
+            type: string

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
-test.describe('List-First Raw Products Browser, Hydrated Cards, Filtering & Pagination UI (AC-09, AC-11..14)', () => {
-  test('operator browses auto-loaded filtered catalog with hydrated variant counts, base prices, swatches, supplier links, selects product family, and curates variant matrix', async ({
+test.describe('Live Raw Product Detail, Chunked Pricing & Offers/Bundles UI (Spec 004)', () => {
+  test('operator browses live catalog, configures variants & prices on detail page, commits Offer & Bundle, and manages them in Offers & Bundles', async ({
     page,
   }) => {
     await page.goto('/login');
@@ -16,25 +16,16 @@ test.describe('List-First Raw Products Browser, Hydrated Cards, Filtering & Pagi
       page.getByRole('heading', { name: 'Raw POD Products' }),
     ).toBeVisible();
 
-    // Ensure ingestion-centric form UI is gone (AC-13) and no raw "Manufacturer: none" appears (AC-14)
-    await expect(page.getByText('Ingest Raw Products')).not.toBeVisible();
-    await expect(page.getByRole('button', { name: 'Preview Matches' })).not.toBeVisible();
-    await expect(page.getByRole('button', { name: 'Ingest Matching Products' })).not.toBeVisible();
+    // Saved Products tab & legacy Select Product DB save must be gone
+    await expect(page.getByRole('tab', { name: /Saved Products/i })).not.toBeVisible();
+    await expect(page.getByRole('button', { name: 'Select Product' })).not.toBeVisible();
 
-    // Catalog grid auto-loads immediately with grouped family cards & pagination bar
-    await expect(page.getByTestId('catalog-filter-bar')).toBeVisible();
     await expect(page.getByTestId('catalog-product-grid')).toBeVisible();
-    await expect(page.getByTestId('catalog-pagination')).toBeVisible();
-    await expect(page.getByText('Manufacturer: none')).not.toBeVisible();
-
-    // Apply POD Sourcing Preset (no extra Preview click needed)
-    await expect(page.getByTestId('pod-sourcing-presets')).toBeVisible();
     await page.getByRole('button', { name: 'Organic Tees (4-0)' }).click();
     await expect(page.getByTestId('catalog-results-summary')).toContainText(
       /Showing products \d+–\d+/,
     );
 
-    // Check hydrated card features: exact variant count, base price, swatches, and Gelato link
     const sttuCard = page
       .getByTestId('catalog-family-card')
       .filter({ hasText: /Stanley Stella STTU200/i })
@@ -45,54 +36,157 @@ test.describe('List-First Raw Products Browser, Hydrated Cards, Filtering & Pagi
     await expect(sttuCard.getByTestId('catalog-base-price')).toContainText(
       /From\s+€24\.94/,
     );
-    await expect(sttuCard.getByTestId('catalog-color-swatches')).toBeVisible();
 
-    // Select Stanley Stella product family into Saved Products
-    await sttuCard.getByRole('button', { name: 'Select Product' }).click();
-    await expect(page.getByTestId('selection-toast')).toBeVisible();
+    // Click Inspect & Configure -> redirects to live non-DB product detail route
+    await sttuCard.getByRole('button', { name: /Inspect & Configure/i }).click();
+    await expect(page).toHaveURL(
+      /\/raw-products\/gelato\/t-shirts\/.+\?country=DE&currency=EUR/,
+    );
+    await expect(page.getByText('Live Preview (Not Saved)')).toBeVisible();
+    await expect(page.getByTestId('target-market-bar')).toBeVisible();
+    await expect(page.getByTestId('variant-selection-matrix')).toBeVisible();
     await expect(
-      sttuCard.getByRole('link', { name: 'Saved · Curate →' }),
+      page.getByRole('heading', { name: /Variant Matrix \(3\/3 selected\)/ }),
     ).toBeVisible();
 
-    // Switch to Saved Products tab and check pagination bar + card
-    await page.getByRole('tab', { name: /Saved Products/i }).click();
-    await expect(page.getByTestId('saved-product-grid')).toBeVisible();
-    await expect(page.getByTestId('saved-pagination')).toBeVisible();
+    // Market Availability Notice & auto-unselect in RU
+    await page.getByLabel('Target Country').fill('RU');
+    await expect(page.getByTestId('market-availability-notice')).toBeVisible();
+    await expect(
+      page.getByRole('heading', { name: /Variant Matrix \(0\/3 selected\)/ }),
+    ).toBeVisible();
 
-    await page.getByRole('link', { name: /Stanley Stella STTU200/i }).first().click();
-    await expect(page).toHaveURL(/\/raw-products\/.+/);
-    await expect(page.getByTestId('base-price-summaries')).toContainText(
-      '1/3 variants priced',
+    // Switch back to DE · EUR and load chunked prices
+    await page.getByRole('button', { name: 'DE · EUR' }).click();
+    await expect(
+      page.getByRole('heading', { name: /Variant Matrix \(3\/3 selected\)/ }),
+    ).toBeVisible();
+
+    await page.getByTestId('load-prices-button').click();
+    await expect(page.getByTestId('load-prices-button')).toContainText(
+      'All 3 Selected Prices Loaded',
+    );
+    await expect(page.getByTestId('commit-bar')).toContainText(
+      'Base unit cost (excl. shipping)',
     );
 
-    // Variant Matrix & Market Availability Warning
-    await expect(page.getByTestId('variant-selection-matrix')).toBeVisible();
-    await page.getByLabel('Target Country:').fill('RU');
-    await expect(page.getByTestId('market-availability-warning')).toBeVisible();
-    await page.getByRole('button', { name: 'Deselect Unavailable' }).click();
-    await page.getByRole('button', { name: 'Save Variant Selection' }).click();
-    await expect(page.getByText(/Saved variant selection/)).toBeVisible();
+    // Save as Single Product Offer
+    await page.getByRole('button', { name: 'Save as Single Product Offer' }).click();
+    const offerPopover = page.getByTestId('save-offer-popover');
+    await expect(offerPopover).toBeVisible();
+    const offerName = `E2E STTU200 Offer ${Date.now()}`;
+    await offerPopover.getByLabel('Offer Title').fill(offerName);
+    await offerPopover.getByRole('button', { name: 'Confirm Save Offer' }).click();
 
-    // Shortlist family
-    await page.getByLabel('Status').selectOption('SHORTLISTED');
-    await page.getByRole('button', { name: 'Save Family' }).click();
-    await expect(page.getByTestId('family-status')).toHaveText('SHORTLISTED');
+    await expect(page.getByTestId('offer-created-banner')).toBeVisible();
+    await page.getByTestId('offer-created-banner').getByRole('link', { name: 'Open Offer →' }).click();
+    await expect(page).toHaveURL(/\/offers\/.+/);
+    await expect(page.getByRole('heading', { name: offerName })).toBeVisible();
 
-    // On-demand enrich all variant prices in US/USD
-    await page.getByLabel('Country').fill('US');
-    await page.getByLabel('Currency').fill('USD');
-    await page.getByRole('button', { name: 'Enrich All Variant Prices' }).click();
-    await expect(page.getByTestId('enrich-run-status')).toContainText('COMPLETED');
-    await expect(page.getByTestId('base-price-summaries')).toContainText('US / USD');
-    await expect(page.getByTestId('base-price-summaries')).toContainText(
-      '3/3 variants priced',
-    );
+    // Rename & refresh prices on Offer Detail
+    const renamedOffer = `${offerName} v2`;
+    await page.getByLabel('Offer Title').fill(renamedOffer);
+    await page.getByRole('button', { name: 'Save Name' }).click();
+    await expect(page.getByRole('heading', { name: renamedOffer })).toBeVisible();
+    await page.getByRole('button', { name: 'Refresh Prices' }).click();
+    await expect(page.getByText(/Refreshed \d+ variant price/)).toBeVisible();
 
-    // Dedicated Blank Templates page remains separate
+    // Return to live product detail to create a Bundle and add 2 separate items from same family
+    await page.getByRole('link', { name: 'Configure Another Variant Set →' }).click();
+    await expect(page).toHaveURL(/\/raw-products\/gelato\/t-shirts\/.+/);
+
+    await page.getByRole('button', { name: 'Add to Bundle ▾' }).click();
+    const bundlePopover = page.getByTestId('add-to-bundle-popover');
+    await expect(bundlePopover).toBeVisible();
+    await bundlePopover.getByRole('button', { name: '+ Create New Bundle' }).click();
+    const bundleTitle = `E2E Bundle ${Date.now()}`;
+    await bundlePopover.getByLabel('New Bundle Title').fill(bundleTitle);
+    await bundlePopover.getByLabel('Item Label').fill('His Organic Tee');
+    await bundlePopover.getByLabel('Qty').fill('1');
+    await bundlePopover.getByRole('button', { name: 'Confirm Add to Bundle' }).click();
+    await expect(page.getByTestId('bundle-added-toast')).toBeVisible();
+
+    // Add second item from SAME family into the existing bundle
+    await page.getByRole('button', { name: 'Add to Bundle ▾' }).click();
+    await expect(bundlePopover).toBeVisible();
+    await bundlePopover.getByRole('button', { name: /Existing/ }).click();
+    await bundlePopover.getByLabel('Item Label').fill('Her Organic Tee');
+    await bundlePopover.getByLabel('Qty').fill('2');
+    await bundlePopover.getByRole('button', { name: 'Confirm Add to Bundle' }).click();
+    await expect(page.getByTestId('bundle-added-toast')).toBeVisible();
+
+    await page.getByTestId('bundle-added-toast').getByRole('link', { name: 'Open Bundle →' }).click();
+    await expect(page).toHaveURL(/\/bundles\/.+/);
+    await expect(page.getByRole('heading', { name: bundleTitle })).toBeVisible();
+    await expect(page.getByTestId('bundle-item-0')).toContainText('His Organic Tee');
+    await expect(page.getByTestId('bundle-item-1')).toContainText('Her Organic Tee');
+
+    // Refresh bundle prices & visit Offers & Bundles top-nav
+    await page.getByRole('button', { name: 'Refresh Prices' }).click();
+    await expect(page.getByText(/Refreshed \d+ variant price/)).toBeVisible();
+
+    await page.getByRole('link', { name: 'Offers & Bundles', exact: true }).click();
+    await expect(page).toHaveURL(/\/offers/);
+    await expect(page.getByTestId('offers-list')).toContainText(renamedOffer);
+    await page
+      .getByTestId('offer-card')
+      .filter({ hasText: renamedOffer })
+      .getByRole('button', { name: 'Delete' })
+      .click();
+    await expect(page.getByText(`Deleted offer "${renamedOffer}".`)).toBeVisible();
+
+    await page.getByRole('tab', { name: /Product Bundles/i }).click();
+    await expect(page.getByTestId('bundles-list')).toContainText(bundleTitle);
+    await page
+      .getByTestId('bundle-card')
+      .filter({ hasText: bundleTitle })
+      .getByRole('button', { name: 'Delete' })
+      .click();
+    await expect(page.getByText(`Deleted bundle "${bundleTitle}".`)).toBeVisible();
+
+    // Blank Templates remains separate and functional
     await page.getByRole('link', { name: 'Blank Templates', exact: true }).click();
     await expect(page).toHaveURL(/\/templates/);
     await expect(
       page.getByRole('heading', { name: 'Blank POD Templates' }),
     ).toBeVisible();
+  });
+
+  test('viewer can inspect live product detail and Offers/Bundles read-only while price/offer mutations return 403', async ({
+    page,
+  }) => {
+    await page.goto('/login');
+    await page.getByLabel('Email').fill('viewer@cilqe.local');
+    await page.getByLabel('Password').fill('cilqe-viewer-dev');
+    await page.getByRole('button', { name: 'Sign In' }).click();
+    await expect(page).toHaveURL(/\/$/);
+
+    await page.getByRole('link', { name: 'Raw Products', exact: true }).click();
+    await expect(page.getByTestId('catalog-product-grid')).toBeVisible();
+
+    const firstCard = page.getByTestId('catalog-family-card').first();
+    await firstCard.getByRole('button', { name: /Inspect & Configure/i }).click();
+    await expect(page).toHaveURL(/\/raw-products\/gelato\/.+/);
+    await expect(page.getByText('Read-only viewer mode')).toBeVisible();
+    await expect(page.getByTestId('load-prices-button')).not.toBeVisible();
+    await expect(
+      page.getByRole('button', { name: 'Save as Single Product Offer' }),
+    ).not.toBeVisible();
+
+    const priceRes = await page.request.post('/api/catalog/providers/gelato/prices', {
+      data: {
+        productUids: ['sku-1'],
+        country: 'DE',
+        currency: 'EUR',
+      },
+    });
+    expect(priceRes.status()).toBe(403);
+
+    const offerRes = await page.request.post('/api/merchandising/offers', {
+      data: {
+        title: 'Blocked',
+      },
+    });
+    expect(offerRes.status()).toBe(403);
   });
 });

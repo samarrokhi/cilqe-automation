@@ -504,17 +504,9 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       }
     },
-    "RawProductFamilyStatus": {
-      "type": "string",
-      "enum": ["IMPORTED", "SHORTLISTED", "ARCHIVED"]
-    },
-    "RawProductVariantStatus": {
+    "CatalogVariantStatus": {
       "type": "string",
       "enum": ["ACTIVE", "DEACTIVATED", "DEPRECATED", "DISCONTINUED"]
-    },
-    "RawProductRunMode": {
-      "type": "string",
-      "enum": ["catalog_filter", "product_uids", "enrich_prices"]
     },
     "ProviderCatalogSummaryDto": {
       "type": "object",
@@ -610,7 +602,7 @@
         "colorHex": { "type": ["string", "null"] },
         "weightGrams": { "type": ["number", "null"] },
         "isPrintable": { "type": ["boolean", "null"] },
-        "productStatus": { "$ref": "#/definitions/RawProductVariantStatus" }
+        "productStatus": { "$ref": "#/definitions/CatalogVariantStatus" }
       }
     },
     "CatalogColorOptionDto": {
@@ -797,22 +789,7 @@
         }
       }
     },
-    "PaginatedRawProductFamiliesResponseDto": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["items", "total", "limit", "offset", "hasMore"],
-      "properties": {
-        "items": {
-          "type": "array",
-          "items": { "$ref": "#/definitions/RawProductFamilyDto" }
-        },
-        "total": { "type": "integer", "minimum": 0 },
-        "limit": { "type": "integer", "minimum": 1 },
-        "offset": { "type": "integer", "minimum": 0 },
-        "hasMore": { "type": "boolean" }
-      }
-    },
-    "RawProductDimensionDto": {
+    "CatalogProductDimensionDto": {
       "type": "object",
       "additionalProperties": false,
       "required": ["key", "value", "measureUnit"],
@@ -822,31 +799,10 @@
         "measureUnit": { "type": "string" }
       }
     },
-    "RawProductFamilyBasePriceSummaryDto": {
+    "CatalogVariantDetailDto": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "country",
-        "currency",
-        "minUnitCostCents",
-        "maxUnitCostCents",
-        "pricedVariantCount",
-        "totalVariantCount"
-      ],
-      "properties": {
-        "country": { "type": "string", "pattern": "^[A-Z]{2}$" },
-        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
-        "minUnitCostCents": { "type": "integer", "minimum": 0 },
-        "maxUnitCostCents": { "type": "integer", "minimum": 0 },
-        "pricedVariantCount": { "type": "integer", "minimum": 0 },
-        "totalVariantCount": { "type": "integer", "minimum": 0 }
-      }
-    },
-    "RawProductVariantDto": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "id",
         "externalProductUid",
         "status",
         "title",
@@ -857,14 +813,11 @@
         "isPrintable",
         "isStockable",
         "supportedCountries",
-        "notSupportedCountries",
-        "isSelectedForOffers",
-        "prices"
+        "notSupportedCountries"
       ],
       "properties": {
-        "id": { "type": "string", "minLength": 1 },
         "externalProductUid": { "type": "string", "minLength": 1 },
-        "status": { "$ref": "#/definitions/RawProductVariantStatus" },
+        "status": { "$ref": "#/definitions/CatalogVariantStatus" },
         "title": { "type": "string", "minLength": 1 },
         "options": {
           "type": "object",
@@ -874,7 +827,7 @@
         "weightGrams": { "type": ["number", "null"] },
         "dimensions": {
           "type": "array",
-          "items": { "$ref": "#/definitions/RawProductDimensionDto" }
+          "items": { "$ref": "#/definitions/CatalogProductDimensionDto" }
         },
         "isPrintable": { "type": ["boolean", "null"] },
         "isStockable": { "type": ["boolean", "null"] },
@@ -885,45 +838,49 @@
         "notSupportedCountries": {
           "type": "array",
           "items": { "type": "string" }
-        },
-        "isSelectedForOffers": { "type": "boolean" },
-        "prices": {
-          "type": "array",
-          "items": { "$ref": "#/definitions/MarketPriceDto" }
         }
       }
     },
-    "RawProductFamilyDto": {
+    "CatalogFamilyVariantsRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["familyKey", "familyAttributes"],
+      "properties": {
+        "familyKey": { "type": "string", "minLength": 1 },
+        "familyAttributes": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    },
+    "CatalogFamilyVariantsResponseDto": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "id",
         "provider",
-        "externalFamilyKey",
         "catalogUid",
-        "name",
-        "category",
-        "status",
-        "version",
-        "contentHash",
+        "familyKey",
+        "familyTitle",
+        "inferredCategory",
+        "brand",
+        "printPlacementLabel",
+        "fabricSummary",
+        "supplierUrl",
         "familyAttributes",
         "variantAxes",
-        "basePriceSummaries",
-        "variants",
-        "lastSyncedAt",
-        "createdAt",
-        "updatedAt"
+        "totalVariants",
+        "variants"
       ],
       "properties": {
-        "id": { "type": "string", "minLength": 1 },
         "provider": { "$ref": "#/definitions/ProviderId" },
-        "externalFamilyKey": { "type": "string", "minLength": 1 },
         "catalogUid": { "type": "string", "minLength": 1 },
-        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
-        "category": { "$ref": "#/definitions/BlankCategory" },
-        "status": { "$ref": "#/definitions/RawProductFamilyStatus" },
-        "version": { "type": "integer", "minimum": 1 },
-        "contentHash": { "type": "string", "minLength": 1 },
+        "familyKey": { "type": "string", "minLength": 1 },
+        "familyTitle": { "type": "string", "minLength": 1 },
+        "inferredCategory": { "$ref": "#/definitions/BlankCategory" },
+        "brand": { "type": ["string", "null"] },
+        "printPlacementLabel": { "type": ["string", "null"] },
+        "fabricSummary": { "type": ["string", "null"] },
+        "supplierUrl": { "type": "string", "minLength": 1 },
         "familyAttributes": {
           "type": "object",
           "additionalProperties": { "type": "string" }
@@ -932,155 +889,419 @@
           "type": "array",
           "items": { "type": "string" }
         },
-        "basePriceSummaries": {
-          "type": "array",
-          "items": { "$ref": "#/definitions/RawProductFamilyBasePriceSummaryDto" }
-        },
+        "totalVariants": { "type": "integer", "minimum": 0 },
         "variants": {
           "type": "array",
-          "minItems": 1,
-          "items": { "$ref": "#/definitions/RawProductVariantDto" }
-        },
-        "lastSyncedAt": { "type": "string", "format": "date-time" },
-        "createdAt": { "type": "string", "format": "date-time" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      }
-    },
-    "IngestRawProductsRequest": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["mode"],
-      "properties": {
-        "mode": {
-          "type": "string",
-          "enum": ["catalog_filter", "product_uids"]
-        },
-        "catalogUid": { "type": "string", "minLength": 1 },
-        "attributeFilters": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "array",
-            "items": { "type": "string", "minLength": 1 }
-          }
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 100,
-          "default": 50
-        },
-        "offset": {
-          "type": "integer",
-          "minimum": 0,
-          "default": 0
-        },
-        "productUids": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 100,
-          "items": { "type": "string", "minLength": 1 }
-        },
-        "country": {
-          "type": "string",
-          "pattern": "^[A-Z]{2}$",
-          "default": "US"
-        },
-        "currency": {
-          "type": "string",
-          "pattern": "^[A-Z]{3}$",
-          "default": "USD"
-        },
-        "fetchBasePrice": {
-          "type": "boolean",
-          "default": true
+          "items": { "$ref": "#/definitions/CatalogVariantDetailDto" }
         }
       }
     },
-    "RawProductVariantSelectionPatch": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["externalProductUid", "isSelectedForOffers"],
-      "properties": {
-        "externalProductUid": { "type": "string", "minLength": 1 },
-        "isSelectedForOffers": { "type": "boolean" }
-      }
-    },
-    "UpdateRawProductFamilyRequest": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "name": { "type": "string", "minLength": 1, "maxLength": 200 },
-        "category": { "$ref": "#/definitions/BlankCategory" },
-        "status": { "$ref": "#/definitions/RawProductFamilyStatus" },
-        "variantSelections": {
-          "type": "array",
-          "items": { "$ref": "#/definitions/RawProductVariantSelectionPatch" }
-        }
-      }
-    },
-    "EnrichFamilyPricesRequest": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["country", "currency"],
-      "properties": {
-        "country": { "type": "string", "pattern": "^[A-Z]{2}$" },
-        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
-        "variantProductUids": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 100,
-          "items": { "type": "string", "minLength": 1 }
-        }
-      }
-    },
-    "RawProductIngestionItemResultDto": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["externalFamilyKey", "familyTitle", "outcome", "familyId", "version", "variantCount", "errorCode", "errorMessage"],
-      "properties": {
-        "externalFamilyKey": { "type": "string", "minLength": 1 },
-        "familyTitle": { "type": ["string", "null"] },
-        "outcome": { "$ref": "#/definitions/IngestionItemOutcome" },
-        "familyId": { "type": ["string", "null"] },
-        "version": { "type": ["integer", "null"] },
-        "variantCount": { "type": "integer", "minimum": 0 },
-        "errorCode": { "type": ["string", "null"] },
-        "errorMessage": { "type": ["string", "null"] }
-      }
-    },
-    "RawProductIngestionRunDto": {
+    "CatalogVariantPriceQuoteDto": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "runId",
-        "workflowId",
-        "provider",
-        "mode",
-        "idempotencyKey",
-        "requestedBy",
+        "externalProductUid",
         "country",
         "currency",
-        "status",
-        "items",
+        "unitCostCents",
+        "priceFetchedAt"
+      ],
+      "properties": {
+        "externalProductUid": { "type": "string", "minLength": 1 },
+        "country": { "type": "string", "pattern": "^[A-Z]{2}$" },
+        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "unitCostCents": { "type": "integer", "minimum": 0 },
+        "priceFetchedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "CatalogVariantPricesRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["productUids", "country", "currency"],
+      "properties": {
+        "productUids": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 15,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "country": { "type": "string", "pattern": "^[A-Z]{2}$" },
+        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" }
+      }
+    },
+    "CatalogVariantPricesResponseDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["provider", "country", "currency", "quotes", "missingProductUids"],
+      "properties": {
+        "provider": { "$ref": "#/definitions/ProviderId" },
+        "country": { "type": "string", "pattern": "^[A-Z]{2}$" },
+        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "quotes": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/CatalogVariantPriceQuoteDto" }
+        },
+        "missingProductUids": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "OfferVariantSnapshotDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "externalProductUid",
+        "title",
+        "options",
+        "colorHex",
+        "weightGrams",
+        "dimensions",
+        "supportedCountries",
+        "notSupportedCountries",
+        "unitCostCents",
+        "currency",
+        "priceFetchedAt"
+      ],
+      "properties": {
+        "externalProductUid": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "options": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "colorHex": { "type": ["string", "null"] },
+        "weightGrams": { "type": ["number", "null"] },
+        "dimensions": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/CatalogProductDimensionDto" }
+        },
+        "supportedCountries": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "notSupportedCountries": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "unitCostCents": { "type": "integer", "minimum": 0 },
+        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "priceFetchedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "ProductOfferDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "provider",
+        "catalogUid",
+        "externalFamilyKey",
+        "country",
+        "currency",
+        "familyName",
+        "brand",
+        "printPlacementLabel",
+        "fabricSummary",
+        "familyAttributes",
+        "variantAxes",
+        "variants",
+        "createdBy",
         "createdAt",
         "updatedAt"
       ],
       "properties": {
-        "runId": { "type": "string", "minLength": 1 },
-        "workflowId": { "type": "string", "minLength": 1 },
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
         "provider": { "$ref": "#/definitions/ProviderId" },
-        "mode": { "$ref": "#/definitions/RawProductRunMode" },
-        "idempotencyKey": { "type": "string", "minLength": 1 },
-        "requestedBy": { "type": "string", "minLength": 1 },
+        "catalogUid": { "type": "string", "minLength": 1 },
+        "externalFamilyKey": { "type": "string", "minLength": 1 },
         "country": { "type": "string", "pattern": "^[A-Z]{2}$" },
         "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
-        "status": { "$ref": "#/definitions/IngestionRunStatus" },
+        "familyName": { "type": "string", "minLength": 1 },
+        "brand": { "type": ["string", "null"] },
+        "printPlacementLabel": { "type": ["string", "null"] },
+        "fabricSummary": { "type": ["string", "null"] },
+        "familyAttributes": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "variantAxes": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "variants": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/definitions/OfferVariantSnapshotDto" }
+        },
+        "createdBy": { "type": "string", "minLength": 1 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "CreateProductOfferRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "provider",
+        "catalogUid",
+        "externalFamilyKey",
+        "country",
+        "currency",
+        "familyName",
+        "familyAttributes",
+        "variantAxes",
+        "variants"
+      ],
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "provider": { "$ref": "#/definitions/ProviderId" },
+        "catalogUid": { "type": "string", "minLength": 1 },
+        "externalFamilyKey": { "type": "string", "minLength": 1 },
+        "country": { "type": "string", "pattern": "^[A-Z]{2}$" },
+        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "familyName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "brand": { "type": ["string", "null"] },
+        "printPlacementLabel": { "type": ["string", "null"] },
+        "fabricSummary": { "type": ["string", "null"] },
+        "familyAttributes": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "variantAxes": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "variants": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/definitions/OfferVariantSnapshotDto" }
+        }
+      }
+    },
+    "UpdateProductOfferRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "variantUids": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "RefreshOfferPricesRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["country", "currency", "quotes"],
+      "properties": {
+        "country": { "type": "string", "pattern": "^[A-Z]{2}$" },
+        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "quotes": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/definitions/CatalogVariantPriceQuoteDto" }
+        }
+      }
+    },
+    "PaginatedProductOffersResponseDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "total", "limit", "offset", "hasMore"],
+      "properties": {
         "items": {
           "type": "array",
-          "items": { "$ref": "#/definitions/RawProductIngestionItemResultDto" }
+          "items": { "$ref": "#/definitions/ProductOfferDto" }
+        },
+        "total": { "type": "integer", "minimum": 0 },
+        "limit": { "type": "integer", "minimum": 1 },
+        "offset": { "type": "integer", "minimum": 0 },
+        "hasMore": { "type": "boolean" }
+      }
+    },
+    "ProductBundleItemDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "bundleId",
+        "position",
+        "label",
+        "quantity",
+        "provider",
+        "catalogUid",
+        "externalFamilyKey",
+        "familyName",
+        "brand",
+        "printPlacementLabel",
+        "fabricSummary",
+        "familyAttributes",
+        "variantAxes",
+        "variants",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "bundleId": { "type": "string", "minLength": 1 },
+        "position": { "type": "integer", "minimum": 0 },
+        "label": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "quantity": { "type": "integer", "minimum": 1 },
+        "provider": { "$ref": "#/definitions/ProviderId" },
+        "catalogUid": { "type": "string", "minLength": 1 },
+        "externalFamilyKey": { "type": "string", "minLength": 1 },
+        "familyName": { "type": "string", "minLength": 1 },
+        "brand": { "type": ["string", "null"] },
+        "printPlacementLabel": { "type": ["string", "null"] },
+        "fabricSummary": { "type": ["string", "null"] },
+        "familyAttributes": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "variantAxes": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "variants": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/definitions/OfferVariantSnapshotDto" }
         },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "ProductBundleDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "country",
+        "currency",
+        "items",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "country": { "type": "string", "pattern": "^[A-Z]{2}$" },
+        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/ProductBundleItemDto" }
+        },
+        "createdBy": { "type": "string", "minLength": 1 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "AddBundleItemRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "catalogUid",
+        "externalFamilyKey",
+        "country",
+        "currency",
+        "familyName",
+        "familyAttributes",
+        "variantAxes",
+        "variants"
+      ],
+      "properties": {
+        "label": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "quantity": { "type": "integer", "minimum": 1, "default": 1 },
+        "provider": { "$ref": "#/definitions/ProviderId" },
+        "catalogUid": { "type": "string", "minLength": 1 },
+        "externalFamilyKey": { "type": "string", "minLength": 1 },
+        "country": { "type": "string", "pattern": "^[A-Z]{2}$" },
+        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "familyName": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "brand": { "type": ["string", "null"] },
+        "printPlacementLabel": { "type": ["string", "null"] },
+        "fabricSummary": { "type": ["string", "null"] },
+        "familyAttributes": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "variantAxes": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "variants": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/definitions/OfferVariantSnapshotDto" }
+        }
+      }
+    },
+    "CreateProductBundleRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "country", "currency"],
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "country": { "type": "string", "pattern": "^[A-Z]{2}$" },
+        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "initialItem": { "$ref": "#/definitions/AddBundleItemRequest" }
+      }
+    },
+    "UpdateProductBundleRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title"],
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 }
+      }
+    },
+    "UpdateBundleItemRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "label": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "quantity": { "type": "integer", "minimum": 1 },
+        "variantUids": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "RefreshBundlePricesRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["country", "currency", "quotes"],
+      "properties": {
+        "country": { "type": "string", "pattern": "^[A-Z]{2}$" },
+        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "quotes": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/definitions/CatalogVariantPriceQuoteDto" }
+        }
+      }
+    },
+    "PaginatedProductBundlesResponseDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "total", "limit", "offset", "hasMore"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/ProductBundleDto" }
+        },
+        "total": { "type": "integer", "minimum": 0 },
+        "limit": { "type": "integer", "minimum": 1 },
+        "offset": { "type": "integer", "minimum": 0 },
+        "hasMore": { "type": "boolean" }
       }
     }
   }

@@ -11,6 +11,10 @@ export function getCatalogServiceUrl(): string {
   return process.env.CATALOG_SERVICE_URL ?? 'http://127.0.0.1:3001';
 }
 
+export function getMerchandisingServiceUrl(): string {
+  return process.env.MERCHANDISING_SERVICE_URL ?? 'http://127.0.0.1:3003';
+}
+
 export function sanitizeNextPath(rawNext: string | null | undefined): string {
   if (!rawNext) return '/';
   if (!rawNext.startsWith('/') || rawNext.startsWith('//') || rawNext.includes('\\')) {
@@ -130,11 +134,17 @@ export async function proxyAuthenticatedUpstream(
     cache: 'no-store',
   });
 
-  const text = await upstream.text();
+  const isNullBodyStatus = upstream.status === 204 || upstream.status === 304;
+  const text = isNullBodyStatus ? null : await upstream.text();
   return new NextResponse(text, {
     status: upstream.status,
-    headers: {
-      'content-type': upstream.headers.get('content-type') ?? 'application/json',
-    },
+    ...(isNullBodyStatus
+      ? {}
+      : {
+          headers: {
+            'content-type':
+              upstream.headers.get('content-type') ?? 'application/json',
+          },
+        }),
   });
 }

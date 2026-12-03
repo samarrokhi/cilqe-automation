@@ -407,6 +407,43 @@ importers:
         specifier: ^4.0.16
         version: 4.1.12(@types/node@24.19.4)(vite@8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
 
+  services/merchandising:
+    dependencies:
+      '@cilqe/auth':
+        specifier: workspace:*
+        version: link:../../packages/auth
+      '@cilqe/domain-primitives':
+        specifier: workspace:*
+        version: link:../../packages/domain-primitives
+      '@cilqe/generated-types':
+        specifier: workspace:*
+        version: link:../../packages/generated-types
+      '@cilqe/observability':
+        specifier: workspace:*
+        version: link:../../packages/observability
+      drizzle-orm:
+        specifier: ^0.44.7
+        version: 0.44.7(@types/pg@8.23.1)(kysely@0.29.9)(pg@8.23.1)
+      fastify:
+        specifier: ^5.6.2
+        version: 5.12.8
+      pg:
+        specifier: ^8.16.3
+        version: 8.23.1
+    devDependencies:
+      '@types/pg':
+        specifier: ^8.16.0
+        version: 8.23.1
+      drizzle-kit:
+        specifier: ^0.31.0
+        version: 0.31.11
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.0.16
+        version: 4.1.12(@types/node@24.19.4)(vite@8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
+
   services/workflows:
     dependencies:
       '@cilqe/observability':

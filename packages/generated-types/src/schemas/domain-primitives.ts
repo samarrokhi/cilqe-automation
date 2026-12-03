@@ -172,11 +172,7 @@ export interface IngestionRunDto {
   updatedAt: string;
 }
 
-export type RawProductFamilyStatus = "IMPORTED" | "SHORTLISTED" | "ARCHIVED";
-
-export type RawProductVariantStatus = "ACTIVE" | "DEACTIVATED" | "DEPRECATED" | "DISCONTINUED";
-
-export type RawProductRunMode = "catalog_filter" | "product_uids" | "enrich_prices";
+export type CatalogVariantStatus = "ACTIVE" | "DEACTIVATED" | "DEPRECATED" | "DISCONTINUED";
 
 export interface ProviderCatalogSummaryDto {
   catalogUid: string;
@@ -219,7 +215,7 @@ export interface CatalogSearchPreviewItemDto {
   colorHex: string | null;
   weightGrams: number | null;
   isPrintable: boolean | null;
-  productStatus: RawProductVariantStatus;
+  productStatus: CatalogVariantStatus;
 }
 
 export interface CatalogColorOptionDto {
@@ -306,134 +302,288 @@ export interface CatalogSearchResponseDto {
   };
 }
 
-export interface PaginatedRawProductFamiliesResponseDto {
-  items: RawProductFamilyDto[];
-  total: number;
-  limit: number;
-  offset: number;
-  hasMore: boolean;
-}
-
-export interface RawProductDimensionDto {
+export interface CatalogProductDimensionDto {
   key: string;
   value: string;
   measureUnit: string;
 }
 
-export interface RawProductFamilyBasePriceSummaryDto {
-  country: string;
-  currency: string;
-  minUnitCostCents: number;
-  maxUnitCostCents: number;
-  pricedVariantCount: number;
-  totalVariantCount: number;
-}
-
-export interface RawProductVariantDto {
-  id: string;
+export interface CatalogVariantDetailDto {
   externalProductUid: string;
-  status: RawProductVariantStatus;
+  status: CatalogVariantStatus;
   title: string;
   options: {
     [k: string]: string;
   };
   colorHex: string | null;
   weightGrams: number | null;
-  dimensions: RawProductDimensionDto[];
+  dimensions: CatalogProductDimensionDto[];
   isPrintable: boolean | null;
   isStockable: boolean | null;
   supportedCountries: string[];
   notSupportedCountries: string[];
-  isSelectedForOffers: boolean;
-  prices: MarketPriceDto[];
 }
 
-export interface RawProductFamilyDto {
-  id: string;
+export interface CatalogFamilyVariantsRequest {
+  familyKey: string;
+  familyAttributes: {
+    [k: string]: string;
+  };
+}
+
+export interface CatalogFamilyVariantsResponseDto {
   provider: ProviderId;
-  externalFamilyKey: string;
   catalogUid: string;
-  name: string;
-  category: BlankCategory;
-  status: RawProductFamilyStatus;
-  version: number;
-  contentHash: string;
+  familyKey: string;
+  familyTitle: string;
+  inferredCategory: BlankCategory;
+  brand: string | null;
+  printPlacementLabel: string | null;
+  fabricSummary: string | null;
+  supplierUrl: string;
   familyAttributes: {
     [k: string]: string;
   };
   variantAxes: string[];
-  basePriceSummaries: RawProductFamilyBasePriceSummaryDto[];
-  /**
-   * @minItems 1
-   */
-  variants: [RawProductVariantDto, ...RawProductVariantDto[]];
-  lastSyncedAt: string;
-  createdAt: string;
-  updatedAt: string;
+  totalVariants: number;
+  variants: CatalogVariantDetailDto[];
 }
 
-export interface IngestRawProductsRequest {
-  mode: "catalog_filter" | "product_uids";
-  catalogUid?: string;
-  attributeFilters?: {
-    [k: string]: string[];
-  };
-  limit?: number;
-  offset?: number;
-  /**
-   * @minItems 1
-   * @maxItems 100
-   */
-  productUids?: [string, ...string[]];
-  country?: string;
-  currency?: string;
-  fetchBasePrice?: boolean;
-}
-
-export interface RawProductVariantSelectionPatch {
+export interface CatalogVariantPriceQuoteDto {
   externalProductUid: string;
-  isSelectedForOffers: boolean;
+  country: string;
+  currency: string;
+  unitCostCents: number;
+  priceFetchedAt: string;
 }
 
-export interface UpdateRawProductFamilyRequest {
-  name?: string;
-  category?: BlankCategory;
-  status?: RawProductFamilyStatus;
-  variantSelections?: RawProductVariantSelectionPatch[];
+export interface CatalogVariantPricesRequest {
+  /**
+   * @minItems 1
+   * @maxItems 15
+   */
+  productUids:
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string, string, string]
+    | [
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string,
+        string
+      ];
+  country: string;
+  currency: string;
 }
 
-export interface EnrichFamilyPricesRequest {
+export interface CatalogVariantPricesResponseDto {
+  provider: ProviderId;
+  country: string;
+  currency: string;
+  quotes: CatalogVariantPriceQuoteDto[];
+  missingProductUids: string[];
+}
+
+export interface OfferVariantSnapshotDto {
+  externalProductUid: string;
+  title: string;
+  options: {
+    [k: string]: string;
+  };
+  colorHex: string | null;
+  weightGrams: number | null;
+  dimensions: CatalogProductDimensionDto[];
+  supportedCountries: string[];
+  notSupportedCountries: string[];
+  unitCostCents: number;
+  currency: string;
+  priceFetchedAt: string;
+}
+
+export interface ProductOfferDto {
+  id: string;
+  title: string;
+  provider: ProviderId;
+  catalogUid: string;
+  externalFamilyKey: string;
+  country: string;
+  currency: string;
+  familyName: string;
+  brand: string | null;
+  printPlacementLabel: string | null;
+  fabricSummary: string | null;
+  familyAttributes: {
+    [k: string]: string;
+  };
+  variantAxes: string[];
+  /**
+   * @minItems 1
+   */
+  variants: [OfferVariantSnapshotDto, ...OfferVariantSnapshotDto[]];
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateProductOfferRequest {
+  title: string;
+  provider: ProviderId;
+  catalogUid: string;
+  externalFamilyKey: string;
+  country: string;
+  currency: string;
+  familyName: string;
+  brand?: string | null;
+  printPlacementLabel?: string | null;
+  fabricSummary?: string | null;
+  familyAttributes: {
+    [k: string]: string;
+  };
+  variantAxes: string[];
+  /**
+   * @minItems 1
+   */
+  variants: [OfferVariantSnapshotDto, ...OfferVariantSnapshotDto[]];
+}
+
+export interface UpdateProductOfferRequest {
+  title?: string;
+  /**
+   * @minItems 1
+   */
+  variantUids?: [string, ...string[]];
+}
+
+export interface RefreshOfferPricesRequest {
   country: string;
   currency: string;
   /**
    * @minItems 1
-   * @maxItems 100
    */
-  variantProductUids?: [string, ...string[]];
+  quotes: [CatalogVariantPriceQuoteDto, ...CatalogVariantPriceQuoteDto[]];
 }
 
-export interface RawProductIngestionItemResultDto {
-  externalFamilyKey: string;
-  familyTitle: string | null;
-  outcome: IngestionItemOutcome;
-  familyId: string | null;
-  version: number | null;
-  variantCount: number;
-  errorCode: string | null;
-  errorMessage: string | null;
+export interface PaginatedProductOffersResponseDto {
+  items: ProductOfferDto[];
+  total: number;
+  limit: number;
+  offset: number;
+  hasMore: boolean;
 }
 
-export interface RawProductIngestionRunDto {
-  runId: string;
-  workflowId: string;
+export interface ProductBundleItemDto {
+  id: string;
+  bundleId: string;
+  position: number;
+  label: string;
+  quantity: number;
   provider: ProviderId;
-  mode: RawProductRunMode;
-  idempotencyKey: string;
-  requestedBy: string;
-  country: string;
-  currency: string;
-  status: IngestionRunStatus;
-  items: RawProductIngestionItemResultDto[];
+  catalogUid: string;
+  externalFamilyKey: string;
+  familyName: string;
+  brand: string | null;
+  printPlacementLabel: string | null;
+  fabricSummary: string | null;
+  familyAttributes: {
+    [k: string]: string;
+  };
+  variantAxes: string[];
+  /**
+   * @minItems 1
+   */
+  variants: [OfferVariantSnapshotDto, ...OfferVariantSnapshotDto[]];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ProductBundleDto {
+  id: string;
+  title: string;
+  country: string;
+  currency: string;
+  items: ProductBundleItemDto[];
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AddBundleItemRequest {
+  label?: string;
+  quantity?: number;
+  provider: ProviderId;
+  catalogUid: string;
+  externalFamilyKey: string;
+  country: string;
+  currency: string;
+  familyName: string;
+  brand?: string | null;
+  printPlacementLabel?: string | null;
+  fabricSummary?: string | null;
+  familyAttributes: {
+    [k: string]: string;
+  };
+  variantAxes: string[];
+  /**
+   * @minItems 1
+   */
+  variants: [OfferVariantSnapshotDto, ...OfferVariantSnapshotDto[]];
+}
+
+export interface CreateProductBundleRequest {
+  title: string;
+  country: string;
+  currency: string;
+  initialItem?: AddBundleItemRequest;
+}
+
+export interface UpdateProductBundleRequest {
+  title: string;
+}
+
+export interface UpdateBundleItemRequest {
+  label?: string;
+  quantity?: number;
+  /**
+   * @minItems 1
+   */
+  variantUids?: [string, ...string[]];
+}
+
+export interface RefreshBundlePricesRequest {
+  country: string;
+  currency: string;
+  /**
+   * @minItems 1
+   */
+  quotes: [CatalogVariantPriceQuoteDto, ...CatalogVariantPriceQuoteDto[]];
+}
+
+export interface PaginatedProductBundlesResponseDto {
+  items: ProductBundleDto[];
+  total: number;
+  limit: number;
+  offset: number;
+  hasMore: boolean;
 }

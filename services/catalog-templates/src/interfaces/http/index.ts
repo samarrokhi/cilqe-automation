@@ -10,11 +10,6 @@ import type { BlankTemplateRepository } from '../../domain/ports/blank-template.
 import type { IngestionRunRepository } from '../../domain/ports/ingestion-run.repository.js';
 import type { ProviderCatalogAdapter } from '../../domain/ports/provider-catalog.adapter.js';
 import type { ProviderTemplateAdapter } from '../../domain/ports/provider-template.adapter.js';
-import type {
-  RawProductFamilyRepository,
-  RawProductIngestionDispatcherPort,
-  RawProductIngestionRunRepository,
-} from '../../domain/ports/raw-product-family.repository.js';
 import type { TemplateIngestionDispatcherPort } from '../../domain/ports/template-ingestion.dispatcher.js';
 import { GelatoCatalogAdapter } from '../../infrastructure/adapters/gelato/gelato-catalog.adapter.js';
 import { GelatoTemplateAdapter } from '../../infrastructure/adapters/gelato/gelato-template.adapter.js';
@@ -25,30 +20,13 @@ import {
   DrizzleIngestionRunRepository,
 } from '../../infrastructure/persistence/drizzle-blank-template.repository.js';
 import {
-  DrizzleRawProductFamilyRepository,
-  DrizzleRawProductIngestionRunRepository,
-} from '../../infrastructure/persistence/drizzle-raw-product-family.repository.js';
-import {
   InMemoryBlankTemplateRepository,
   InMemoryIngestionRunRepository,
 } from '../../infrastructure/persistence/in-memory-blank-template.repository.js';
-import {
-  InMemoryRawProductFamilyRepository,
-  InMemoryRawProductIngestionRunRepository,
-} from '../../infrastructure/persistence/in-memory-raw-product-family.repository.js';
 import * as schema from '../../infrastructure/persistence/schema.js';
-import {
-  createCatalogRawProductActivities,
-  createCatalogTemplateIngestionActivities,
-} from '../temporal/catalog-ingestion.activities.js';
-import {
-  InProcessIngestionDispatcher,
-  InProcessRawProductIngestionDispatcher,
-} from '../temporal/in-process-ingestion.dispatcher.js';
-import {
-  TemporalIngestionDispatcher,
-  TemporalRawProductIngestionDispatcher,
-} from '../temporal/temporal-ingestion.dispatcher.js';
+import { createCatalogTemplateIngestionActivities } from '../temporal/catalog-ingestion.activities.js';
+import { InProcessIngestionDispatcher } from '../temporal/in-process-ingestion.dispatcher.js';
+import { TemporalIngestionDispatcher } from '../temporal/temporal-ingestion.dispatcher.js';
 import { buildServer } from './server.js';
 
 const logger = createLogger('catalog-templates');
@@ -60,8 +38,6 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 async function start(): Promise<void> {
   let repository: BlankTemplateRepository;
   let runRepository: IngestionRunRepository;
-  let rawProductFamilyRepository: RawProductFamilyRepository;
-  let rawProductRunRepository: RawProductIngestionRunRepository;
   if (process.env.DATABASE_URL) {
     const pool = new Pool({ connectionString: process.env.DATABASE_URL });
     const migrationSql = await fs.readFile(
@@ -69,27 +45,18 @@ async function start(): Promise<void> {
       'utf8',
     );
     await pool.query(migrationSql);
-    const rawMigrationSql = await fs.readFile(
-      path.resolve(__dirname, '../../../drizzle/0001_raw_product_families.sql'),
+    const dropRawSql = await fs.readFile(
+      path.resolve(__dirname, '../../../drizzle/0003_drop_raw_product_tables.sql'),
       'utf8',
     );
-    await pool.query(rawMigrationSql);
-    const variantSelectionSql = await fs.readFile(
-      path.resolve(__dirname, '../../../drizzle/0002_raw_product_variant_selection.sql'),
-      'utf8',
-    );
-    await pool.query(variantSelectionSql);
+    await pool.query(dropRawSql);
 
     const db = drizzle(pool, { schema });
     repository = new DrizzleBlankTemplateRepository(db);
     runRepository = new DrizzleIngestionRunRepository(db);
-    rawProductFamilyRepository = new DrizzleRawProductFamilyRepository(db);
-    rawProductRunRepository = new DrizzleRawProductIngestionRunRepository(db);
   } else {
     repository = new InMemoryBlankTemplateRepository();
     runRepository = new InMemoryIngestionRunRepository();
-    rawProductFamilyRepository = new InMemoryRawProductFamilyRepository();
-    rawProductRunRepository = new InMemoryRawProductIngestionRunRepository();
   }
 
   const catalogAdapters = new Map<ProviderId, ProviderCatalogAdapter>([
@@ -97,7 +64,6 @@ async function start(): Promise<void> {
   ]);
 
   let dispatcher: TemplateIngestionDispatcherPort;
-  let rawProductDispatcher: RawProductIngestionDispatcherPort;
   if (process.env.TEMPORAL_ADDRESS) {
     const temporalOpts = {
       address: process.env.TEMPORAL_ADDRESS,
@@ -106,7 +72,6 @@ async function start(): Promise<void> {
         : {}),
     };
     dispatcher = new TemporalIngestionDispatcher(temporalOpts);
-    rawProductDispatcher = new TemporalRawProductIngestionDispatcher(temporalOpts);
   } else {
     const adapters = new Map<ProviderId, ProviderTemplateAdapter>([
       ['gelato', new GelatoTemplateAdapter({ mode: catalogProviderConfig.mode })],
@@ -122,22 +87,12 @@ async function start(): Promise<void> {
       runRepository,
     });
     dispatcher = new InProcessIngestionDispatcher(activities);
-
-    const rawActivities = createCatalogRawProductActivities({
-      catalogAdapters,
-      familyRepository: rawProductFamilyRepository,
-      runRepository: rawProductRunRepository,
-    });
-    rawProductDispatcher = new InProcessRawProductIngestionDispatcher(rawActivities);
   }
 
   const app = buildServer({
     repository,
     runRepository,
     dispatcher,
-    rawProductFamilyRepository,
-    rawProductRunRepository,
-    rawProductDispatcher,
     catalogAdapters,
   });
 

@@ -1,50 +1,27 @@
-import type {
-  PaginatedRawProductFamiliesResponseDto,
-  RawProductFamilyDto,
-} from '@cilqe/generated-types';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { AppHeader } from '@/components/AppHeader';
-import {
-  exchangeSessionForInternalJwt,
-  getCatalogServiceUrl,
-  getServerSession,
-} from '@/lib/auth-bff';
+import { getServerSession } from '@/lib/auth-bff';
 import { RawProductsClient } from './RawProductsClient';
 
 export const dynamic = 'force-dynamic';
 
-export default async function RawProductsPage() {
+export default async function RawProductsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ country?: string; currency?: string }>;
+}) {
   const cookieStore = await cookies();
-  const cookieHeader = cookieStore.toString();
-  const session = await getServerSession(cookieHeader);
+  const session = await getServerSession(cookieStore.toString());
 
   if (!session.authenticated || !session.user) {
     redirect('/login?next=%2Fraw-products');
   }
 
-  let initialFamilies: RawProductFamilyDto[] = [];
-  let initialTotal = 0;
-  let initialHasMore = false;
-  const exchanged = await exchangeSessionForInternalJwt(cookieHeader);
-  if (exchanged) {
-    const res = await fetch(
-      `${getCatalogServiceUrl()}/v1/raw-product-families?limit=12&offset=0`,
-      {
-        method: 'GET',
-        headers: { authorization: `Bearer ${exchanged.token}` },
-        cache: 'no-store',
-      },
-    );
-    if (res.ok) {
-      const payload =
-        (await res.json()) as Partial<PaginatedRawProductFamiliesResponseDto>;
-      initialFamilies = payload.items ?? [];
-      initialTotal = payload.total ?? initialFamilies.length;
-      initialHasMore = Boolean(payload.hasMore);
-    }
-  }
+  const sp = await searchParams;
+  const initialCountry = sp.country?.trim().toUpperCase() || 'DE';
+  const initialCurrency = sp.currency?.trim().toUpperCase() || 'EUR';
 
   return (
     <>
@@ -56,9 +33,15 @@ export default async function RawProductsPage() {
           </p>
           <h1 className="mt-1 text-2xl font-bold text-white">Raw POD Products</h1>
           <p className="mt-1 text-sm text-slate-400">
-            Browse live supplier catalogs with attribute filters and pagination, select
-            product families into your House Blanks shortlist for artwork curation, or
-            manage{' '}
+            Browse live supplier catalogs with attribute filters and pagination, inspect full
+            variant matrices &amp; live pricing without database writes, or manage{' '}
+            <Link
+              href="/offers"
+              className="text-emerald-400 underline hover:text-emerald-300"
+            >
+              Offers &amp; Bundles
+            </Link>{' '}
+            and{' '}
             <Link
               href="/templates"
               className="text-emerald-400 underline hover:text-emerald-300"
@@ -70,10 +53,8 @@ export default async function RawProductsPage() {
         </header>
 
         <RawProductsClient
-          initialFamilies={initialFamilies}
-          initialTotal={initialTotal}
-          initialHasMore={initialHasMore}
-          userRoles={session.user.roles}
+          initialCountry={initialCountry}
+          initialCurrency={initialCurrency}
         />
       </main>
     </>

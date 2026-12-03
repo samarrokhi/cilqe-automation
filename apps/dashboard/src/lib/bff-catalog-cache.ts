@@ -30,11 +30,13 @@ export function getCatalogBffCachePolicy(
     return { ttlMs: CATALOG_META_TTL_MS };
   }
 
-  // POST /providers/:provider/catalogs/:catalogUid/search or /hydrate-families
+  // POST /providers/:provider/catalogs/:catalogUid/search, /hydrate-families, or /family-variants
   if (
     upperMethod === 'POST' &&
     pathSegments.length === 5 &&
-    (pathSegments[4] === 'search' || pathSegments[4] === 'hydrate-families')
+    (pathSegments[4] === 'search' ||
+      pathSegments[4] === 'hydrate-families' ||
+      pathSegments[4] === 'family-variants')
   ) {
     return { ttlMs: CATALOG_QUERY_TTL_MS };
   }

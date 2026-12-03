@@ -3,8 +3,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type {
   CatalogFamilyBasePriceDto,
+  CatalogFamilyVariantsRequest,
+  CatalogFamilyVariantsResponseDto,
   CatalogSearchRequest,
   CatalogSearchResponseDto,
+  CatalogVariantPriceQuoteDto,
+  CatalogVariantPricesRequest,
+  CatalogVariantPricesResponseDto,
   HydrateCatalogFamiliesRequest,
   HydrateCatalogFamiliesResponseDto,
   HydratedCatalogFamilySummaryDto,
@@ -12,17 +17,13 @@ import type {
   ProviderCatalogSummaryDto,
 } from '@cilqe/generated-types';
 import { resolveProviderConfig, type ProviderMode } from '@cilqe/observability';
-import type {
-  NormalizedMarketPrice,
-  NormalizedRawProductFamily,
-} from '@cilqe/temporal-contracts';
 import type { ProviderCatalogAdapter } from '../../../domain/ports/provider-catalog.adapter.js';
 import { ProviderAdapterError } from '../../../domain/ports/provider-template.adapter.js';
 import {
   computeFilteredTotalEstimated,
-  groupGelatoProductsIntoFamilies,
   mapGelatoCatalogDetailResponse,
   mapGelatoCatalogsResponse,
+  mapGelatoFamilyVariantsResponse,
   mapHydratedFamilySummary,
   materializeFamilyPreview,
   mergeGelatoProductsIntoFamilyIndex,
@@ -48,6 +49,7 @@ const HYDRATE_CONCURRENCY = 4;
 const UPSTREAM_SKU_BATCH_SIZE = 100;
 const MAX_SCAN_WAVES_PER_PAGE = 8;
 const PARALLEL_BATCH_WAVE_SIZE = 4;
+const MAX_FAMILY_VARIANT_SKUS = 1000;
 
 interface CacheEntry<T> {
   readonly expiresAt: number;
@@ -93,9 +95,13 @@ export class GelatoCatalogAdapter implements ProviderCatalogAdapter {
     string,
     CacheEntry<Omit<HydratedCatalogFamilySummaryDto, 'basePrice'>>
   >();
-  private readonly unitPriceCache = new Map<
+  private readonly familyVariantsCache = new Map<
     string,
-    CacheEntry<CatalogFamilyBasePriceDto | null>
+    CacheEntry<CatalogFamilyVariantsResponseDto>
+  >();
+  private readonly variantPriceQuoteCache = new Map<
+    string,
+    CacheEntry<CatalogVariantPriceQuoteDto | null>
   >();
 
   public constructor(options: GelatoCatalogAdapterOptions = {}) {
@@ -457,28 +463,19 @@ export class GelatoCatalogAdapter implements ProviderCatalogAdapter {
       this.setCached(this.familySummaryCache, familyCacheKey, cachedSummary);
     }
 
-    const priceCacheKey = `${sampleProductUid}::${country}::${currency}`;
-    let basePrice = this.getCached(this.unitPriceCache, priceCacheKey);
-    if (basePrice === undefined) {
-      try {
-        const priceMap = await this.fetchUnitPricesBestEffort(
-          [sampleProductUid],
-          country,
-          currency,
-        );
-        const found = priceMap[sampleProductUid];
-        basePrice = found
-          ? {
-              country: found.country,
-              currency: found.currency,
-              unitCostCents: found.unitCostCents,
-            }
-          : null;
-      } catch {
-        basePrice = null;
-      }
-      this.setCached(this.unitPriceCache, priceCacheKey, basePrice);
-    }
+    const priceResp = await this.fetchVariantPrices({
+      productUids: [sampleProductUid],
+      country,
+      currency,
+    }).catch(() => null);
+    const quote = priceResp?.quotes[0] ?? null;
+    const basePrice: CatalogFamilyBasePriceDto | null = quote
+      ? {
+          country: quote.country,
+          currency: quote.currency,
+          unitCostCents: quote.unitCostCents,
+        }
+      : null;
 
     return {
       ...cachedSummary,
@@ -486,191 +483,255 @@ export class GelatoCatalogAdapter implements ProviderCatalogAdapter {
     };
   }
 
-  public async fetchAndGroupCatalogSearch(input: {
-    catalogUid: string;
-    attributeFilters?: Record<string, string[]>;
-    limit?: number;
-    offset?: number;
-  }): Promise<NormalizedRawProductFamily[]> {
-    const trimmed = input.catalogUid.trim();
-    const attributeFilters: Record<string, string[]> = {
-      ...(input.attributeFilters ?? {}),
-    };
-    if (!attributeFilters.ProductStatus) {
-      attributeFilters.ProductStatus = ['activated'];
-    }
-    const limit = input.limit ?? 50;
-    const offset = input.offset ?? 0;
+  public async getFamilyVariants(
+    catalogUid: string,
+    request: CatalogFamilyVariantsRequest,
+  ): Promise<CatalogFamilyVariantsResponseDto> {
+    const trimmedCatalog = catalogUid.trim();
+    const familyKey = request.familyKey.trim();
+    const cacheKey = `${trimmedCatalog}::${familyKey}`;
+    const cached = this.getCached(this.familyVariantsCache, cacheKey);
+    if (cached) return cached;
 
-    const payload =
-      this.mode === 'mock'
-        ? (await this.loadMockSearchPayload(trimmed, attributeFilters, limit, offset))
-            .payload
-        : await this.requestJson<GelatoSearchProductsResponsePayload>(
-            'POST',
-            `https://product.gelatoapis.com/v3/catalogs/${encodeURIComponent(trimmed)}/products:search`,
-            trimmed,
-            { attributeFilters, limit, offset },
-          );
-
-    return groupGelatoProductsIntoFamilies(payload.products ?? [], {
-      catalogUid: trimmed,
-      mergeVariantsOnly: false,
-    });
-  }
-
-  public async fetchAndGroupProductUids(productUids: readonly string[]): Promise<{
-    families: NormalizedRawProductFamily[];
-    failedItems: Array<{ externalId: string; errorCode: string; errorMessage: string }>;
-  }> {
-    const products: GelatoRawProductPayload[] = [];
-    const failedItems: Array<{
-      externalId: string;
-      errorCode: string;
-      errorMessage: string;
-    }> = [];
-
-    for (const rawUid of productUids) {
-      const uid = rawUid.trim();
-      if (!uid) continue;
-      try {
-        const product = await this.fetchSingleRawProduct(uid);
-        products.push(product);
-      } catch (err) {
-        if (err instanceof ProviderAdapterError) {
-          if (err.retryable) throw err;
-          failedItems.push({
-            externalId: uid,
-            errorCode: err.code,
-            errorMessage: err.message,
-          });
-        } else {
-          failedItems.push({
-            externalId: uid,
-            errorCode: 'PROVIDER_PRODUCT_ERROR',
-            errorMessage: err instanceof Error ? err.message : String(err),
-          });
-        }
-      }
-    }
-
-    const families = groupGelatoProductsIntoFamilies(products, {
-      mergeVariantsOnly: true,
-    });
-    return { families, failedItems };
-  }
-
-  public async fetchUnitPricesBestEffort(
-    productUids: readonly string[],
-    country: string,
-    currency: string,
-  ): Promise<Record<string, NormalizedMarketPrice>> {
-    const uniqueUids = [...new Set(productUids.map((u) => u.trim()).filter(Boolean))];
-    const normalizedCountry = country.trim().toUpperCase();
-    const normalizedCurrency = currency.trim().toUpperCase();
-    const results: Record<string, NormalizedMarketPrice> = {};
-
-    if (this.mode === 'mock') {
-      const pricesRaw = await fs.readFile(
-        path.join(this.fixturesDir, 'gelato-prices.json'),
-        'utf8',
+    let familyAttributes = { ...(request.familyAttributes ?? {}) };
+    if (Object.keys(familyAttributes).length === 0) {
+      familyAttributes = await this.resolveFamilyAttributesForKey(
+        trimmedCatalog,
+        familyKey,
       );
-      const fixtureMap = JSON.parse(pricesRaw) as Record<
-        string,
-        Record<string, GelatoProductPriceEntryPayload[]>
-      >;
-      const marketKey = `${normalizedCountry}:${normalizedCurrency}`;
-
-      for (const uid of uniqueUids) {
-        const entries = fixtureMap[uid]?.[marketKey];
-        if (!entries || entries.length === 0) continue;
-        try {
-          results[uid] = mapGelatoPricesResponse(
-            uid,
-            entries,
-            normalizedCountry,
-            normalizedCurrency,
-          );
-        } catch {
-          // Best-effort: skip missing/invalid single SKU price
-        }
-      }
-      return results;
     }
 
-    for (const uid of uniqueUids) {
-      const url =
-        `https://product.gelatoapis.com/v3/products/${encodeURIComponent(uid)}/prices` +
-        `?country=${encodeURIComponent(normalizedCountry)}&currency=${encodeURIComponent(normalizedCurrency)}`;
-      try {
-        const entries = await this.requestJson<GelatoProductPriceEntryPayload[]>(
-          'GET',
-          url,
-          uid,
+    const filters: Record<string, string[]> = { ProductStatus: ['activated'] };
+    for (const [k, v] of Object.entries(familyAttributes)) {
+      if (v && v.trim().length > 0) {
+        filters[k] = [v];
+      }
+    }
+
+    const collectedProducts: GelatoRawProductPayload[] = [];
+    if (this.mode === 'mock') {
+      const { payload } = await this.loadMockSearchPayload(
+        trimmedCatalog,
+        filters,
+        MAX_FAMILY_VARIANT_SKUS,
+        0,
+      );
+      collectedProducts.push(...(payload.products ?? []));
+    } else {
+      let skuOffset = 0;
+      while (skuOffset < MAX_FAMILY_VARIANT_SKUS) {
+        const payload = await this.requestJson<GelatoSearchProductsResponsePayload>(
+          'POST',
+          `https://product.gelatoapis.com/v3/catalogs/${encodeURIComponent(trimmedCatalog)}/products:search`,
+          trimmedCatalog,
+          {
+            attributeFilters: filters,
+            limit: UPSTREAM_SKU_BATCH_SIZE,
+            offset: skuOffset,
+          },
         );
-        if (Array.isArray(entries) && entries.length > 0) {
-          results[uid] = mapGelatoPricesResponse(
-            uid,
-            entries,
-            normalizedCountry,
-            normalizedCurrency,
-          );
+        const batch = payload.products ?? [];
+        collectedProducts.push(...batch);
+        if (batch.length < UPSTREAM_SKU_BATCH_SIZE) {
+          break;
         }
-      } catch (err) {
-        if (err instanceof ProviderAdapterError && err.retryable) {
-          throw err;
-        }
-        // Best-effort: skip non-retryable missing/invalid SKU price
+        skuOffset += batch.length;
       }
     }
 
-    return results;
-  }
-
-  private async fetchSingleRawProduct(
-    productUid: string,
-  ): Promise<GelatoRawProductPayload> {
-    if (this.mode === 'mock') {
-      const candidates = ['t-shirts', 'mugs', 'posters'];
-      for (const cat of candidates) {
-        const searchFile = path.join(this.fixturesDir, `gelato-search-${cat}.json`);
-        try {
-          const parsed = JSON.parse(
-            await fs.readFile(searchFile, 'utf8'),
-          ) as GelatoSearchProductsResponsePayload;
-          const found = parsed.products?.find((p) => p.productUid === productUid);
-          if (found) return found;
-        } catch {
-          // ignore missing fixture
-        }
-      }
-
-      const singleFile = path.join(
-        this.fixturesDir,
-        'gelato-product-sttu200-black-xxs.json',
-      );
-      try {
-        const parsed = JSON.parse(
-          await fs.readFile(singleFile, 'utf8'),
-        ) as GelatoRawProductPayload;
-        if (parsed.productUid === productUid) return parsed;
-      } catch {
-        // ignore
-      }
-
+    const mapped = mapGelatoFamilyVariantsResponse({
+      catalogUid: trimmedCatalog,
+      familyKey,
+      familyAttributes,
+      products: collectedProducts,
+    });
+    if (!mapped) {
       throw new ProviderAdapterError(
-        'PROVIDER_PRODUCT_NOT_FOUND',
-        `Gelato product ${productUid} was not found.`,
+        'PROVIDER_FAMILY_NOT_FOUND',
+        `Product family ${familyKey} in catalog ${trimmedCatalog} was not found.`,
         false,
         404,
       );
     }
 
-    return this.requestJson<GelatoRawProductPayload>(
-      'GET',
-      `https://product.gelatoapis.com/v3/products/${encodeURIComponent(productUid)}`,
-      productUid,
+    this.setCached(this.familyVariantsCache, cacheKey, mapped);
+    return mapped;
+  }
+
+  private async resolveFamilyAttributesForKey(
+    catalogUid: string,
+    familyKey: string,
+  ): Promise<Record<string, string>> {
+    for (const [key, entry] of this.familyIndexCache.entries()) {
+      if (Date.now() > entry.expiresAt) continue;
+      if (!key.startsWith(`["${catalogUid}"`)) continue;
+      const found = entry.value.groupsByKey.get(familyKey);
+      if (found) return { ...found.familyAttributes };
+    }
+
+    let offset = 0;
+    for (let page = 0; page < 20; page += 1) {
+      const res = await this.searchCatalogProducts(catalogUid, {
+        limit: 50,
+        offset,
+      });
+      const match = res.families.find((f) => f.familyKey === familyKey);
+      if (match) return { ...match.familyAttributes };
+      if (!res.hasMore || res.families.length === 0) break;
+      offset += res.families.length;
+    }
+
+    throw new ProviderAdapterError(
+      'PROVIDER_FAMILY_NOT_FOUND',
+      `Product family ${familyKey} in catalog ${catalogUid} could not be resolved.`,
+      false,
+      404,
     );
+  }
+
+  public async fetchVariantPrices(
+    request: CatalogVariantPricesRequest,
+  ): Promise<CatalogVariantPricesResponseDto> {
+    const uniqueUids = [
+      ...new Set(request.productUids.map((u) => u.trim()).filter(Boolean)),
+    ];
+    if (uniqueUids.length === 0 || uniqueUids.length > 15) {
+      throw new ProviderAdapterError(
+        'INVALID_PRICE_BATCH',
+        'productUids must contain between 1 and 15 unique product UIDs.',
+        false,
+        400,
+      );
+    }
+
+    const normalizedCountry = request.country.trim().toUpperCase();
+    const normalizedCurrency = request.currency.trim().toUpperCase();
+    const quotesByUid = new Map<string, CatalogVariantPriceQuoteDto | null>();
+    const uncachedUids: string[] = [];
+
+    for (const uid of uniqueUids) {
+      const cacheKey = `${uid}::${normalizedCountry}::${normalizedCurrency}`;
+      const cached = this.getCached(this.variantPriceQuoteCache, cacheKey);
+      if (cached !== undefined) {
+        quotesByUid.set(uid, cached);
+      } else {
+        uncachedUids.push(uid);
+      }
+    }
+
+    if (uncachedUids.length > 0) {
+      if (this.mode === 'mock') {
+        const pricesRaw = await fs.readFile(
+          path.join(this.fixturesDir, 'gelato-prices.json'),
+          'utf8',
+        );
+        const fixtureMap = JSON.parse(pricesRaw) as Record<
+          string,
+          Record<string, GelatoProductPriceEntryPayload[]>
+        >;
+        const marketKey = `${normalizedCountry}:${normalizedCurrency}`;
+        const fetchedAt = new Date().toISOString();
+
+        for (const uid of uncachedUids) {
+          const entries = fixtureMap[uid]?.[marketKey];
+          let quote: CatalogVariantPriceQuoteDto | null = null;
+          if (entries && entries.length > 0) {
+            try {
+              const mapped = mapGelatoPricesResponse(
+                uid,
+                entries,
+                normalizedCountry,
+                normalizedCurrency,
+              );
+              quote = {
+                externalProductUid: uid,
+                country: mapped.country,
+                currency: mapped.currency,
+                unitCostCents: mapped.unitCostCents,
+                priceFetchedAt: fetchedAt,
+              };
+            } catch {
+              quote = null;
+            }
+          }
+          quotesByUid.set(uid, quote);
+          this.setCached(
+            this.variantPriceQuoteCache,
+            `${uid}::${normalizedCountry}::${normalizedCurrency}`,
+            quote,
+          );
+        }
+      } else {
+        let cursor = 0;
+        const workerCount = Math.min(HYDRATE_CONCURRENCY, uncachedUids.length);
+
+        const runWorker = async () => {
+          while (cursor < uncachedUids.length) {
+            const idx = cursor;
+            cursor += 1;
+            const uid = uncachedUids[idx]!;
+            const url =
+              `https://product.gelatoapis.com/v3/products/${encodeURIComponent(uid)}/prices` +
+              `?country=${encodeURIComponent(normalizedCountry)}&currency=${encodeURIComponent(normalizedCurrency)}`;
+            let quote: CatalogVariantPriceQuoteDto | null = null;
+            try {
+              const entries = await this.requestJson<GelatoProductPriceEntryPayload[]>(
+                'GET',
+                url,
+                uid,
+              );
+              if (Array.isArray(entries) && entries.length > 0) {
+                const mapped = mapGelatoPricesResponse(
+                  uid,
+                  entries,
+                  normalizedCountry,
+                  normalizedCurrency,
+                );
+                quote = {
+                  externalProductUid: uid,
+                  country: mapped.country,
+                  currency: mapped.currency,
+                  unitCostCents: mapped.unitCostCents,
+                  priceFetchedAt: new Date().toISOString(),
+                };
+              }
+            } catch (err) {
+              if (err instanceof ProviderAdapterError && err.retryable) {
+                throw err;
+              }
+              quote = null;
+            }
+            quotesByUid.set(uid, quote);
+            this.setCached(
+              this.variantPriceQuoteCache,
+              `${uid}::${normalizedCountry}::${normalizedCurrency}`,
+              quote,
+            );
+          }
+        };
+
+        await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+      }
+    }
+
+    const quotes: CatalogVariantPriceQuoteDto[] = [];
+    const missingProductUids: string[] = [];
+    for (const uid of uniqueUids) {
+      const q = quotesByUid.get(uid) ?? null;
+      if (q) {
+        quotes.push(q);
+      } else {
+        missingProductUids.push(uid);
+      }
+    }
+
+    return {
+      provider: 'gelato',
+      country: normalizedCountry,
+      currency: normalizedCurrency,
+      quotes,
+      missingProductUids,
+    };
   }
 
   private async loadMockSearchPayload(

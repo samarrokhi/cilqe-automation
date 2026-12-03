@@ -1,0 +1,374 @@
+import type { ProductBundleItemDto } from '@cilqe/generated-types';
+import { and, asc, desc, eq, ilike, inArray, or, sql, type SQL } from 'drizzle-orm';
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import { ProductBundle } from '../../domain/entities/product-bundle.js';
+import { ProductOffer } from '../../domain/entities/product-offer.js';
+import type {
+  ProductBundleFilter,
+  ProductBundlePage,
+  ProductBundleRepository,
+} from '../../domain/ports/product-bundle.repository.js';
+import type {
+  ProductOfferFilter,
+  ProductOfferPage,
+  ProductOfferRepository,
+} from '../../domain/ports/product-offer.repository.js';
+import {
+  productBundleItemsTable,
+  productBundlesTable,
+  productOffersTable,
+} from './schema.js';
+import type * as schema from './schema.js';
+
+export type MerchandisingDb = NodePgDatabase<typeof schema>;
+
+function toIso(value: Date | string): string {
+  return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
+}
+
+export class DrizzleProductOfferRepository implements ProductOfferRepository {
+  public constructor(private readonly db: MerchandisingDb) {}
+
+  public async findPage(filter?: ProductOfferFilter): Promise<ProductOfferPage> {
+    const limit = Math.min(100, Math.max(1, filter?.limit ?? 24));
+    const offset = Math.max(0, filter?.offset ?? 0);
+
+    const conditions: SQL[] = [];
+    if (filter?.country) {
+      conditions.push(eq(productOffersTable.country, filter.country.trim().toUpperCase()));
+    }
+    if (filter?.currency) {
+      conditions.push(eq(productOffersTable.currency, filter.currency.trim().toUpperCase()));
+    }
+    if (filter?.search?.trim()) {
+      const pattern = `%${filter.search.trim()}%`;
+      conditions.push(
+        or(
+          ilike(productOffersTable.title, pattern),
+          ilike(productOffersTable.familyName, pattern),
+          ilike(productOffersTable.brand, pattern),
+        )!,
+      );
+    }
+
+    const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+    const [countRow] = await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(productOffersTable)
+      .where(whereClause);
+    const total = countRow?.count ?? 0;
+
+    const rows = await this.db
+      .select()
+      .from(productOffersTable)
+      .where(whereClause)
+      .orderBy(desc(productOffersTable.updatedAt))
+      .limit(limit)
+      .offset(offset);
+
+    const items = rows.map((r) => {
+      const res = ProductOffer.rehydrate({
+        id: r.id,
+        title: r.title,
+        provider: r.provider,
+        catalogUid: r.catalogUid,
+        externalFamilyKey: r.externalFamilyKey,
+        country: r.country,
+        currency: r.currency,
+        familyName: r.familyName,
+        brand: r.brand ?? null,
+        printPlacementLabel: r.printPlacementLabel ?? null,
+        fabricSummary: r.fabricSummary ?? null,
+        familyAttributes: r.familyAttributes,
+        variantAxes: r.variantAxes,
+        variants: r.variants,
+        createdBy: r.createdBy,
+        createdAt: toIso(r.createdAt),
+        updatedAt: toIso(r.updatedAt),
+      });
+      if (!res.ok) throw res.error;
+      return res.value;
+    });
+
+    return {
+      items,
+      total,
+      limit,
+      offset,
+      hasMore: offset + items.length < total,
+    };
+  }
+
+  public async findById(id: string): Promise<ProductOffer | null> {
+    const [row] = await this.db
+      .select()
+      .from(productOffersTable)
+      .where(eq(productOffersTable.id, id))
+      .limit(1);
+    if (!row) return null;
+
+    const res = ProductOffer.rehydrate({
+      id: row.id,
+      title: row.title,
+      provider: row.provider,
+      catalogUid: row.catalogUid,
+      externalFamilyKey: row.externalFamilyKey,
+      country: row.country,
+      currency: row.currency,
+      familyName: row.familyName,
+      brand: row.brand ?? null,
+      printPlacementLabel: row.printPlacementLabel ?? null,
+      fabricSummary: row.fabricSummary ?? null,
+      familyAttributes: row.familyAttributes,
+      variantAxes: row.variantAxes,
+      variants: row.variants,
+      createdBy: row.createdBy,
+      createdAt: toIso(row.createdAt),
+      updatedAt: toIso(row.updatedAt),
+    });
+    if (!res.ok) throw res.error;
+    return res.value;
+  }
+
+  public async save(offer: ProductOffer): Promise<void> {
+    const dto = offer.toDto();
+    await this.db
+      .insert(productOffersTable)
+      .values({
+        id: dto.id,
+        title: dto.title,
+        provider: dto.provider,
+        catalogUid: dto.catalogUid,
+        externalFamilyKey: dto.externalFamilyKey,
+        country: dto.country,
+        currency: dto.currency,
+        familyName: dto.familyName,
+        brand: dto.brand,
+        printPlacementLabel: dto.printPlacementLabel,
+        fabricSummary: dto.fabricSummary,
+        familyAttributes: dto.familyAttributes,
+        variantAxes: dto.variantAxes,
+        variants: dto.variants,
+        createdBy: dto.createdBy,
+        createdAt: dto.createdAt,
+        updatedAt: dto.updatedAt,
+      })
+      .onConflictDoUpdate({
+        target: productOffersTable.id,
+        set: {
+          title: dto.title,
+          variants: dto.variants,
+          updatedAt: dto.updatedAt,
+        },
+      });
+  }
+
+  public async deleteById(id: string): Promise<boolean> {
+    const deleted = await this.db
+      .delete(productOffersTable)
+      .where(eq(productOffersTable.id, id))
+      .returning({ id: productOffersTable.id });
+    return deleted.length > 0;
+  }
+}
+
+export class DrizzleProductBundleRepository implements ProductBundleRepository {
+  public constructor(private readonly db: MerchandisingDb) {}
+
+  public async findPage(filter?: ProductBundleFilter): Promise<ProductBundlePage> {
+    const limit = Math.min(100, Math.max(1, filter?.limit ?? 24));
+    const offset = Math.max(0, filter?.offset ?? 0);
+
+    const conditions: SQL[] = [];
+    if (filter?.country) {
+      conditions.push(eq(productBundlesTable.country, filter.country.trim().toUpperCase()));
+    }
+    if (filter?.currency) {
+      conditions.push(eq(productBundlesTable.currency, filter.currency.trim().toUpperCase()));
+    }
+    if (filter?.search?.trim()) {
+      const pattern = `%${filter.search.trim()}%`;
+      conditions.push(ilike(productBundlesTable.title, pattern));
+    }
+
+    const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+    const [countRow] = await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(productBundlesTable)
+      .where(whereClause);
+    const total = countRow?.count ?? 0;
+
+    const bundleRows = await this.db
+      .select()
+      .from(productBundlesTable)
+      .where(whereClause)
+      .orderBy(desc(productBundlesTable.updatedAt))
+      .limit(limit)
+      .offset(offset);
+
+    if (bundleRows.length === 0) {
+      return { items: [], total, limit, offset, hasMore: false };
+    }
+
+    const bundleIds = bundleRows.map((b) => b.id);
+    const itemRows = await this.db
+      .select()
+      .from(productBundleItemsTable)
+      .where(inArray(productBundleItemsTable.bundleId, bundleIds))
+      .orderBy(asc(productBundleItemsTable.position));
+
+    const itemsByBundle = new Map<string, ProductBundleItemDto[]>();
+    for (const row of itemRows) {
+      const list = itemsByBundle.get(row.bundleId) ?? [];
+      list.push({
+        id: row.id,
+        bundleId: row.bundleId,
+        position: row.position,
+        label: row.label,
+        quantity: row.quantity,
+        provider: row.provider,
+        catalogUid: row.catalogUid,
+        externalFamilyKey: row.externalFamilyKey,
+        familyName: row.familyName,
+        brand: row.brand ?? null,
+        printPlacementLabel: row.printPlacementLabel ?? null,
+        fabricSummary: row.fabricSummary ?? null,
+        familyAttributes: row.familyAttributes,
+        variantAxes: row.variantAxes,
+        variants: row.variants,
+        createdAt: toIso(row.createdAt),
+        updatedAt: toIso(row.updatedAt),
+      });
+      itemsByBundle.set(row.bundleId, list);
+    }
+
+    const items = bundleRows.map((b) => {
+      const res = ProductBundle.rehydrate({
+        id: b.id,
+        title: b.title,
+        country: b.country,
+        currency: b.currency,
+        items: itemsByBundle.get(b.id) ?? [],
+        createdBy: b.createdBy,
+        createdAt: toIso(b.createdAt),
+        updatedAt: toIso(b.updatedAt),
+      });
+      if (!res.ok) throw res.error;
+      return res.value;
+    });
+
+    return {
+      items,
+      total,
+      limit,
+      offset,
+      hasMore: offset + items.length < total,
+    };
+  }
+
+  public async findById(id: string): Promise<ProductBundle | null> {
+    const [bundleRow] = await this.db
+      .select()
+      .from(productBundlesTable)
+      .where(eq(productBundlesTable.id, id))
+      .limit(1);
+    if (!bundleRow) return null;
+
+    const itemRows = await this.db
+      .select()
+      .from(productBundleItemsTable)
+      .where(eq(productBundleItemsTable.bundleId, id))
+      .orderBy(asc(productBundleItemsTable.position));
+
+    const res = ProductBundle.rehydrate({
+      id: bundleRow.id,
+      title: bundleRow.title,
+      country: bundleRow.country,
+      currency: bundleRow.currency,
+      items: itemRows.map((row) => ({
+        id: row.id,
+        bundleId: row.bundleId,
+        position: row.position,
+        label: row.label,
+        quantity: row.quantity,
+        provider: row.provider,
+        catalogUid: row.catalogUid,
+        externalFamilyKey: row.externalFamilyKey,
+        familyName: row.familyName,
+        brand: row.brand ?? null,
+        printPlacementLabel: row.printPlacementLabel ?? null,
+        fabricSummary: row.fabricSummary ?? null,
+        familyAttributes: row.familyAttributes,
+        variantAxes: row.variantAxes,
+        variants: row.variants,
+        createdAt: toIso(row.createdAt),
+        updatedAt: toIso(row.updatedAt),
+      })),
+      createdBy: bundleRow.createdBy,
+      createdAt: toIso(bundleRow.createdAt),
+      updatedAt: toIso(bundleRow.updatedAt),
+    });
+    if (!res.ok) throw res.error;
+    return res.value;
+  }
+
+  public async save(bundle: ProductBundle): Promise<void> {
+    const dto = bundle.toDto();
+    await this.db.transaction(async (tx) => {
+      await tx
+        .insert(productBundlesTable)
+        .values({
+          id: dto.id,
+          title: dto.title,
+          country: dto.country,
+          currency: dto.currency,
+          createdBy: dto.createdBy,
+          createdAt: dto.createdAt,
+          updatedAt: dto.updatedAt,
+        })
+        .onConflictDoUpdate({
+          target: productBundlesTable.id,
+          set: {
+            title: dto.title,
+            updatedAt: dto.updatedAt,
+          },
+        });
+
+      await tx
+        .delete(productBundleItemsTable)
+        .where(eq(productBundleItemsTable.bundleId, dto.id));
+
+      if (dto.items.length > 0) {
+        await tx.insert(productBundleItemsTable).values(
+          dto.items.map((item) => ({
+            id: item.id,
+            bundleId: dto.id,
+            position: item.position,
+            label: item.label,
+            quantity: item.quantity,
+            provider: item.provider,
+            catalogUid: item.catalogUid,
+            externalFamilyKey: item.externalFamilyKey,
+            familyName: item.familyName,
+            brand: item.brand,
+            printPlacementLabel: item.printPlacementLabel,
+            fabricSummary: item.fabricSummary,
+            familyAttributes: item.familyAttributes,
+            variantAxes: item.variantAxes,
+            variants: item.variants,
+            createdAt: item.createdAt,
+            updatedAt: item.updatedAt,
+          })),
+        );
+      }
+    });
+  }
+
+  public async deleteById(id: string): Promise<boolean> {
+    const deleted = await this.db
+      .delete(productBundlesTable)
+      .where(eq(productBundlesTable.id, id))
+      .returning({ id: productBundlesTable.id });
+    return deleted.length > 0;
+  }
+}

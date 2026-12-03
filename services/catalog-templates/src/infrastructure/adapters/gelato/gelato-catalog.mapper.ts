@@ -3,22 +3,19 @@ import type {
   BlankCategory,
   CatalogColorOptionDto,
   CatalogFamilyBasePriceDto,
+  CatalogFamilyVariantsResponseDto,
+  CatalogProductDimensionDto,
   CatalogSearchFamilyPreviewDto,
   CatalogSearchPreviewItemDto,
   CatalogSearchResponseDto,
+  CatalogVariantDetailDto,
+  CatalogVariantStatus,
   HydratedCatalogFamilySummaryDto,
   ProviderCatalogAttributeDto,
   ProviderCatalogAttributeValueDto,
   ProviderCatalogDetailDto,
   ProviderCatalogSummaryDto,
-  RawProductDimensionDto,
-  RawProductVariantStatus,
 } from '@cilqe/generated-types';
-import type {
-  NormalizedRawProductDimension,
-  NormalizedRawProductFamily,
-  NormalizedRawProductVariant,
-} from '@cilqe/temporal-contracts';
 import { inferBlankCategory } from './gelato-template.mapper.js';
 
 export interface GelatoCatalogSummaryPayload {
@@ -359,9 +356,9 @@ export function mapGelatoCatalogDetailResponse(
 
 export function normalizeDimensions(
   rawDims?: Record<string, GelatoDimensionEntryPayload>,
-): RawProductDimensionDto[] {
+): CatalogProductDimensionDto[] {
   if (!rawDims || typeof rawDims !== 'object') return [];
-  const out: RawProductDimensionDto[] = [];
+  const out: CatalogProductDimensionDto[] = [];
   for (const [key, entry] of Object.entries(rawDims)) {
     if (!entry || entry.value === undefined || entry.value === null) continue;
     const valueStr = String(entry.value).trim();
@@ -395,7 +392,7 @@ export function extractColorHex(
   return null;
 }
 
-export function mapProductStatus(rawStatus?: string): RawProductVariantStatus {
+export function mapProductStatus(rawStatus?: string): CatalogVariantStatus {
   const normalized = (rawStatus ?? 'activated').trim().toLowerCase();
   if (normalized === 'deactivated') return 'DEACTIVATED';
   if (normalized === 'deprecated') return 'DEPRECATED';
@@ -507,7 +504,7 @@ export function mapGelatoProductToVariantAndFamilyMeta(
   familyTitle: string;
   familyAttributes: Record<string, string>;
   variantAxes: string[];
-  variant: NormalizedRawProductVariant;
+  variant: CatalogVariantDetailDto;
 } {
   const attributes = raw.attributes ?? {};
   const catalogUid =
@@ -519,7 +516,7 @@ export function mapGelatoProductToVariantAndFamilyMeta(
   const familyTitle = buildFamilyTitle(catalogUid, familyAttributes);
   const variantTitle = buildVariantTitle(variantOptions, raw.productUid);
   const colorHex = extractColorHex(raw.dimensions);
-  const dimensions: NormalizedRawProductDimension[] = normalizeDimensions(raw.dimensions);
+  const dimensions: CatalogProductDimensionDto[] = normalizeDimensions(raw.dimensions);
 
   return {
     catalogUid,
@@ -546,59 +543,82 @@ export function mapGelatoProductToVariantAndFamilyMeta(
   };
 }
 
-export function groupGelatoProductsIntoFamilies(
-  products: readonly GelatoRawProductPayload[],
-  options: { catalogUid?: string; mergeVariantsOnly: boolean },
-): NormalizedRawProductFamily[] {
-  const groups = new Map<
-    string,
-    {
-      catalogUid: string;
-      familyTitle: string;
-      familyAttributes: Record<string, string>;
-      variantAxes: Set<string>;
-      variantsByUid: Map<string, NormalizedRawProductVariant>;
-      categoryHints: string[];
-    }
-  >();
+export function mapGelatoFamilyVariantsResponse(input: {
+  catalogUid: string;
+  familyKey: string;
+  familyAttributes: Record<string, string>;
+  products: readonly GelatoRawProductPayload[];
+}): CatalogFamilyVariantsResponseDto | null {
+  const variantsByUid = new Map<string, CatalogVariantDetailDto>();
+  const variantAxesSet = new Set<string>();
+  let resolvedFamilyAttributes = { ...input.familyAttributes };
+  let resolvedFamilyTitle = buildFamilyTitle(input.catalogUid, resolvedFamilyAttributes);
+  let fabricSummary: string | null = null;
+  let brand: string | null = extractBrandLabel(resolvedFamilyAttributes);
+  let printPlacementLabel: string | null = formatPrintPlacementLabel(
+    resolvedFamilyAttributes.GarmentPrint ?? resolvedFamilyAttributes.ColorType,
+  );
+  let inferredCategory: BlankCategory = inferBlankCategory([
+    input.catalogUid,
+    resolvedFamilyTitle,
+    ...Object.values(resolvedFamilyAttributes),
+  ]);
 
-  for (const product of products) {
+  for (const product of input.products) {
     if (!product.productUid?.trim()) continue;
-    const mapped = mapGelatoProductToVariantAndFamilyMeta(
-      product,
-      options.catalogUid,
-    );
+    const mapped = mapGelatoProductToVariantAndFamilyMeta(product, input.catalogUid);
+    if (mapped.externalFamilyKey !== input.familyKey) continue;
 
-    let group = groups.get(mapped.externalFamilyKey);
-    if (!group) {
-      group = {
-        catalogUid: mapped.catalogUid,
-        familyTitle: mapped.familyTitle,
-        familyAttributes: mapped.familyAttributes,
-        variantAxes: new Set<string>(),
-        variantsByUid: new Map<string, NormalizedRawProductVariant>(),
-        categoryHints: [mapped.catalogUid, mapped.familyTitle, product.productUid],
-      };
-      groups.set(mapped.externalFamilyKey, group);
+    if (variantsByUid.size === 0) {
+      resolvedFamilyAttributes = mapped.familyAttributes;
+      resolvedFamilyTitle = mapped.familyTitle;
+      brand = extractBrandLabel(resolvedFamilyAttributes);
+      printPlacementLabel = formatPrintPlacementLabel(
+        resolvedFamilyAttributes.GarmentPrint ?? resolvedFamilyAttributes.ColorType,
+      );
+      inferredCategory = inferBlankCategory([
+        input.catalogUid,
+        resolvedFamilyTitle,
+        ...Object.values(resolvedFamilyAttributes),
+      ]);
     }
 
+    if (!fabricSummary) {
+      fabricSummary = extractFabricSummary(product.dimensions, product.attributes);
+    }
     for (const axis of mapped.variantAxes) {
-      group.variantAxes.add(axis);
+      variantAxesSet.add(axis);
     }
-    group.variantsByUid.set(mapped.variant.externalProductUid, mapped.variant);
+    variantsByUid.set(mapped.variant.externalProductUid, mapped.variant);
   }
 
-  return [...groups.entries()].map(([externalFamilyKey, group]) => ({
-    provider: 'gelato' as const,
-    externalFamilyKey,
-    catalogUid: group.catalogUid,
-    name: group.familyTitle,
-    inferredCategory: inferBlankCategory(group.categoryHints),
-    familyAttributes: group.familyAttributes,
-    variantAxes: [...group.variantAxes].sort(),
-    mergeVariantsOnly: options.mergeVariantsOnly,
-    variants: [...group.variantsByUid.values()],
-  }));
+  if (variantsByUid.size === 0) {
+    return null;
+  }
+
+  if (!fabricSummary) {
+    fabricSummary = extractFabricSummary(undefined, resolvedFamilyAttributes);
+  }
+
+  const variants = [...variantsByUid.values()].sort((a, b) =>
+    a.title.localeCompare(b.title),
+  );
+
+  return {
+    provider: 'gelato',
+    catalogUid: input.catalogUid,
+    familyKey: input.familyKey,
+    familyTitle: resolvedFamilyTitle,
+    inferredCategory,
+    brand,
+    printPlacementLabel,
+    fabricSummary,
+    supplierUrl: buildGelatoSupplierUrl(input.catalogUid),
+    familyAttributes: resolvedFamilyAttributes,
+    variantAxes: [...variantAxesSet].sort(),
+    totalVariants: variants.length,
+    variants,
+  };
 }
 
 export interface MutableFamilyGroup {

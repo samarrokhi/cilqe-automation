@@ -11,11 +11,16 @@ import type {
   BlankTemplateRevisionDto,
   CatalogSearchRequest,
   HydrateCatalogFamiliesRequest,
-  IngestRawProductsRequest,
-  UpdateRawProductFamilyRequest,
-  EnrichFamilyPricesRequest,
-  RawProductFamilyDto,
-  RawProductIngestionRunDto,
+  CatalogFamilyVariantsRequest,
+  CatalogVariantPricesRequest,
+  CreateProductOfferRequest,
+  UpdateProductOfferRequest,
+  RefreshOfferPricesRequest,
+  CreateProductBundleRequest,
+  UpdateProductBundleRequest,
+  AddBundleItemRequest,
+  UpdateBundleItemRequest,
+  RefreshBundlePricesRequest,
 } from './schemas/domain-primitives.js';
 import type {
   UserProfileDto,
@@ -902,29 +907,13 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
         }
       }
     },
-    "RawProductFamilyStatus": {
-      "type": "string",
-      "enum": [
-        "IMPORTED",
-        "SHORTLISTED",
-        "ARCHIVED"
-      ]
-    },
-    "RawProductVariantStatus": {
+    "CatalogVariantStatus": {
       "type": "string",
       "enum": [
         "ACTIVE",
         "DEACTIVATED",
         "DEPRECATED",
         "DISCONTINUED"
-      ]
-    },
-    "RawProductRunMode": {
-      "type": "string",
-      "enum": [
-        "catalog_filter",
-        "product_uids",
-        "enrich_prices"
       ]
     },
     "ProviderCatalogSummaryDto": {
@@ -1096,7 +1085,7 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
           ]
         },
         "productStatus": {
-          "$ref": "#/definitions/RawProductVariantStatus"
+          "$ref": "#/definitions/CatalogVariantStatus"
         }
       }
     },
@@ -1458,41 +1447,7 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
         }
       }
     },
-    "PaginatedRawProductFamiliesResponseDto": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "items",
-        "total",
-        "limit",
-        "offset",
-        "hasMore"
-      ],
-      "properties": {
-        "items": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/RawProductFamilyDto"
-          }
-        },
-        "total": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "offset": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "hasMore": {
-          "type": "boolean"
-        }
-      }
-    },
-    "RawProductDimensionDto": {
+    "CatalogProductDimensionDto": {
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -1513,49 +1468,10 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
         }
       }
     },
-    "RawProductFamilyBasePriceSummaryDto": {
+    "CatalogVariantDetailDto": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "country",
-        "currency",
-        "minUnitCostCents",
-        "maxUnitCostCents",
-        "pricedVariantCount",
-        "totalVariantCount"
-      ],
-      "properties": {
-        "country": {
-          "type": "string",
-          "pattern": "^[A-Z]{2}$"
-        },
-        "currency": {
-          "type": "string",
-          "pattern": "^[A-Z]{3}$"
-        },
-        "minUnitCostCents": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "maxUnitCostCents": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "pricedVariantCount": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "totalVariantCount": {
-          "type": "integer",
-          "minimum": 0
-        }
-      }
-    },
-    "RawProductVariantDto": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "id",
         "externalProductUid",
         "status",
         "title",
@@ -1566,21 +1482,15 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
         "isPrintable",
         "isStockable",
         "supportedCountries",
-        "notSupportedCountries",
-        "isSelectedForOffers",
-        "prices"
+        "notSupportedCountries"
       ],
       "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1
-        },
         "externalProductUid": {
           "type": "string",
           "minLength": 1
         },
         "status": {
-          "$ref": "#/definitions/RawProductVariantStatus"
+          "$ref": "#/definitions/CatalogVariantStatus"
         },
         "title": {
           "type": "string",
@@ -1607,7 +1517,7 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
         "dimensions": {
           "type": "array",
           "items": {
-            "$ref": "#/definitions/RawProductDimensionDto"
+            "$ref": "#/definitions/CatalogProductDimensionDto"
           }
         },
         "isPrintable": {
@@ -1633,71 +1543,85 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
           "items": {
             "type": "string"
           }
+        }
+      }
+    },
+    "CatalogFamilyVariantsRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "familyKey",
+        "familyAttributes"
+      ],
+      "properties": {
+        "familyKey": {
+          "type": "string",
+          "minLength": 1
         },
-        "isSelectedForOffers": {
-          "type": "boolean"
-        },
-        "prices": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/MarketPriceDto"
+        "familyAttributes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
           }
         }
       }
     },
-    "RawProductFamilyDto": {
+    "CatalogFamilyVariantsResponseDto": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "id",
         "provider",
-        "externalFamilyKey",
         "catalogUid",
-        "name",
-        "category",
-        "status",
-        "version",
-        "contentHash",
+        "familyKey",
+        "familyTitle",
+        "inferredCategory",
+        "brand",
+        "printPlacementLabel",
+        "fabricSummary",
+        "supplierUrl",
         "familyAttributes",
         "variantAxes",
-        "basePriceSummaries",
-        "variants",
-        "lastSyncedAt",
-        "createdAt",
-        "updatedAt"
+        "totalVariants",
+        "variants"
       ],
       "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1
-        },
         "provider": {
           "$ref": "#/definitions/ProviderId"
-        },
-        "externalFamilyKey": {
-          "type": "string",
-          "minLength": 1
         },
         "catalogUid": {
           "type": "string",
           "minLength": 1
         },
-        "name": {
+        "familyKey": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 200
+          "minLength": 1
         },
-        "category": {
+        "familyTitle": {
+          "type": "string",
+          "minLength": 1
+        },
+        "inferredCategory": {
           "$ref": "#/definitions/BlankCategory"
         },
-        "status": {
-          "$ref": "#/definitions/RawProductFamilyStatus"
+        "brand": {
+          "type": [
+            "string",
+            "null"
+          ]
         },
-        "version": {
-          "type": "integer",
-          "minimum": 1
+        "printPlacementLabel": {
+          "type": [
+            "string",
+            "null"
+          ]
         },
-        "contentHash": {
+        "fabricSummary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "supplierUrl": {
           "type": "string",
           "minLength": 1
         },
@@ -1713,145 +1637,33 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
             "type": "string"
           }
         },
-        "basePriceSummaries": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/RawProductFamilyBasePriceSummaryDto"
-          }
+        "totalVariants": {
+          "type": "integer",
+          "minimum": 0
         },
         "variants": {
           "type": "array",
-          "minItems": 1,
           "items": {
-            "$ref": "#/definitions/RawProductVariantDto"
+            "$ref": "#/definitions/CatalogVariantDetailDto"
           }
-        },
-        "lastSyncedAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
         }
       }
     },
-    "IngestRawProductsRequest": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "mode"
-      ],
-      "properties": {
-        "mode": {
-          "type": "string",
-          "enum": [
-            "catalog_filter",
-            "product_uids"
-          ]
-        },
-        "catalogUid": {
-          "type": "string",
-          "minLength": 1
-        },
-        "attributeFilters": {
-          "type": "object",
-          "additionalProperties": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "minLength": 1
-            }
-          }
-        },
-        "limit": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 100,
-          "default": 50
-        },
-        "offset": {
-          "type": "integer",
-          "minimum": 0,
-          "default": 0
-        },
-        "productUids": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 100,
-          "items": {
-            "type": "string",
-            "minLength": 1
-          }
-        },
-        "country": {
-          "type": "string",
-          "pattern": "^[A-Z]{2}$",
-          "default": "US"
-        },
-        "currency": {
-          "type": "string",
-          "pattern": "^[A-Z]{3}$",
-          "default": "USD"
-        },
-        "fetchBasePrice": {
-          "type": "boolean",
-          "default": true
-        }
-      }
-    },
-    "RawProductVariantSelectionPatch": {
+    "CatalogVariantPriceQuoteDto": {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "externalProductUid",
-        "isSelectedForOffers"
+        "country",
+        "currency",
+        "unitCostCents",
+        "priceFetchedAt"
       ],
       "properties": {
         "externalProductUid": {
           "type": "string",
           "minLength": 1
         },
-        "isSelectedForOffers": {
-          "type": "boolean"
-        }
-      }
-    },
-    "UpdateRawProductFamilyRequest": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 200
-        },
-        "category": {
-          "$ref": "#/definitions/BlankCategory"
-        },
-        "status": {
-          "$ref": "#/definitions/RawProductFamilyStatus"
-        },
-        "variantSelections": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/RawProductVariantSelectionPatch"
-          }
-        }
-      }
-    },
-    "EnrichFamilyPricesRequest": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "country",
-        "currency"
-      ],
-      "properties": {
         "country": {
           "type": "string",
           "pattern": "^[A-Z]{2}$"
@@ -1860,10 +1672,357 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
           "type": "string",
           "pattern": "^[A-Z]{3}$"
         },
-        "variantProductUids": {
+        "unitCostCents": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "priceFetchedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "CatalogVariantPricesRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "productUids",
+        "country",
+        "currency"
+      ],
+      "properties": {
+        "productUids": {
           "type": "array",
           "minItems": 1,
-          "maxItems": 100,
+          "maxItems": 15,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "country": {
+          "type": "string",
+          "pattern": "^[A-Z]{2}$"
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        }
+      }
+    },
+    "CatalogVariantPricesResponseDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "country",
+        "currency",
+        "quotes",
+        "missingProductUids"
+      ],
+      "properties": {
+        "provider": {
+          "$ref": "#/definitions/ProviderId"
+        },
+        "country": {
+          "type": "string",
+          "pattern": "^[A-Z]{2}$"
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "quotes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CatalogVariantPriceQuoteDto"
+          }
+        },
+        "missingProductUids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "OfferVariantSnapshotDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "externalProductUid",
+        "title",
+        "options",
+        "colorHex",
+        "weightGrams",
+        "dimensions",
+        "supportedCountries",
+        "notSupportedCountries",
+        "unitCostCents",
+        "currency",
+        "priceFetchedAt"
+      ],
+      "properties": {
+        "externalProductUid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "options": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "colorHex": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "weightGrams": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "dimensions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CatalogProductDimensionDto"
+          }
+        },
+        "supportedCountries": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "notSupportedCountries": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "unitCostCents": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "priceFetchedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "ProductOfferDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "provider",
+        "catalogUid",
+        "externalFamilyKey",
+        "country",
+        "currency",
+        "familyName",
+        "brand",
+        "printPlacementLabel",
+        "fabricSummary",
+        "familyAttributes",
+        "variantAxes",
+        "variants",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "provider": {
+          "$ref": "#/definitions/ProviderId"
+        },
+        "catalogUid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "externalFamilyKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "country": {
+          "type": "string",
+          "pattern": "^[A-Z]{2}$"
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "familyName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "brand": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "printPlacementLabel": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fabricSummary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "familyAttributes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "variantAxes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "variants": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/OfferVariantSnapshotDto"
+          }
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "CreateProductOfferRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "provider",
+        "catalogUid",
+        "externalFamilyKey",
+        "country",
+        "currency",
+        "familyName",
+        "familyAttributes",
+        "variantAxes",
+        "variants"
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "provider": {
+          "$ref": "#/definitions/ProviderId"
+        },
+        "catalogUid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "externalFamilyKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "country": {
+          "type": "string",
+          "pattern": "^[A-Z]{2}$"
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "familyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "brand": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "printPlacementLabel": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fabricSummary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "familyAttributes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "variantAxes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "variants": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/OfferVariantSnapshotDto"
+          }
+        }
+      }
+    },
+    "UpdateProductOfferRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "variantUids": {
+          "type": "array",
+          "minItems": 1,
           "items": {
             "type": "string",
             "minLength": 1
@@ -1871,103 +2030,15 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
         }
       }
     },
-    "RawProductIngestionItemResultDto": {
+    "RefreshOfferPricesRequest": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "externalFamilyKey",
-        "familyTitle",
-        "outcome",
-        "familyId",
-        "version",
-        "variantCount",
-        "errorCode",
-        "errorMessage"
-      ],
-      "properties": {
-        "externalFamilyKey": {
-          "type": "string",
-          "minLength": 1
-        },
-        "familyTitle": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "outcome": {
-          "$ref": "#/definitions/IngestionItemOutcome"
-        },
-        "familyId": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "version": {
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "variantCount": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "errorCode": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "errorMessage": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      }
-    },
-    "RawProductIngestionRunDto": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "runId",
-        "workflowId",
-        "provider",
-        "mode",
-        "idempotencyKey",
-        "requestedBy",
         "country",
         "currency",
-        "status",
-        "items",
-        "createdAt",
-        "updatedAt"
+        "quotes"
       ],
       "properties": {
-        "runId": {
-          "type": "string",
-          "minLength": 1
-        },
-        "workflowId": {
-          "type": "string",
-          "minLength": 1
-        },
-        "provider": {
-          "$ref": "#/definitions/ProviderId"
-        },
-        "mode": {
-          "$ref": "#/definitions/RawProductRunMode"
-        },
-        "idempotencyKey": {
-          "type": "string",
-          "minLength": 1
-        },
-        "requestedBy": {
-          "type": "string",
-          "minLength": 1
-        },
         "country": {
           "type": "string",
           "pattern": "^[A-Z]{2}$"
@@ -1976,13 +2047,143 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
           "type": "string",
           "pattern": "^[A-Z]{3}$"
         },
-        "status": {
-          "$ref": "#/definitions/IngestionRunStatus"
-        },
+        "quotes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/CatalogVariantPriceQuoteDto"
+          }
+        }
+      }
+    },
+    "PaginatedProductOffersResponseDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "total",
+        "limit",
+        "offset",
+        "hasMore"
+      ],
+      "properties": {
         "items": {
           "type": "array",
           "items": {
-            "$ref": "#/definitions/RawProductIngestionItemResultDto"
+            "$ref": "#/definitions/ProductOfferDto"
+          }
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hasMore": {
+          "type": "boolean"
+        }
+      }
+    },
+    "ProductBundleItemDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "bundleId",
+        "position",
+        "label",
+        "quantity",
+        "provider",
+        "catalogUid",
+        "externalFamilyKey",
+        "familyName",
+        "brand",
+        "printPlacementLabel",
+        "fabricSummary",
+        "familyAttributes",
+        "variantAxes",
+        "variants",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "bundleId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "position": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "quantity": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "provider": {
+          "$ref": "#/definitions/ProviderId"
+        },
+        "catalogUid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "externalFamilyKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "familyName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "brand": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "printPlacementLabel": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fabricSummary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "familyAttributes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "variantAxes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "variants": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/OfferVariantSnapshotDto"
           }
         },
         "createdAt": {
@@ -1992,6 +2193,269 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
         "updatedAt": {
           "type": "string",
           "format": "date-time"
+        }
+      }
+    },
+    "ProductBundleDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "country",
+        "currency",
+        "items",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "country": {
+          "type": "string",
+          "pattern": "^[A-Z]{2}$"
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ProductBundleItemDto"
+          }
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "AddBundleItemRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "catalogUid",
+        "externalFamilyKey",
+        "country",
+        "currency",
+        "familyName",
+        "familyAttributes",
+        "variantAxes",
+        "variants"
+      ],
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "quantity": {
+          "type": "integer",
+          "minimum": 1,
+          "default": 1
+        },
+        "provider": {
+          "$ref": "#/definitions/ProviderId"
+        },
+        "catalogUid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "externalFamilyKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "country": {
+          "type": "string",
+          "pattern": "^[A-Z]{2}$"
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "familyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "brand": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "printPlacementLabel": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fabricSummary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "familyAttributes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "variantAxes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "variants": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/OfferVariantSnapshotDto"
+          }
+        }
+      }
+    },
+    "CreateProductBundleRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "country",
+        "currency"
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "country": {
+          "type": "string",
+          "pattern": "^[A-Z]{2}$"
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "initialItem": {
+          "$ref": "#/definitions/AddBundleItemRequest"
+        }
+      }
+    },
+    "UpdateProductBundleRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title"
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      }
+    },
+    "UpdateBundleItemRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "quantity": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "variantUids": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "RefreshBundlePricesRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "country",
+        "currency",
+        "quotes"
+      ],
+      "properties": {
+        "country": {
+          "type": "string",
+          "pattern": "^[A-Z]{2}$"
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "quotes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/CatalogVariantPriceQuoteDto"
+          }
+        }
+      }
+    },
+    "PaginatedProductBundlesResponseDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "total",
+        "limit",
+        "offset",
+        "hasMore"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ProductBundleDto"
+          }
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hasMore": {
+          "type": "boolean"
         }
       }
     }
@@ -2030,11 +2494,16 @@ export const validateIngestionRunDto = makeValidator<IngestionRunDto>('domain-pr
 export const validateBlankTemplateRevisionDto = makeValidator<BlankTemplateRevisionDto>('domain-primitives.json', 'BlankTemplateRevisionDto');
 export const validateCatalogSearchRequest = makeValidator<CatalogSearchRequest>('domain-primitives.json', 'CatalogSearchRequest');
 export const validateHydrateCatalogFamiliesRequest = makeValidator<HydrateCatalogFamiliesRequest>('domain-primitives.json', 'HydrateCatalogFamiliesRequest');
-export const validateIngestRawProductsRequest = makeValidator<IngestRawProductsRequest>('domain-primitives.json', 'IngestRawProductsRequest');
-export const validateUpdateRawProductFamilyRequest = makeValidator<UpdateRawProductFamilyRequest>('domain-primitives.json', 'UpdateRawProductFamilyRequest');
-export const validateEnrichFamilyPricesRequest = makeValidator<EnrichFamilyPricesRequest>('domain-primitives.json', 'EnrichFamilyPricesRequest');
-export const validateRawProductFamilyDto = makeValidator<RawProductFamilyDto>('domain-primitives.json', 'RawProductFamilyDto');
-export const validateRawProductIngestionRunDto = makeValidator<RawProductIngestionRunDto>('domain-primitives.json', 'RawProductIngestionRunDto');
+export const validateCatalogFamilyVariantsRequest = makeValidator<CatalogFamilyVariantsRequest>('domain-primitives.json', 'CatalogFamilyVariantsRequest');
+export const validateCatalogVariantPricesRequest = makeValidator<CatalogVariantPricesRequest>('domain-primitives.json', 'CatalogVariantPricesRequest');
+export const validateCreateProductOfferRequest = makeValidator<CreateProductOfferRequest>('domain-primitives.json', 'CreateProductOfferRequest');
+export const validateUpdateProductOfferRequest = makeValidator<UpdateProductOfferRequest>('domain-primitives.json', 'UpdateProductOfferRequest');
+export const validateRefreshOfferPricesRequest = makeValidator<RefreshOfferPricesRequest>('domain-primitives.json', 'RefreshOfferPricesRequest');
+export const validateCreateProductBundleRequest = makeValidator<CreateProductBundleRequest>('domain-primitives.json', 'CreateProductBundleRequest');
+export const validateUpdateProductBundleRequest = makeValidator<UpdateProductBundleRequest>('domain-primitives.json', 'UpdateProductBundleRequest');
+export const validateAddBundleItemRequest = makeValidator<AddBundleItemRequest>('domain-primitives.json', 'AddBundleItemRequest');
+export const validateUpdateBundleItemRequest = makeValidator<UpdateBundleItemRequest>('domain-primitives.json', 'UpdateBundleItemRequest');
+export const validateRefreshBundlePricesRequest = makeValidator<RefreshBundlePricesRequest>('domain-primitives.json', 'RefreshBundlePricesRequest');
 export const validateUserProfileDto = makeValidator<UserProfileDto>('auth.json', 'UserProfileDto');
 export const validateCreateUserRequest = makeValidator<CreateUserRequest>('auth.json', 'CreateUserRequest');
 export const validateUpdateUserRolesRequest = makeValidator<UpdateUserRolesRequest>('auth.json', 'UpdateUserRolesRequest');

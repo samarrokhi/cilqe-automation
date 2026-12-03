@@ -2,6 +2,7 @@
 
 export * as catalogTemplatesApi from './openapi/catalog-templates.js';
 export * as identityApi from './openapi/identity.js';
+export * as merchandisingApi from './openapi/merchandising.js';
 export * from './schemas/auth.js';
 export * from './schemas/domain-primitives.js';
 export * from './events/events.js';

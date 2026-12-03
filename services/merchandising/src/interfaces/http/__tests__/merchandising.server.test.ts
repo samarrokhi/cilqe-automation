@@ -1,0 +1,272 @@
+import { issueMockInternalJwt } from '@cilqe/auth';
+import type {
+  OfferVariantSnapshotDto,
+  ProductBundleDto,
+  ProductOfferDto,
+} from '@cilqe/generated-types';
+import { describe, expect, it } from 'vitest';
+import {
+  InMemoryProductBundleRepository,
+  InMemoryProductOfferRepository,
+} from '../../../infrastructure/persistence/in-memory-merchandising.repositories.js';
+import { buildServer } from '../server.js';
+
+function makeVariant(uid: string, cents = 1200, currency = 'EUR'): OfferVariantSnapshotDto {
+  return {
+    externalProductUid: uid,
+    title: `Black / ${uid}`,
+    options: { GarmentColor: 'black', GarmentSize: uid },
+    colorHex: '#111111',
+    weightGrams: 180,
+    dimensions: [],
+    supportedCountries: ['DE', 'US'],
+    notSupportedCountries: [],
+    unitCostCents: cents,
+    currency,
+    priceFetchedAt: '2026-12-03T00:00:00.000Z',
+  };
+}
+
+describe('merchandising HTTP API & RBAC', () => {
+  it('supports Single Product Offers and Product Bundles CRUD, invariants, price refresh, and RBAC', async () => {
+    const app = buildServer({
+      offerRepository: new InMemoryProductOfferRepository(),
+      bundleRepository: new InMemoryProductBundleRepository(),
+      auth: { allowMockKey: true },
+    });
+
+    const viewer = await issueMockInternalJwt({ roles: ['viewer'], sub: 'viewer-1' });
+    const operator = await issueMockInternalJwt({ roles: ['operator'], sub: 'op-1' });
+
+    const healthRes = await app.inject({ method: 'GET', url: '/health' });
+    expect(healthRes.statusCode).toBe(200);
+    expect(healthRes.json()).toEqual({ status: 'ok', service: 'merchandising' });
+
+    // Viewer cannot create an Offer
+    const forbiddenOffer = await app.inject({
+      method: 'POST',
+      url: '/v1/offers',
+      headers: { authorization: `Bearer ${viewer.token}` },
+      payload: {
+        title: 'Organic Tee Offer',
+        provider: 'gelato',
+        catalogUid: 't-shirts',
+        externalFamilyKey: 't-shirts::abc',
+        country: 'DE',
+        currency: 'EUR',
+        familyName: 'Organic Tee',
+        familyAttributes: { GarmentCategory: 't-shirt' },
+        variantAxes: ['GarmentColor', 'GarmentSize'],
+        variants: [makeVariant('sku-s', 1100), makeVariant('sku-m', 1200)],
+      },
+    });
+    expect(forbiddenOffer.statusCode).toBe(403);
+
+    // Operator creates an Offer
+    const createOfferRes = await app.inject({
+      method: 'POST',
+      url: '/v1/offers',
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        title: 'Organic Tee Offer',
+        provider: 'gelato',
+        catalogUid: 't-shirts',
+        externalFamilyKey: 't-shirts::abc',
+        country: 'DE',
+        currency: 'EUR',
+        familyName: 'Organic Tee',
+        familyAttributes: { GarmentCategory: 't-shirt' },
+        variantAxes: ['GarmentColor', 'GarmentSize'],
+        variants: [makeVariant('sku-s', 1100), makeVariant('sku-m', 1200)],
+      },
+    });
+    expect(createOfferRes.statusCode).toBe(201);
+    const offer = createOfferRes.json() as ProductOfferDto;
+    expect(offer.variants).toHaveLength(2);
+
+    // Viewer can read offers
+    const listOffersRes = await app.inject({
+      method: 'GET',
+      url: '/v1/offers?country=DE&currency=EUR',
+      headers: { authorization: `Bearer ${viewer.token}` },
+    });
+    expect(listOffersRes.statusCode).toBe(200);
+    expect((listOffersRes.json() as { total: number }).total).toBe(1);
+
+    // Prune last variant fails with 400
+    const badPrune = await app.inject({
+      method: 'PATCH',
+      url: `/v1/offers/${offer.id}`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: { variantUids: [] },
+    });
+    expect(badPrune.statusCode).toBe(400);
+
+    // Rename & prune to 1 variant
+    const patchOfferRes = await app.inject({
+      method: 'PATCH',
+      url: `/v1/offers/${offer.id}`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: { title: 'Organic Tee M Only', variantUids: ['sku-m'] },
+    });
+    expect(patchOfferRes.statusCode).toBe(200);
+    expect((patchOfferRes.json() as ProductOfferDto).variants).toHaveLength(1);
+
+    // Refresh prices
+    const refreshOfferRes = await app.inject({
+      method: 'POST',
+      url: `/v1/offers/${offer.id}/refresh-prices`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        country: 'DE',
+        currency: 'EUR',
+        quotes: [
+          {
+            externalProductUid: 'sku-m',
+            country: 'DE',
+            currency: 'EUR',
+            unitCostCents: 1395,
+            priceFetchedAt: '2026-12-03T02:00:00.000Z',
+          },
+        ],
+      },
+    });
+    expect(refreshOfferRes.statusCode).toBe(200);
+    expect(
+      (refreshOfferRes.json() as ProductOfferDto).variants[0]?.unitCostCents,
+    ).toBe(1395);
+
+    // Bundles CRUD + multiple items from same family + market mismatch
+    const createBundleRes = await app.inject({
+      method: 'POST',
+      url: '/v1/bundles',
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        title: 'Starter Merch Pack',
+        country: 'DE',
+        currency: 'EUR',
+        initialItem: {
+          label: 'His Tee',
+          quantity: 1,
+          provider: 'gelato',
+          catalogUid: 't-shirts',
+          externalFamilyKey: 't-shirts::abc',
+          country: 'DE',
+          currency: 'EUR',
+          familyName: 'Organic Tee',
+          familyAttributes: { GarmentCategory: 't-shirt' },
+          variantAxes: ['GarmentColor', 'GarmentSize'],
+          variants: [makeVariant('sku-m', 1200)],
+        },
+      },
+    });
+    expect(createBundleRes.statusCode).toBe(201);
+    const bundle = createBundleRes.json() as ProductBundleDto;
+    expect(bundle.items).toHaveLength(1);
+
+    // Add second item from SAME family
+    const addSecondRes = await app.inject({
+      method: 'POST',
+      url: `/v1/bundles/${bundle.id}/items`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        label: 'Her Tee',
+        quantity: 2,
+        provider: 'gelato',
+        catalogUid: 't-shirts',
+        externalFamilyKey: 't-shirts::abc',
+        country: 'DE',
+        currency: 'EUR',
+        familyName: 'Organic Tee',
+        familyAttributes: { GarmentCategory: 't-shirt' },
+        variantAxes: ['GarmentColor', 'GarmentSize'],
+        variants: [makeVariant('sku-s', 1100)],
+      },
+    });
+    expect(addSecondRes.statusCode).toBe(201);
+    const updatedBundle = addSecondRes.json() as ProductBundleDto;
+    expect(updatedBundle.items).toHaveLength(2);
+
+    // Market mismatch rejected with 400
+    const mismatchRes = await app.inject({
+      method: 'POST',
+      url: `/v1/bundles/${bundle.id}/items`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        label: 'US Mug',
+        quantity: 1,
+        provider: 'gelato',
+        catalogUid: 'mugs',
+        externalFamilyKey: 'mugs::1',
+        country: 'US',
+        currency: 'USD',
+        familyName: 'Mug',
+        familyAttributes: {},
+        variantAxes: [],
+        variants: [makeVariant('mug-1', 500, 'USD')],
+      },
+    });
+    expect(mismatchRes.statusCode).toBe(400);
+    expect((mismatchRes.json() as { code: string }).code).toBe('MARKET_MISMATCH');
+
+    // Update bundle item quantity and label
+    const item0 = updatedBundle.items[0]!;
+    const patchItemRes = await app.inject({
+      method: 'PATCH',
+      url: `/v1/bundles/${bundle.id}/items/${item0.id}`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: { label: 'His Tee Updated', quantity: 3 },
+    });
+    expect(patchItemRes.statusCode).toBe(200);
+    expect(
+      (patchItemRes.json() as ProductBundleDto).items[0]?.quantity,
+    ).toBe(3);
+
+    // Refresh bundle prices
+    const refreshBundleRes = await app.inject({
+      method: 'POST',
+      url: `/v1/bundles/${bundle.id}/refresh-prices`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        country: 'DE',
+        currency: 'EUR',
+        quotes: [
+          {
+            externalProductUid: 'sku-m',
+            country: 'DE',
+            currency: 'EUR',
+            unitCostCents: 1400,
+            priceFetchedAt: '2026-12-03T02:00:00.000Z',
+          },
+        ],
+      },
+    });
+    expect(refreshBundleRes.statusCode).toBe(200);
+    expect(
+      (refreshBundleRes.json() as ProductBundleDto).items[0]?.variants[0]?.unitCostCents,
+    ).toBe(1400);
+
+    // Remove item & delete bundle/offer
+    const removeItemRes = await app.inject({
+      method: 'DELETE',
+      url: `/v1/bundles/${bundle.id}/items/${item0.id}`,
+      headers: { authorization: `Bearer ${operator.token}` },
+    });
+    expect(removeItemRes.statusCode).toBe(200);
+    expect((removeItemRes.json() as ProductBundleDto).items).toHaveLength(1);
+
+    const delBundleRes = await app.inject({
+      method: 'DELETE',
+      url: `/v1/bundles/${bundle.id}`,
+      headers: { authorization: `Bearer ${operator.token}` },
+    });
+    expect(delBundleRes.statusCode).toBe(204);
+
+    const delOfferRes = await app.inject({
+      method: 'DELETE',
+      url: `/v1/offers/${offer.id}`,
+      headers: { authorization: `Bearer ${operator.token}` },
+    });
+    expect(delOfferRes.statusCode).toBe(204);
+  });
+});

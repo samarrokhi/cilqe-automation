@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { GelatoCatalogAdapter } from '../gelato-catalog.adapter.js';
 import {
+  buildExternalFamilyKey,
   buildFamilyTitle,
   buildGelatoSupplierUrl,
   extractColorHex,
   formatPrintPlacementLabel,
-  groupGelatoProductsIntoFamilies,
   mapGelatoCatalogDetailResponse,
+  mapGelatoFamilyVariantsResponse,
   mapGelatoSearchResponse,
   sortSizes,
 } from '../gelato-catalog.mapper.js';
@@ -62,17 +63,26 @@ describe('GelatoCatalogMapper & GelatoCatalogAdapter', () => {
       pagedSearch.families[0]?.familyKey,
     );
 
-    const families = await adapter.fetchAndGroupCatalogSearch({
-      catalogUid: 't-shirts',
-    });
-    expect(families).toHaveLength(2);
-    const sttuFamily = families.find((f) =>
-      f.name.toLowerCase().includes('stanley stella sttu200'),
+    const sttuPreviewItem = search.families.find((f) =>
+      f.familyTitle.toLowerCase().includes('stanley stella'),
     );
-    expect(sttuFamily).toBeDefined();
-    expect(sttuFamily?.variants).toHaveLength(3);
-    expect(sttuFamily?.variantAxes).toEqual(['GarmentColor', 'GarmentSize']);
-    expect(sttuFamily?.variants[0]?.colorHex).toBe('#25282A');
+    expect(sttuPreviewItem).toBeDefined();
+    const familyVariants = await adapter.getFamilyVariants('t-shirts', {
+      familyKey: sttuPreviewItem!.familyKey,
+      familyAttributes: sttuPreviewItem!.familyAttributes,
+    });
+    expect(familyVariants.totalVariants).toBe(3);
+    expect(familyVariants.variants).toHaveLength(3);
+    expect(familyVariants.variantAxes).toEqual(['GarmentColor', 'GarmentSize']);
+    expect(familyVariants.variants[0]?.colorHex).toBe('#25282A');
+
+    // Cold bookmark lookup with empty familyAttributes resolves from familyKey
+    const coldAdapter = new GelatoCatalogAdapter({ mode: 'mock' });
+    const coldVariants = await coldAdapter.getFamilyVariants('t-shirts', {
+      familyKey: sttuPreviewItem!.familyKey,
+      familyAttributes: {},
+    });
+    expect(coldVariants.totalVariants).toBe(3);
   });
 
   it('prefers real Color HEX Code over v2 migration placeholder and supports live fetch with User-Agent', async () => {
@@ -99,13 +109,19 @@ describe('GelatoCatalogMapper & GelatoCatalogAdapter', () => {
       { valueUid: 'm1', title: 'Model 1' },
     ]);
 
-    const grouped = groupGelatoProductsIntoFamilies(
-      [
+    const familyAttrs = {
+      GarmentCategory: 't-shirt',
+      ApparelManufacturer: 'stanley-stella',
+    };
+    const grouped = mapGelatoFamilyVariantsResponse({
+      catalogUid: 't-shirts',
+      familyKey: buildExternalFamilyKey('t-shirts', familyAttrs),
+      familyAttributes: familyAttrs,
+      products: [
         {
           productUid: 'uid-1',
           attributes: {
-            GarmentCategory: 't-shirt',
-            ApparelManufacturer: 'stanley-stella',
+            ...familyAttrs,
             GarmentColor: 'black',
             GarmentSize: 's',
             ProductStatus: 'activated',
@@ -114,18 +130,16 @@ describe('GelatoCatalogMapper & GelatoCatalogAdapter', () => {
         {
           productUid: 'uid-2',
           attributes: {
-            GarmentCategory: 't-shirt',
-            ApparelManufacturer: 'stanley-stella',
+            ...familyAttrs,
             GarmentColor: 'white',
             GarmentSize: 'm',
             ProductStatus: 'activated',
           },
         },
       ],
-      { catalogUid: 't-shirts', mergeVariantsOnly: false },
-    );
-    expect(grouped).toHaveLength(1);
-    expect(grouped[0]?.variants).toHaveLength(2);
+    });
+    expect(grouped).not.toBeNull();
+    expect(grouped?.variants).toHaveLength(2);
 
     const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
       const headers = new Headers(init?.headers);
@@ -139,7 +153,7 @@ describe('GelatoCatalogMapper & GelatoCatalogAdapter', () => {
           { status: 200 },
         );
       }
-      if (urlStr.includes('/prices')) {
+      if (urlStr.includes('/prices') && !urlStr.includes('uid-missing')) {
         return new Response(
           JSON.stringify([
             {
@@ -164,8 +178,25 @@ describe('GelatoCatalogMapper & GelatoCatalogAdapter', () => {
     const catalogs = await liveAdapter.listCatalogs();
     expect(catalogs).toEqual([{ catalogUid: 't-shirts', title: 'T-shirts' }]);
 
-    const prices = await liveAdapter.fetchUnitPricesBestEffort(['uid-1'], 'DE', 'EUR');
-    expect(prices['uid-1']?.unitCostCents).toBe(2494);
+    const prices = await liveAdapter.fetchVariantPrices({
+      productUids: ['uid-1', 'uid-missing'],
+      country: 'DE',
+      currency: 'EUR',
+    });
+    expect(prices.quotes).toHaveLength(1);
+    expect(prices.quotes[0]?.externalProductUid).toBe('uid-1');
+    expect(prices.quotes[0]?.unitCostCents).toBe(2494);
+    expect(prices.missingProductUids).toEqual(['uid-missing']);
+
+    // Second call uses TTL cache without extra fetch calls
+    const callCountBeforeCache = fetchMock.mock.calls.length;
+    const cachedPrices = await liveAdapter.fetchVariantPrices({
+      productUids: ['uid-1', 'uid-missing'],
+      country: 'DE',
+      currency: 'EUR',
+    });
+    expect(cachedPrices.quotes).toHaveLength(1);
+    expect(fetchMock.mock.calls.length).toBe(callCountBeforeCache);
 
     // Clean titles, print placement labels, and cached hydration
     expect(
@@ -311,5 +342,65 @@ describe('GelatoCatalogMapper & GelatoCatalogAdapter', () => {
     expect(page1.totalFamilies).toBe(4);
     expect(page1.hasMore).toBe(false);
     expect(page1.families[0]?.familyTitle).toContain('SKU-3');
+  });
+
+  it('paginates getFamilyVariants past Gelato 100-SKU cap and propagates retryable pricing errors', async () => {
+    const familyAttrs = {
+      GarmentCategory: 't-shirt',
+      ApparelManufacturerSKU: 'BIG150',
+    };
+    const familyKey = buildExternalFamilyKey('t-shirts', familyAttrs);
+
+    const all125Products = Array.from({ length: 125 }, (_, i) => ({
+      productUid: `big-sku-${i}`,
+      attributes: {
+        ...familyAttrs,
+        GarmentColor: i % 2 === 0 ? 'black' : 'white',
+        GarmentSize: `s-${i}`,
+        ProductStatus: 'activated',
+      },
+    }));
+
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
+      const urlStr = String(url);
+      if (urlStr.includes('/products:search')) {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { offset?: number; limit?: number };
+        const offset = body.offset ?? 0;
+        const limit = body.limit ?? 100;
+        return new Response(
+          JSON.stringify({
+            products: all125Products.slice(offset, offset + limit),
+            hits: { attributeHits: { ProductStatus: { activated: 125 } } },
+          }),
+          { status: 200 },
+        );
+      }
+      if (urlStr.includes('/prices') && !urlStr.includes('uid-missing')) {
+        return new Response('rate limited', { status: 429 });
+      }
+      return new Response('not found', { status: 404 });
+    });
+
+    const adapter = new GelatoCatalogAdapter({
+      mode: 'sandbox',
+      apiKey: 'test-key',
+      fetchFn: fetchMock,
+    });
+
+    const result = await adapter.getFamilyVariants('t-shirts', {
+      familyKey,
+      familyAttributes: familyAttrs,
+    });
+    expect(result.totalVariants).toBe(125);
+    expect(result.variants).toHaveLength(125);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    await expect(
+      adapter.fetchVariantPrices({
+        productUids: ['big-sku-0'],
+        country: 'DE',
+        currency: 'EUR',
+      }),
+    ).rejects.toMatchObject({ code: 'PROVIDER_RATE_LIMITED', retryable: true });
   });
 });

@@ -1,16 +1,16 @@
 import type {
+  CatalogFamilyVariantsRequest,
+  CatalogFamilyVariantsResponseDto,
   CatalogSearchRequest,
   CatalogSearchResponseDto,
+  CatalogVariantPricesRequest,
+  CatalogVariantPricesResponseDto,
   HydrateCatalogFamiliesRequest,
   HydrateCatalogFamiliesResponseDto,
   ProviderCatalogDetailDto,
   ProviderCatalogSummaryDto,
   ProviderId,
 } from '@cilqe/generated-types';
-import type {
-  NormalizedMarketPrice,
-  NormalizedRawProductFamily,
-} from '@cilqe/temporal-contracts';
 
 export interface ProviderCatalogAdapter {
   readonly provider: ProviderId;
@@ -24,19 +24,11 @@ export interface ProviderCatalogAdapter {
     catalogUid: string,
     request: HydrateCatalogFamiliesRequest,
   ): Promise<HydrateCatalogFamiliesResponseDto>;
-  fetchAndGroupCatalogSearch(input: {
-    catalogUid: string;
-    attributeFilters?: Record<string, string[]>;
-    limit?: number;
-    offset?: number;
-  }): Promise<NormalizedRawProductFamily[]>;
-  fetchAndGroupProductUids(productUids: readonly string[]): Promise<{
-    families: NormalizedRawProductFamily[];
-    failedItems: Array<{ externalId: string; errorCode: string; errorMessage: string }>;
-  }>;
-  fetchUnitPricesBestEffort(
-    productUids: readonly string[],
-    country: string,
-    currency: string,
-  ): Promise<Record<string, NormalizedMarketPrice>>;
+  getFamilyVariants(
+    catalogUid: string,
+    request: CatalogFamilyVariantsRequest,
+  ): Promise<CatalogFamilyVariantsResponseDto>;
+  fetchVariantPrices(
+    request: CatalogVariantPricesRequest,
+  ): Promise<CatalogVariantPricesResponseDto>;
 }

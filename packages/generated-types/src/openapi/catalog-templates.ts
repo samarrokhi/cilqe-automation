@@ -172,7 +172,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/providers/{provider}/ingest-raw-products": {
+    "/v1/providers/{provider}/catalogs/{catalogUid}/family-variants": {
         parameters: {
             query?: never;
             header?: never;
@@ -181,67 +181,15 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Trigger idempotent Temporal ingestion of raw products grouped into product families */
-        post: operations["ingestRawProducts"];
+        /** Load all active variants for a supplier product family live without database persistence */
+        post: operations["getProviderCatalogFamilyVariants"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/v1/raw-product-runs/{runId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get raw product ingestion or price enrichment run status */
-        get: operations["getRawProductRun"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/raw-product-families": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List ingested raw product families */
-        get: operations["listRawProductFamilies"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/raw-product-families/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get a single raw product family with all grouped variants */
-        get: operations["getRawProductFamily"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** Update raw product family name, category, or status (shortlist/archive) */
-        patch: operations["updateRawProductFamily"];
-        trace?: never;
-    };
-    "/v1/raw-product-families/{id}/enrich-prices": {
+    "/v1/providers/{provider}/prices": {
         parameters: {
             query?: never;
             header?: never;
@@ -250,8 +198,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Trigger on-demand variant price enrichment for a raw product family */
-        post: operations["enrichRawProductFamilyPrices"];
+        /** Fetch live base manufacturing prices for up to 15 product UIDs in a target country and currency */
+        post: operations["getProviderVariantPrices"];
         delete?: never;
         options?: never;
         head?: never;
@@ -386,11 +334,7 @@ export interface components {
             message: string;
         };
         /** @enum {string} */
-        RawProductFamilyStatus: "IMPORTED" | "SHORTLISTED" | "ARCHIVED";
-        /** @enum {string} */
-        RawProductVariantStatus: "ACTIVE" | "DEACTIVATED" | "DEPRECATED" | "DISCONTINUED";
-        /** @enum {string} */
-        RawProductRunMode: "catalog_filter" | "product_uids" | "enrich_prices";
+        CatalogVariantStatus: "ACTIVE" | "DEACTIVATED" | "DEPRECATED" | "DISCONTINUED";
         ProviderCatalogSummaryDto: {
             catalogUid: string;
             title: string;
@@ -427,7 +371,7 @@ export interface components {
             colorHex: string | null;
             weightGrams: number | null;
             isPrintable: boolean | null;
-            productStatus: components["schemas"]["RawProductVariantStatus"];
+            productStatus: components["schemas"]["CatalogVariantStatus"];
         };
         CatalogColorOptionDto: {
             name: string;
@@ -501,121 +445,68 @@ export interface components {
                 };
             };
         };
-        PaginatedRawProductFamiliesResponseDto: {
-            items: components["schemas"]["RawProductFamilyDto"][];
-            total: number;
-            limit: number;
-            offset: number;
-            hasMore: boolean;
-        };
-        RawProductDimensionDto: {
+        CatalogProductDimensionDto: {
             key: string;
             value: string;
             measureUnit: string;
         };
-        RawProductFamilyBasePriceSummaryDto: {
-            country: string;
-            currency: string;
-            minUnitCostCents: number;
-            maxUnitCostCents: number;
-            pricedVariantCount: number;
-            totalVariantCount: number;
-        };
-        RawProductVariantDto: {
-            id: string;
+        CatalogVariantDetailDto: {
             externalProductUid: string;
-            status: components["schemas"]["RawProductVariantStatus"];
+            status: components["schemas"]["CatalogVariantStatus"];
             title: string;
             options: {
                 [key: string]: string;
             };
             colorHex: string | null;
             weightGrams: number | null;
-            dimensions: components["schemas"]["RawProductDimensionDto"][];
+            dimensions: components["schemas"]["CatalogProductDimensionDto"][];
             isPrintable: boolean | null;
             isStockable: boolean | null;
             supportedCountries: string[];
             notSupportedCountries: string[];
-            isSelectedForOffers: boolean;
-            prices: components["schemas"]["MarketPrice"][];
         };
-        RawProductFamilyDto: {
-            id: string;
+        CatalogFamilyVariantsRequest: {
+            familyKey: string;
+            familyAttributes: {
+                [key: string]: string;
+            };
+        };
+        CatalogFamilyVariantsResponseDto: {
             provider: components["schemas"]["ProviderId"];
-            externalFamilyKey: string;
             catalogUid: string;
-            name: string;
-            category: components["schemas"]["BlankCategory"];
-            status: components["schemas"]["RawProductFamilyStatus"];
-            version: number;
-            contentHash: string;
+            familyKey: string;
+            familyTitle: string;
+            inferredCategory: components["schemas"]["BlankCategory"];
+            brand: string | null;
+            printPlacementLabel: string | null;
+            fabricSummary: string | null;
+            supplierUrl: string;
             familyAttributes: {
                 [key: string]: string;
             };
             variantAxes: string[];
-            basePriceSummaries: components["schemas"]["RawProductFamilyBasePriceSummaryDto"][];
-            variants: components["schemas"]["RawProductVariantDto"][];
-            /** Format: date-time */
-            lastSyncedAt: string;
-            /** Format: date-time */
-            createdAt: string;
-            /** Format: date-time */
-            updatedAt: string;
+            totalVariants: number;
+            variants: components["schemas"]["CatalogVariantDetailDto"][];
         };
-        IngestRawProductsRequest: {
-            /** @enum {string} */
-            mode: "catalog_filter" | "product_uids";
-            catalogUid?: string;
-            attributeFilters?: {
-                [key: string]: string[];
-            };
-            limit?: number;
-            offset?: number;
-            productUids?: string[];
-            country?: string;
-            currency?: string;
-            fetchBasePrice?: boolean;
-        };
-        RawProductVariantSelectionPatch: {
+        CatalogVariantPriceQuoteDto: {
             externalProductUid: string;
-            isSelectedForOffers: boolean;
-        };
-        UpdateRawProductFamilyRequest: {
-            name?: string;
-            category?: components["schemas"]["BlankCategory"];
-            status?: components["schemas"]["RawProductFamilyStatus"];
-            variantSelections?: components["schemas"]["RawProductVariantSelectionPatch"][];
-        };
-        EnrichFamilyPricesRequest: {
             country: string;
             currency: string;
-            variantProductUids?: string[];
+            unitCostCents: number;
+            /** Format: date-time */
+            priceFetchedAt: string;
         };
-        RawProductIngestionItemResultDto: {
-            externalFamilyKey: string;
-            familyTitle: string | null;
-            outcome: components["schemas"]["IngestionItemOutcome"];
-            familyId: string | null;
-            version: number | null;
-            variantCount: number;
-            errorCode: string | null;
-            errorMessage: string | null;
+        CatalogVariantPricesRequest: {
+            productUids: string[];
+            country: string;
+            currency: string;
         };
-        RawProductIngestionRunDto: {
-            runId: string;
-            workflowId: string;
+        CatalogVariantPricesResponseDto: {
             provider: components["schemas"]["ProviderId"];
-            mode: components["schemas"]["RawProductRunMode"];
-            idempotencyKey: string;
-            requestedBy: string;
             country: string;
             currency: string;
-            status: components["schemas"]["IngestionRunStatus"];
-            items: components["schemas"]["RawProductIngestionItemResultDto"][];
-            /** Format: date-time */
-            createdAt: string;
-            /** Format: date-time */
-            updatedAt: string;
+            quotes: components["schemas"]["CatalogVariantPriceQuoteDto"][];
+            missingProductUids: string[];
         };
     };
     responses: never;
@@ -1114,12 +1005,64 @@ export interface operations {
             };
         };
     };
-    ingestRawProducts: {
+    getProviderCatalogFamilyVariants: {
         parameters: {
             query?: never;
-            header?: {
-                "Idempotency-Key"?: string;
+            header?: never;
+            path: {
+                provider: components["schemas"]["ProviderId"];
+                catalogUid: string;
             };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogFamilyVariantsRequest"];
+            };
+        };
+        responses: {
+            /** @description Full live family metadata and active variant list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogFamilyVariantsResponseDto"];
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Catalog or family not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getProviderVariantPrices: {
+        parameters: {
+            query?: never;
+            header?: never;
             path: {
                 provider: components["schemas"]["ProviderId"];
             };
@@ -1127,17 +1070,17 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["IngestRawProductsRequest"];
+                "application/json": components["schemas"]["CatalogVariantPricesRequest"];
             };
         };
         responses: {
-            /** @description Raw product ingestion run accepted or idempotent replay returned */
-            202: {
+            /** @description Variant base price quotes and any missing product UIDs */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RawProductIngestionRunDto"];
+                    "application/json": components["schemas"]["CatalogVariantPricesResponseDto"];
                 };
             };
             /** @description Validation error */
@@ -1167,259 +1110,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Idempotency-Key conflict */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    getRawProductRun: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                runId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Raw product run state */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RawProductIngestionRunDto"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Run not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    listRawProductFamilies: {
-        parameters: {
-            query?: {
-                provider?: components["schemas"]["ProviderId"];
-                catalogUid?: string;
-                status?: components["schemas"]["RawProductFamilyStatus"];
-                search?: string;
-                limit?: number;
-                offset?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Paginated list of grouped raw product families */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["PaginatedRawProductFamiliesResponseDto"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    getRawProductFamily: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Raw product family details */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RawProductFamilyDto"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Family not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    updateRawProductFamily: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["UpdateRawProductFamilyRequest"];
-            };
-        };
-        responses: {
-            /** @description Updated raw product family */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RawProductFamilyDto"];
-                };
-            };
-            /** @description Validation error */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Family not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    enrichRawProductFamilyPrices: {
-        parameters: {
-            query?: never;
-            header?: {
-                "Idempotency-Key"?: string;
-            };
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["EnrichFamilyPricesRequest"];
-            };
-        };
-        responses: {
-            /** @description Price enrichment run accepted or idempotent replay returned */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["RawProductIngestionRunDto"];
-                };
-            };
-            /** @description Validation error */
-            400: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Unauthorized */
-            401: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Forbidden */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Family not found */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-            /** @description Idempotency-Key conflict */
-            409: {
+            /** @description Upstream provider pricing temporarily unavailable */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

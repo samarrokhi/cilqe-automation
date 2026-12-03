@@ -8,11 +8,6 @@ import type {
   PreviewAssetDto,
   PrintArea,
   ProviderId,
-  RawProductDimensionDto,
-  RawProductFamilyStatus,
-  RawProductIngestionItemResultDto,
-  RawProductRunMode,
-  RawProductVariantStatus,
   RevisionChangeSource,
   TemplateDiffSummaryDto,
   TemplateVariantStatus,
@@ -114,76 +109,5 @@ export const templateIngestionRunsTable = catalogSchema.table(
   },
   (t) => [
     uniqueIndex('template_ingestion_runs_provider_idem_uidx').on(t.provider, t.idempotencyKey),
-  ],
-);
-
-export const rawProductFamiliesTable = catalogSchema.table(
-  'raw_product_families',
-  {
-    id: text('id').primaryKey(),
-    provider: text('provider').$type<ProviderId>().notNull(),
-    externalFamilyKey: text('external_family_key').notNull(),
-    catalogUid: text('catalog_uid').notNull(),
-    name: text('name').notNull(),
-    category: text('category').$type<BlankCategory>().notNull(),
-    status: text('status').$type<RawProductFamilyStatus>().notNull(),
-    version: integer('version').notNull(),
-    contentHash: text('content_hash').notNull(),
-    familyAttributes: jsonb('family_attributes').$type<Record<string, string>>().notNull(),
-    variantAxes: jsonb('variant_axes').$type<string[]>().notNull(),
-    lastSyncedAt: timestamp('last_synced_at', { withTimezone: true, mode: 'string' }).notNull(),
-    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull(),
-    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull(),
-  },
-  (t) => [
-    uniqueIndex('raw_product_families_provider_ext_uidx').on(t.provider, t.externalFamilyKey),
-  ],
-);
-
-export const rawProductVariantsTable = catalogSchema.table(
-  'raw_product_variants',
-  {
-    id: text('id').primaryKey(),
-    familyId: text('family_id')
-      .notNull()
-      .references(() => rawProductFamiliesTable.id, { onDelete: 'cascade' }),
-    externalProductUid: text('external_product_uid').notNull(),
-    status: text('status').$type<RawProductVariantStatus>().notNull(),
-    title: text('title').notNull(),
-    options: jsonb('options').$type<Record<string, string>>().notNull(),
-    colorHex: text('color_hex'),
-    weightGrams: integer('weight_grams'),
-    dimensions: jsonb('dimensions').$type<RawProductDimensionDto[]>().notNull(),
-    isPrintable: boolean('is_printable'),
-    isStockable: boolean('is_stockable'),
-    supportedCountries: jsonb('supported_countries').$type<string[]>().notNull(),
-    notSupportedCountries: jsonb('not_supported_countries').$type<string[]>().notNull(),
-    isSelectedForOffers: boolean('is_selected_for_offers').notNull().default(true),
-    prices: jsonb('prices').$type<MarketPriceDto[]>().notNull(),
-  },
-  (t) => [
-    uniqueIndex('raw_product_variants_family_uid_uidx').on(t.familyId, t.externalProductUid),
-  ],
-);
-
-export const rawProductIngestionRunsTable = catalogSchema.table(
-  'raw_product_ingestion_runs',
-  {
-    runId: text('run_id').primaryKey(),
-    workflowId: text('workflow_id').notNull(),
-    provider: text('provider').$type<ProviderId>().notNull(),
-    mode: text('mode').$type<RawProductRunMode>().notNull(),
-    idempotencyKey: text('idempotency_key').notNull(),
-    requestHash: text('request_hash').notNull(),
-    requestedBy: text('requested_by').notNull(),
-    country: text('country').notNull(),
-    currency: text('currency').notNull(),
-    status: text('status').$type<IngestionRunStatus>().notNull(),
-    itemResults: jsonb('item_results').$type<RawProductIngestionItemResultDto[]>().notNull(),
-    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull(),
-    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull(),
-  },
-  (t) => [
-    uniqueIndex('raw_product_runs_provider_idem_uidx').on(t.provider, t.idempotencyKey),
   ],
 );
