@@ -1,0 +1,22 @@
+import type { StudioBlankBaseDto } from '@cilqe/generated-types';
+
+export interface RenderStudioCompositeInput {
+  readonly studioBase: StudioBlankBaseDto;
+  readonly colorHex: string;
+  readonly artworkBytes: Uint8Array;
+  readonly xOffsetPx: number;
+  readonly yOffsetPx: number;
+  readonly scale: number;
+}
+
+export interface RenderedImageResult {
+  readonly bytes: Uint8Array;
+  readonly contentHash: string;
+  readonly widthPx: number;
+  readonly heightPx: number;
+  readonly mimeType: 'image/webp';
+}
+
+export interface MockupCompositorPort {
+  renderStudioComposite(input: RenderStudioCompositeInput): Promise<RenderedImageResult>;
+}

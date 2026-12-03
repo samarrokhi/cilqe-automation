@@ -8,7 +8,6 @@ COPY packages/auth/package.json packages/auth/
 COPY packages/domain-primitives/package.json packages/domain-primitives/
 COPY packages/generated-types/package.json packages/generated-types/
 COPY packages/observability/package.json packages/observability/
-COPY packages/temporal-contracts/package.json packages/temporal-contracts/
 COPY services/catalog-templates/package.json services/catalog-templates/
 RUN pnpm install --frozen-lockfile --filter @cilqe/catalog-templates...
 
@@ -18,7 +17,6 @@ COPY packages/auth packages/auth
 COPY packages/domain-primitives packages/domain-primitives
 COPY packages/generated-types packages/generated-types
 COPY packages/observability packages/observability
-COPY packages/temporal-contracts packages/temporal-contracts
 COPY services/catalog-templates services/catalog-templates
 RUN pnpm --filter @cilqe/catalog-templates... build
 

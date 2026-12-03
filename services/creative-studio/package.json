@@ -1,0 +1,37 @@
+{
+  "name": "@cilqe/creative-studio",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "dev": "tsx watch src/interfaces/http/index.ts",
+    "start": "node dist/interfaces/http/index.js",
+    "worker": "node dist/interfaces/temporal/worker.js"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.750.0",
+    "@cilqe/auth": "workspace:*",
+    "@cilqe/domain-primitives": "workspace:*",
+    "@cilqe/generated-types": "workspace:*",
+    "@cilqe/observability": "workspace:*",
+    "@cilqe/temporal-contracts": "workspace:*",
+    "@fastify/multipart": "^9.0.3",
+    "@google/genai": "^3.5.0",
+    "@temporalio/activity": "^1.13.1",
+    "@temporalio/client": "^1.13.1",
+    "@temporalio/worker": "^1.13.1",
+    "drizzle-orm": "^0.44.7",
+    "fastify": "^5.6.2",
+    "pg": "^8.16.3",
+    "sharp": "^0.35.6"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.16.0",
+    "drizzle-kit": "^0.31.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.0.16"
+  }
+}

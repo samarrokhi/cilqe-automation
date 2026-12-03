@@ -27,6 +27,13 @@ export async function POST(
   return proxyMerchandising(request, context);
 }
 
+export async function PUT(
+  request: Request,
+  context: { params: Promise<{ path: string[] }> },
+): Promise<Response> {
+  return proxyMerchandising(request, context);
+}
+
 export async function PATCH(
   request: Request,
   context: { params: Promise<{ path: string[] }> },

@@ -165,4 +165,155 @@ describe('Merchandising Domain Aggregates', () => {
     expect(bundle.items).toHaveLength(1);
     expect(bundle.items[0]?.position).toBe(0);
   });
+
+  it('enforces INV-MERCH-02 margin floor, creative completeness, and auto-demote to DRAFT on Offer and Bundle', () => {
+    const offerRes = ProductOffer.create({
+      title: 'Studio Tee',
+      provider: 'gelato',
+      catalogUid: 't-shirts',
+      externalFamilyKey: 't-shirts::studio',
+      country: 'DE',
+      currency: 'EUR',
+      familyName: 'Organic Tee',
+      familyAttributes: { GarmentCategory: 't-shirt' },
+      variantAxes: ['GarmentColor', 'GarmentSize'],
+      variants: [makeVariant('sku-s', 1200), makeVariant('sku-xxl', 1500)],
+      createdBy: 'op-1',
+    });
+    expect(offerRes.ok).toBe(true);
+    if (!offerRes.ok) return;
+    const offer = offerRes.value;
+
+    // Below-floor pricing saves in DRAFT with marginSummary.allVariantsMeetFloor === false
+    const lowPricing = offer.setPricing({
+      strategy: 'UNIFORM',
+      uniformRetailPriceCents: 2000,
+      variantRetailPrices: {},
+      estimatedShippingCents: 400,
+      channelFeeBps: 290,
+      fixedChannelFeeCents: 30,
+      targetMinMarginBps: 3500,
+    });
+    expect(lowPricing.ok).toBe(true);
+    expect(offer.toDto().marginSummary?.allVariantsMeetFloor).toBe(false);
+
+    // Transition blocked by MARGIN_BELOW_FLOOR
+    const blockedMargin = offer.transitionStatus('READY_FOR_REVIEW');
+    expect(blockedMargin.ok).toBe(false);
+    if (!blockedMargin.ok) expect(blockedMargin.error.code).toBe('MARGIN_BELOW_FLOOR');
+
+    // Valid pricing above 35% floor
+    const goodPricing = offer.setPricing({
+      strategy: 'PER_VARIANT',
+      uniformRetailPriceCents: null,
+      variantRetailPrices: { 'sku-s': 3600, 'sku-xxl': 4200 },
+      estimatedShippingCents: 400,
+      channelFeeBps: 290,
+      fixedChannelFeeCents: 30,
+      targetMinMarginBps: 3500,
+    });
+    expect(goodPricing.ok).toBe(true);
+    expect(offer.toDto().marginSummary?.allVariantsMeetFloor).toBe(true);
+
+    // Transition blocked without creative binding
+    const blockedCreative = offer.transitionStatus('READY_FOR_REVIEW');
+    expect(blockedCreative.ok).toBe(false);
+    if (!blockedCreative.ok) {
+      expect(blockedCreative.error.code).toBe('CREATIVE_BINDING_INCOMPLETE');
+    }
+
+    // Bind default placement & primary mockup -> READY_FOR_REVIEW succeeds
+    const bound = offer.setCreativeBinding({
+      placements: [
+        {
+          placement: 'default',
+          printProfileId: 't-shirt-front',
+          artworkPackageId: 'art-1',
+          artworkContentHash: 'hash-1',
+          xOffsetPx: 0,
+          yOffsetPx: 0,
+          scale: 1,
+        },
+      ],
+      mockupAssetIds: ['mock-1'],
+      primaryMockupAssetId: 'mock-1',
+    });
+    expect(bound.ok).toBe(true);
+
+    const ready = offer.transitionStatus('READY_FOR_REVIEW');
+    expect(ready.ok).toBe(true);
+    expect(offer.status).toBe('READY_FOR_REVIEW');
+
+    // Supplier base cost spike on refreshPrices auto-demotes back to DRAFT and updates marginSummary
+    const hike = offer.refreshPrices({
+      country: 'DE',
+      currency: 'EUR',
+      quotes: [
+        {
+          externalProductUid: 'sku-xxl',
+          country: 'DE',
+          currency: 'EUR',
+          unitCostCents: 3000,
+          priceFetchedAt: '2026-12-03T02:00:00.000Z',
+        },
+      ],
+    });
+    expect(hike.ok).toBe(true);
+    expect(offer.status).toBe('DRAFT');
+    expect(offer.toDto().marginSummary?.allVariantsMeetFloor).toBe(false);
+
+    // Bundle worst-case margin & per-item creative completeness
+    const bundleRes = ProductBundle.create({
+      title: 'Duo Box',
+      country: 'DE',
+      currency: 'EUR',
+      createdBy: 'op-1',
+      initialItem: {
+        label: 'Tee',
+        quantity: 2,
+        provider: 'gelato',
+        catalogUid: 't-shirts',
+        externalFamilyKey: 't-shirts::studio',
+        country: 'DE',
+        currency: 'EUR',
+        familyName: 'Organic Tee',
+        familyAttributes: {},
+        variantAxes: [],
+        variants: [makeVariant('sku-s', 1200), makeVariant('sku-xxl', 1500)],
+      },
+    });
+    expect(bundleRes.ok).toBe(true);
+    if (!bundleRes.ok) return;
+    const bundle = bundleRes.value;
+
+    bundle.setPricing({
+      bundleRetailPriceCents: 8000,
+      estimatedShippingCents: 500,
+      channelFeeBps: 290,
+      fixedChannelFeeCents: 30,
+      targetMinMarginBps: 3500,
+    });
+    // Worst-case unit cost = 2 * 1500 = 3000; channelFee = round(8000*0.029)+30 = 262; profit = 8000-3000-500-262 = 4238 (52.97%)
+    expect(bundle.toDto().marginSummary?.worstCaseUnitCostCents).toBe(3000);
+    expect(bundle.toDto().marginSummary?.meetsFloor).toBe(true);
+
+    expect(bundle.transitionStatus('READY_FOR_REVIEW').ok).toBe(false);
+    bundle.setItemCreativeBinding(bundle.items[0]!.id, {
+      placements: [
+        {
+          placement: 'default',
+          printProfileId: 't-shirt-front',
+          artworkPackageId: 'art-1',
+          artworkContentHash: 'hash-1',
+          xOffsetPx: 0,
+          yOffsetPx: 0,
+          scale: 1,
+        },
+      ],
+      mockupAssetIds: ['mock-b1'],
+      primaryMockupAssetId: 'mock-b1',
+    });
+    expect(bundle.transitionStatus('READY_FOR_REVIEW').ok).toBe(true);
+    expect(bundle.status).toBe('READY_FOR_REVIEW');
+  });
 });

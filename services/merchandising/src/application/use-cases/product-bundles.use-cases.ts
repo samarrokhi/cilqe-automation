@@ -1,7 +1,10 @@
 import { DomainError, err, ok, type Result } from '@cilqe/domain-primitives';
 import type {
   AddBundleItemRequest,
+  BundlePricingConfigDto,
   CreateProductBundleRequest,
+  OfferCreativeBindingDto,
+  OfferStatus,
   PaginatedProductBundlesResponseDto,
   ProductBundleDto,
   RefreshBundlePricesRequest,
@@ -183,6 +186,70 @@ export class RefreshProductBundlePricesUseCase {
 
     const refreshed = bundle.refreshPrices(input);
     if (!refreshed.ok) return refreshed;
+
+    await this.repository.save(bundle);
+    return ok(bundle.toDto());
+  }
+}
+
+export class UpdateProductBundlePricingUseCase {
+  public constructor(private readonly repository: ProductBundleRepository) {}
+
+  public async execute(
+    bundleId: string,
+    pricing: BundlePricingConfigDto,
+  ): Promise<Result<ProductBundleDto>> {
+    const bundle = await this.repository.findById(bundleId);
+    if (!bundle) {
+      return err(
+        new DomainError('BUNDLE_NOT_FOUND', `ProductBundle ${bundleId} was not found.`),
+      );
+    }
+    const updated = bundle.setPricing(pricing);
+    if (!updated.ok) return updated;
+
+    await this.repository.save(bundle);
+    return ok(bundle.toDto());
+  }
+}
+
+export class UpdateBundleItemCreativeUseCase {
+  public constructor(private readonly repository: ProductBundleRepository) {}
+
+  public async execute(
+    bundleId: string,
+    itemId: string,
+    binding: OfferCreativeBindingDto,
+  ): Promise<Result<ProductBundleDto>> {
+    const bundle = await this.repository.findById(bundleId);
+    if (!bundle) {
+      return err(
+        new DomainError('BUNDLE_NOT_FOUND', `ProductBundle ${bundleId} was not found.`),
+      );
+    }
+    const updated = bundle.setItemCreativeBinding(itemId, binding);
+    if (!updated.ok) return updated;
+
+    await this.repository.save(bundle);
+    return ok(bundle.toDto());
+  }
+}
+
+export class TransitionProductBundleStatusUseCase {
+  public constructor(private readonly repository: ProductBundleRepository) {}
+
+  public async execute(
+    bundleId: string,
+    status: OfferStatus,
+  ): Promise<Result<ProductBundleDto>> {
+    const bundle = await this.repository.findById(bundleId);
+    if (!bundle) {
+      return err(
+        new DomainError('BUNDLE_NOT_FOUND', `ProductBundle ${bundleId} was not found.`),
+      );
+    }
+    const transitioned = bundle.transitionStatus(status);
+    if (!transitioned.ok) return transitioned;
 
     await this.repository.save(bundle);
     return ok(bundle.toDto());

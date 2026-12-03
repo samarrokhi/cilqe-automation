@@ -15,6 +15,10 @@ export function getMerchandisingServiceUrl(): string {
   return process.env.MERCHANDISING_SERVICE_URL ?? 'http://127.0.0.1:3003';
 }
 
+export function getCreativeServiceUrl(): string {
+  return process.env.CREATIVE_SERVICE_URL ?? 'http://127.0.0.1:3004';
+}
+
 export function sanitizeNextPath(rawNext: string | null | undefined): string {
   if (!rawNext) return '/';
   if (!rawNext.startsWith('/') || rawNext.startsWith('//') || rawNext.includes('\\')) {
@@ -123,9 +127,13 @@ export async function proxyAuthenticatedUpstream(
   if (contentType) {
     forwardHeaders.set('content-type', contentType);
   }
+  const idempotencyKey = request.headers.get('idempotency-key');
+  if (idempotencyKey) {
+    forwardHeaders.set('idempotency-key', idempotencyKey);
+  }
 
   const hasBody = request.method !== 'GET' && request.method !== 'HEAD';
-  const body = hasBody ? await request.text() : undefined;
+  const body = hasBody ? await request.arrayBuffer() : undefined;
 
   const upstream = await fetch(targetUrl, {
     method: request.method,
@@ -135,16 +143,23 @@ export async function proxyAuthenticatedUpstream(
   });
 
   const isNullBodyStatus = upstream.status === 204 || upstream.status === 304;
-  const text = isNullBodyStatus ? null : await upstream.text();
-  return new NextResponse(text, {
+  if (isNullBodyStatus) {
+    return new NextResponse(null, { status: upstream.status });
+  }
+
+  const responseHeaders = new Headers();
+  responseHeaders.set(
+    'content-type',
+    upstream.headers.get('content-type') ?? 'application/json',
+  );
+  const etag = upstream.headers.get('etag');
+  if (etag) responseHeaders.set('etag', etag);
+  const cacheControl = upstream.headers.get('cache-control');
+  if (cacheControl) responseHeaders.set('cache-control', cacheControl);
+
+  const responseBody = await upstream.arrayBuffer();
+  return new NextResponse(responseBody, {
     status: upstream.status,
-    ...(isNullBodyStatus
-      ? {}
-      : {
-          headers: {
-            'content-type':
-              upstream.headers.get('content-type') ?? 'application/json',
-          },
-        }),
+    headers: responseHeaders,
   });
 }

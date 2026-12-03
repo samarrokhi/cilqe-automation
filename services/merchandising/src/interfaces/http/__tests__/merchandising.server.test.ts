@@ -269,4 +269,162 @@ describe('merchandising HTTP API & RBAC', () => {
     });
     expect(delOfferRes.statusCode).toBe(204);
   });
+
+  it('supports Stage 2 retail pricing, 422 margin/creative guards, auto-demote, and RBAC', async () => {
+    const app = buildServer({
+      offerRepository: new InMemoryProductOfferRepository(),
+      bundleRepository: new InMemoryProductBundleRepository(),
+      auth: { allowMockKey: true },
+    });
+
+    const viewer = await issueMockInternalJwt({ roles: ['viewer'], sub: 'viewer-1' });
+    const operator = await issueMockInternalJwt({ roles: ['operator'], sub: 'op-1' });
+
+    const createRes = await app.inject({
+      method: 'POST',
+      url: '/v1/offers',
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        title: 'Heavy Tee Offer',
+        provider: 'gelato',
+        catalogUid: 't-shirts',
+        externalFamilyKey: 't-shirts::heavy',
+        country: 'DE',
+        currency: 'EUR',
+        familyName: 'Heavy Tee',
+        familyAttributes: { GarmentCategory: 't-shirt' },
+        variantAxes: ['GarmentColor', 'GarmentSize'],
+        variants: [makeVariant('sku-m', 1200)],
+      },
+    });
+    expect(createRes.statusCode).toBe(201);
+    const offer = createRes.json() as ProductOfferDto;
+    expect(offer.status).toBe('DRAFT');
+
+    // Viewer cannot mutate pricing
+    const viewerPricing = await app.inject({
+      method: 'PUT',
+      url: `/v1/offers/${offer.id}/pricing`,
+      headers: { authorization: `Bearer ${viewer.token}` },
+      payload: {
+        strategy: 'UNIFORM',
+        uniformRetailPriceCents: 3500,
+        variantRetailPrices: {},
+        estimatedShippingCents: 400,
+        channelFeeBps: 290,
+        fixedChannelFeeCents: 30,
+        targetMinMarginBps: 3500,
+      },
+    });
+    expect(viewerPricing.statusCode).toBe(403);
+
+    // Below-floor pricing returns 200 with meetsFloor: false, then status transition returns 422
+    const lowPricingRes = await app.inject({
+      method: 'PUT',
+      url: `/v1/offers/${offer.id}/pricing`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        strategy: 'UNIFORM',
+        uniformRetailPriceCents: 1900,
+        variantRetailPrices: {},
+        estimatedShippingCents: 400,
+        channelFeeBps: 290,
+        fixedChannelFeeCents: 30,
+        targetMinMarginBps: 3500,
+      },
+    });
+    expect(lowPricingRes.statusCode).toBe(200);
+    expect((lowPricingRes.json() as ProductOfferDto).marginSummary?.allVariantsMeetFloor).toBe(
+      false,
+    );
+
+    const lowStatusRes = await app.inject({
+      method: 'POST',
+      url: `/v1/offers/${offer.id}/status`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: { status: 'READY_FOR_REVIEW' },
+    });
+    expect(lowStatusRes.statusCode).toBe(422);
+
+    // Valid pricing + incomplete creative returns 422 CREATIVE_BINDING_INCOMPLETE
+    await app.inject({
+      method: 'PUT',
+      url: `/v1/offers/${offer.id}/pricing`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        strategy: 'UNIFORM',
+        uniformRetailPriceCents: 3600,
+        variantRetailPrices: {},
+        estimatedShippingCents: 400,
+        channelFeeBps: 290,
+        fixedChannelFeeCents: 30,
+        targetMinMarginBps: 3500,
+      },
+    });
+
+    const missingCreativeStatus = await app.inject({
+      method: 'POST',
+      url: `/v1/offers/${offer.id}/status`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: { status: 'READY_FOR_REVIEW' },
+    });
+    expect(missingCreativeStatus.statusCode).toBe(422);
+    expect((missingCreativeStatus.json() as { code: string }).code).toBe(
+      'CREATIVE_BINDING_INCOMPLETE',
+    );
+
+    // Bind creative + mark READY_FOR_REVIEW
+    const bindRes = await app.inject({
+      method: 'PUT',
+      url: `/v1/offers/${offer.id}/creative`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        placements: [
+          {
+            placement: 'default',
+            printProfileId: 't-shirt-front',
+            artworkPackageId: 'art-1',
+            artworkContentHash: 'hash-1',
+            xOffsetPx: 0,
+            yOffsetPx: 0,
+            scale: 1,
+          },
+        ],
+        mockupAssetIds: ['mock-1'],
+        primaryMockupAssetId: 'mock-1',
+      },
+    });
+    expect(bindRes.statusCode).toBe(200);
+
+    const readyRes = await app.inject({
+      method: 'POST',
+      url: `/v1/offers/${offer.id}/status`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: { status: 'READY_FOR_REVIEW' },
+    });
+    expect(readyRes.statusCode).toBe(200);
+    expect((readyRes.json() as ProductOfferDto).status).toBe('READY_FOR_REVIEW');
+
+    // Refreshing base price auto-demotes back to DRAFT
+    const refreshRes = await app.inject({
+      method: 'POST',
+      url: `/v1/offers/${offer.id}/refresh-prices`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        country: 'DE',
+        currency: 'EUR',
+        quotes: [
+          {
+            externalProductUid: 'sku-m',
+            country: 'DE',
+            currency: 'EUR',
+            unitCostCents: 1300,
+            priceFetchedAt: '2026-12-03T03:00:00.000Z',
+          },
+        ],
+      },
+    });
+    expect(refreshRes.statusCode).toBe(200);
+    expect((refreshRes.json() as ProductOfferDto).status).toBe('DRAFT');
+  });
 });

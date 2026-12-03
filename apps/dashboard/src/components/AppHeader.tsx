@@ -41,8 +41,8 @@ export function AppHeader({ user }: AppHeaderProps) {
             <Link href="/offers" className="text-slate-300 transition hover:text-white">
               Offers &amp; Bundles
             </Link>
-            <Link href="/templates" className="text-slate-300 transition hover:text-white">
-              Blank Templates
+            <Link href="/studio" className="text-slate-300 transition hover:text-white">
+              Creative Studio
             </Link>
             {isAdmin && (
               <Link href="/admin/users" className="text-slate-300 transition hover:text-white">

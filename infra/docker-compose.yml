@@ -86,24 +86,9 @@ services:
       PROVIDER_MODE: ${PROVIDER_MODE:-mock}
       CATALOG_PROVIDER_MODE: ${CATALOG_PROVIDER_MODE:-${PROVIDER_MODE:-mock}}
       DRY_RUN_PUBLISH: ${DRY_RUN_PUBLISH:-true}
-      DATABASE_URL: postgresql://${POSTGRES_USER:-cilqe}:${POSTGRES_PASSWORD:-cilqe_dev}@postgres:5432/${POSTGRES_DB:-cilqe}
-      TEMPORAL_ADDRESS: temporal:7233
-      TEMPORAL_NAMESPACE: ${TEMPORAL_NAMESPACE:-default}
-      S3_ENDPOINT: http://minio:9000
-      S3_REGION: ${S3_REGION:-us-east-1}
-      S3_BUCKET: ${S3_BUCKET:-cilqe-assets}
-      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-cilqe_minio}
-      S3_SECRET_KEY: ${S3_SECRET_KEY:-cilqe_minio_secret}
       GELATO_API_KEY: ${GELATO_API_KEY:-}
     ports:
       - '${CATALOG_PORT:-3101}:3001'
-    depends_on:
-      postgres:
-        condition: service_healthy
-      minio:
-        condition: service_healthy
-      temporal:
-        condition: service_healthy
     healthcheck:
       test:
         [
@@ -117,15 +102,14 @@ services:
       retries: 10
       start_period: 5s
 
-  catalog-templates-worker:
+  creative-studio:
     build:
       context: ..
-      dockerfile: services/catalog-templates/Dockerfile
-    command: ['node', 'services/catalog-templates/dist/interfaces/temporal/worker.js']
-    restart: unless-stopped
+      dockerfile: services/creative-studio/Dockerfile
     environment:
+      PORT: 3004
+      HOST: 0.0.0.0
       PROVIDER_MODE: ${PROVIDER_MODE:-mock}
-      CATALOG_PROVIDER_MODE: ${CATALOG_PROVIDER_MODE:-${PROVIDER_MODE:-mock}}
       DRY_RUN_PUBLISH: ${DRY_RUN_PUBLISH:-true}
       DATABASE_URL: postgresql://${POSTGRES_USER:-cilqe}:${POSTGRES_PASSWORD:-cilqe_dev}@postgres:5432/${POSTGRES_DB:-cilqe}
       TEMPORAL_ADDRESS: temporal:7233
@@ -135,9 +119,51 @@ services:
       S3_BUCKET: ${S3_BUCKET:-cilqe-assets}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:-cilqe_minio}
       S3_SECRET_KEY: ${S3_SECRET_KEY:-cilqe_minio_secret}
-      GELATO_API_KEY: ${GELATO_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    ports:
+      - '${CREATIVE_PORT:-3104}:3004'
     depends_on:
       postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+      temporal:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3004/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  creative-studio-worker:
+    build:
+      context: ..
+      dockerfile: services/creative-studio/Dockerfile
+    command: ['node', 'services/creative-studio/dist/interfaces/temporal/worker.js']
+    restart: unless-stopped
+    environment:
+      PROVIDER_MODE: ${PROVIDER_MODE:-mock}
+      DRY_RUN_PUBLISH: ${DRY_RUN_PUBLISH:-true}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-cilqe}:${POSTGRES_PASSWORD:-cilqe_dev}@postgres:5432/${POSTGRES_DB:-cilqe}
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_NAMESPACE: ${TEMPORAL_NAMESPACE:-default}
+      S3_ENDPOINT: http://minio:9000
+      S3_REGION: ${S3_REGION:-us-east-1}
+      S3_BUCKET: ${S3_BUCKET:-cilqe-assets}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-cilqe_minio}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-cilqe_minio_secret}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
         condition: service_healthy
       temporal:
         condition: service_healthy
@@ -193,6 +219,7 @@ services:
       IDENTITY_SERVICE_URL: http://identity:3002
       CATALOG_SERVICE_URL: http://catalog-templates:3001
       MERCHANDISING_SERVICE_URL: http://merchandising:3003
+      CREATIVE_SERVICE_URL: http://creative-studio:3004
     ports:
       - '${DASHBOARD_PORT:-3100}:3000'
     depends_on:
@@ -201,6 +228,8 @@ services:
       catalog-templates:
         condition: service_healthy
       merchandising:
+        condition: service_healthy
+      creative-studio:
         condition: service_healthy
     healthcheck:
       test:

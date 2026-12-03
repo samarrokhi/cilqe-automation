@@ -144,11 +144,11 @@ test.describe('Live Raw Product Detail, Chunked Pricing & Offers/Bundles UI (Spe
       .click();
     await expect(page.getByText(`Deleted bundle "${bundleTitle}".`)).toBeVisible();
 
-    // Blank Templates remains separate and functional
-    await page.getByRole('link', { name: 'Blank Templates', exact: true }).click();
-    await expect(page).toHaveURL(/\/templates/);
+    // Creative Studio remains separate and functional (retired /templates returns 404)
+    await page.getByRole('link', { name: 'Creative Studio', exact: true }).click();
+    await expect(page).toHaveURL(/\/studio/);
     await expect(
-      page.getByRole('heading', { name: 'Blank POD Templates' }),
+      page.getByRole('heading', { name: /Creative Studio/i }),
     ).toBeVisible();
   });
 

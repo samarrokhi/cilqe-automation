@@ -10,7 +10,12 @@ import {
   validateCreateProductOfferRequest,
   validateRefreshBundlePricesRequest,
   validateRefreshOfferPricesRequest,
+  validateTransitionOfferStatusRequest,
+  validateUpdateBundleItemCreativeRequest,
   validateUpdateBundleItemRequest,
+  validateUpdateBundlePricingRequest,
+  validateUpdateOfferCreativeRequest,
+  validateUpdateOfferPricingRequest,
   validateUpdateProductBundleRequest,
   validateUpdateProductOfferRequest,
 } from '@cilqe/generated-types';
@@ -23,7 +28,10 @@ import {
   ListProductBundlesUseCase,
   RefreshProductBundlePricesUseCase,
   RemoveBundleItemUseCase,
+  TransitionProductBundleStatusUseCase,
+  UpdateBundleItemCreativeUseCase,
   UpdateBundleItemUseCase,
+  UpdateProductBundlePricingUseCase,
   UpdateProductBundleUseCase,
 } from '../../application/use-cases/product-bundles.use-cases.js';
 import {
@@ -32,6 +40,9 @@ import {
   GetProductOfferUseCase,
   ListProductOffersUseCase,
   RefreshProductOfferPricesUseCase,
+  TransitionProductOfferStatusUseCase,
+  UpdateProductOfferCreativeUseCase,
+  UpdateProductOfferPricingUseCase,
   UpdateProductOfferUseCase,
 } from '../../application/use-cases/product-offers.use-cases.js';
 import type { ProductBundleRepository } from '../../domain/ports/product-bundle.repository.js';
@@ -77,6 +88,13 @@ function mapDomainErrorStatus(code: string): number {
   ) {
     return 404;
   }
+  if (
+    code === 'MARGIN_BELOW_FLOOR' ||
+    code === 'CREATIVE_BINDING_INCOMPLETE' ||
+    code === 'BUNDLE_EMPTY'
+  ) {
+    return 422;
+  }
   return 400;
 }
 
@@ -90,6 +108,9 @@ export function buildServer(deps: BuildMerchandisingServerDeps): FastifyInstance
   const updateOffer = new UpdateProductOfferUseCase(deps.offerRepository);
   const deleteOffer = new DeleteProductOfferUseCase(deps.offerRepository);
   const refreshOfferPrices = new RefreshProductOfferPricesUseCase(deps.offerRepository);
+  const updateOfferPricing = new UpdateProductOfferPricingUseCase(deps.offerRepository);
+  const updateOfferCreative = new UpdateProductOfferCreativeUseCase(deps.offerRepository);
+  const transitionOfferStatus = new TransitionProductOfferStatusUseCase(deps.offerRepository);
 
   const listBundles = new ListProductBundlesUseCase(deps.bundleRepository);
   const getBundle = new GetProductBundleUseCase(deps.bundleRepository);
@@ -100,6 +121,11 @@ export function buildServer(deps: BuildMerchandisingServerDeps): FastifyInstance
   const updateBundleItem = new UpdateBundleItemUseCase(deps.bundleRepository);
   const removeBundleItem = new RemoveBundleItemUseCase(deps.bundleRepository);
   const refreshBundlePrices = new RefreshProductBundlePricesUseCase(deps.bundleRepository);
+  const updateBundlePricing = new UpdateProductBundlePricingUseCase(deps.bundleRepository);
+  const updateBundleItemCreative = new UpdateBundleItemCreativeUseCase(deps.bundleRepository);
+  const transitionBundleStatus = new TransitionProductBundleStatusUseCase(
+    deps.bundleRepository,
+  );
 
   const publicKeyPem = deps.auth?.publicKeyPem ?? process.env.INTERNAL_JWT_PUBLIC_KEY;
   const jwksUrl = deps.auth?.jwksUrl ?? process.env.INTERNAL_JWT_JWKS_URL;
@@ -427,6 +453,148 @@ export function buildServer(deps: BuildMerchandisingServerDeps): FastifyInstance
         });
       }
       const result = await refreshBundlePrices.execute(request.params.id, validation.data);
+      if (!result.ok) {
+        return reply.status(mapDomainErrorStatus(result.error.code)).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+      return reply.status(200).send(result.value);
+    },
+  );
+
+  app.put<{ Params: { id: string } }>(
+    '/v1/offers/:id/pricing',
+    { preHandler: operatorOrAdminGuard },
+    async (request, reply) => {
+      const validation = validateUpdateOfferPricingRequest(request.body ?? {});
+      if (!validation.ok || !validation.data) {
+        return reply.status(400).send({
+          code: 'CONTRACT_VALIDATION_ERROR',
+          message: 'Request body failed UpdateOfferPricingRequest schema validation.',
+        });
+      }
+      const result = await updateOfferPricing.execute(request.params.id, validation.data);
+      if (!result.ok) {
+        return reply.status(mapDomainErrorStatus(result.error.code)).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+      return reply.status(200).send(result.value);
+    },
+  );
+
+  app.put<{ Params: { id: string } }>(
+    '/v1/offers/:id/creative',
+    { preHandler: operatorOrAdminGuard },
+    async (request, reply) => {
+      const validation = validateUpdateOfferCreativeRequest(request.body ?? {});
+      if (!validation.ok || !validation.data) {
+        return reply.status(400).send({
+          code: 'CONTRACT_VALIDATION_ERROR',
+          message: 'Request body failed UpdateOfferCreativeRequest schema validation.',
+        });
+      }
+      const result = await updateOfferCreative.execute(request.params.id, validation.data);
+      if (!result.ok) {
+        return reply.status(mapDomainErrorStatus(result.error.code)).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+      return reply.status(200).send(result.value);
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/v1/offers/:id/status',
+    { preHandler: operatorOrAdminGuard },
+    async (request, reply) => {
+      const validation = validateTransitionOfferStatusRequest(request.body ?? {});
+      if (!validation.ok || !validation.data) {
+        return reply.status(400).send({
+          code: 'CONTRACT_VALIDATION_ERROR',
+          message: 'Request body failed TransitionOfferStatusRequest schema validation.',
+        });
+      }
+      const result = await transitionOfferStatus.execute(
+        request.params.id,
+        validation.data.status,
+      );
+      if (!result.ok) {
+        return reply.status(mapDomainErrorStatus(result.error.code)).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+      return reply.status(200).send(result.value);
+    },
+  );
+
+  app.put<{ Params: { id: string } }>(
+    '/v1/bundles/:id/pricing',
+    { preHandler: operatorOrAdminGuard },
+    async (request, reply) => {
+      const validation = validateUpdateBundlePricingRequest(request.body ?? {});
+      if (!validation.ok || !validation.data) {
+        return reply.status(400).send({
+          code: 'CONTRACT_VALIDATION_ERROR',
+          message: 'Request body failed UpdateBundlePricingRequest schema validation.',
+        });
+      }
+      const result = await updateBundlePricing.execute(request.params.id, validation.data);
+      if (!result.ok) {
+        return reply.status(mapDomainErrorStatus(result.error.code)).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+      return reply.status(200).send(result.value);
+    },
+  );
+
+  app.put<{ Params: { id: string; itemId: string } }>(
+    '/v1/bundles/:id/items/:itemId/creative',
+    { preHandler: operatorOrAdminGuard },
+    async (request, reply) => {
+      const validation = validateUpdateBundleItemCreativeRequest(request.body ?? {});
+      if (!validation.ok || !validation.data) {
+        return reply.status(400).send({
+          code: 'CONTRACT_VALIDATION_ERROR',
+          message: 'Request body failed UpdateBundleItemCreativeRequest schema validation.',
+        });
+      }
+      const result = await updateBundleItemCreative.execute(
+        request.params.id,
+        request.params.itemId,
+        validation.data,
+      );
+      if (!result.ok) {
+        return reply.status(mapDomainErrorStatus(result.error.code)).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+      return reply.status(200).send(result.value);
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/v1/bundles/:id/status',
+    { preHandler: operatorOrAdminGuard },
+    async (request, reply) => {
+      const validation = validateTransitionOfferStatusRequest(request.body ?? {});
+      if (!validation.ok || !validation.data) {
+        return reply.status(400).send({
+          code: 'CONTRACT_VALIDATION_ERROR',
+          message: 'Request body failed TransitionOfferStatusRequest schema validation.',
+        });
+      }
+      const result = await transitionBundleStatus.execute(
+        request.params.id,
+        validation.data.status,
+      );
       if (!result.ok) {
         return reply.status(mapDomainErrorStatus(result.error.code)).send({
           code: result.error.code,

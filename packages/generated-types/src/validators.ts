@@ -3,24 +3,25 @@
 import { Ajv, type ErrorObject } from 'ajv';
 import addFormatsModule from 'ajv-formats';
 import type {
-  PrintArea,
-  BlankTemplateDto,
-  IngestTemplatesRequest,
-  UpdateBlankTemplateRequest,
-  IngestionRunDto,
-  BlankTemplateRevisionDto,
   CatalogSearchRequest,
   HydrateCatalogFamiliesRequest,
   CatalogFamilyVariantsRequest,
   CatalogVariantPricesRequest,
+  ResolvePrintProfilesRequest,
+  CreateMockupRenderJobRequest,
   CreateProductOfferRequest,
   UpdateProductOfferRequest,
   RefreshOfferPricesRequest,
+  UpdateOfferPricingRequest,
+  UpdateOfferCreativeRequest,
   CreateProductBundleRequest,
   UpdateProductBundleRequest,
   AddBundleItemRequest,
   UpdateBundleItemRequest,
   RefreshBundlePricesRequest,
+  UpdateBundlePricingRequest,
+  UpdateBundleItemCreativeRequest,
+  TransitionOfferStatusRequest,
 } from './schemas/domain-primitives.js';
 import type {
   UserProfileDto,
@@ -230,49 +231,6 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
         "uncategorized"
       ]
     },
-    "BlankTemplateStatus": {
-      "type": "string",
-      "enum": [
-        "DRAFT",
-        "ACTIVE",
-        "NEEDS_REVIEW",
-        "ARCHIVED"
-      ]
-    },
-    "TemplateVariantStatus": {
-      "type": "string",
-      "enum": [
-        "ACTIVE",
-        "DISCONTINUED"
-      ]
-    },
-    "IngestionRunStatus": {
-      "type": "string",
-      "enum": [
-        "PENDING",
-        "RUNNING",
-        "COMPLETED",
-        "PARTIAL_SUCCESS",
-        "FAILED"
-      ]
-    },
-    "IngestionItemOutcome": {
-      "type": "string",
-      "enum": [
-        "CREATED",
-        "UPDATED",
-        "UNCHANGED",
-        "FAILED"
-      ]
-    },
-    "RevisionChangeSource": {
-      "type": "string",
-      "enum": [
-        "INGESTION",
-        "OPERATOR_EDIT",
-        "STATUS_CHANGE"
-      ]
-    },
     "ReviewDecision": {
       "type": "string",
       "enum": [
@@ -281,30 +239,54 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
         "REQUEST_CHANGES"
       ]
     },
-    "PrintArea": {
+    "PrintPlacement": {
+      "type": "string",
+      "enum": [
+        "default",
+        "back",
+        "sleeve_left",
+        "sleeve_right",
+        "neck_outer",
+        "neck_inner"
+      ]
+    },
+    "PrintProfileSource": {
+      "type": "string",
+      "enum": [
+        "DYNAMIC_VARIANT",
+        "CATEGORY_FALLBACK"
+      ]
+    },
+    "PrintProfileDto": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "placeholderName",
+        "id",
+        "category",
+        "placement",
         "name",
         "widthInches",
         "heightInches",
         "minDpi",
-        "xOffsetPx",
-        "yOffsetPx",
         "bleedMarginPx",
-        "safeMarginPx"
+        "safeMarginPx",
+        "requireAlpha",
+        "defaultFileType"
       ],
       "properties": {
-        "placeholderName": {
+        "id": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 120
+          "minLength": 1
+        },
+        "category": {
+          "$ref": "#/definitions/BlankCategory"
+        },
+        "placement": {
+          "$ref": "#/definitions/PrintPlacement"
         },
         "name": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 64
+          "minLength": 1
         },
         "widthInches": {
           "type": "number",
@@ -318,14 +300,6 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
           "type": "integer",
           "minimum": 300
         },
-        "xOffsetPx": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "yOffsetPx": {
-          "type": "integer",
-          "minimum": 0
-        },
         "bleedMarginPx": {
           "type": "integer",
           "minimum": 0
@@ -333,92 +307,36 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
         "safeMarginPx": {
           "type": "integer",
           "minimum": 0
-        }
-      }
-    },
-    "MarketPriceDto": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "country",
-        "currency",
-        "unitCostCents"
-      ],
-      "properties": {
-        "country": {
-          "type": "string",
-          "pattern": "^[A-Z]{2}$"
         },
-        "currency": {
-          "type": "string",
-          "pattern": "^[A-Z]{3}$"
+        "requireAlpha": {
+          "type": "boolean"
         },
-        "unitCostCents": {
-          "type": "integer",
-          "minimum": 0
-        }
-      }
-    },
-    "PreviewAssetDto": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "sourceUrl",
-        "storageKey",
-        "contentHash",
-        "mimeType"
-      ],
-      "properties": {
-        "sourceUrl": {
-          "type": "string",
-          "minLength": 1
+        "defaultFileType": {
+          "$ref": "#/definitions/PrintPlacement"
         },
-        "storageKey": {
-          "type": "string",
-          "minLength": 1
+        "source": {
+          "$ref": "#/definitions/PrintProfileSource"
         },
-        "contentHash": {
-          "type": "string",
-          "minLength": 1
-        },
-        "mimeType": {
+        "derivationNote": {
           "type": "string",
           "minLength": 1
         }
       }
     },
-    "TemplateVariantDto": {
+    "ResolvePrintProfileVariantDto": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "id",
-        "externalVariantId",
         "externalProductUid",
-        "status",
-        "title",
-        "options",
-        "prices",
-        "printAreas"
+        "dimensions"
       ],
       "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1
-        },
-        "externalVariantId": {
-          "type": "string",
-          "minLength": 1
-        },
         "externalProductUid": {
           "type": "string",
           "minLength": 1
         },
-        "status": {
-          "$ref": "#/definitions/TemplateVariantStatus"
-        },
         "title": {
-          "type": "string",
-          "minLength": 1
+          "type": "string"
         },
         "options": {
           "type": "object",
@@ -426,245 +344,121 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
             "type": "string"
           }
         },
-        "prices": {
+        "dimensions": {
           "type": "array",
-          "minItems": 1,
           "items": {
-            "$ref": "#/definitions/MarketPriceDto"
-          }
-        },
-        "printAreas": {
-          "type": "array",
-          "minItems": 1,
-          "items": {
-            "$ref": "#/definitions/PrintArea"
+            "$ref": "#/definitions/CatalogProductDimensionDto"
           }
         }
       }
     },
-    "BlankTemplateDto": {
+    "ResolvePrintProfilesRequest": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "id",
-        "provider",
-        "externalTemplateId",
-        "version",
-        "contentHash",
-        "name",
-        "category",
-        "status",
-        "previewAsset",
-        "variants",
-        "lastSyncedAt",
-        "createdAt",
-        "updatedAt"
+        "variants"
       ],
       "properties": {
-        "id": {
+        "targetId": {
           "type": "string",
           "minLength": 1
-        },
-        "provider": {
-          "$ref": "#/definitions/ProviderId"
-        },
-        "externalTemplateId": {
-          "type": "string",
-          "minLength": 1
-        },
-        "version": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "contentHash": {
-          "type": "string",
-          "minLength": 1
-        },
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 160
         },
         "category": {
           "$ref": "#/definitions/BlankCategory"
         },
-        "status": {
-          "$ref": "#/definitions/BlankTemplateStatus"
+        "catalogUid": {
+          "type": "string"
         },
-        "previewAsset": {
-          "anyOf": [
-            {
-              "$ref": "#/definitions/PreviewAssetDto"
-            },
-            {
-              "type": "null"
-            }
+        "familyName": {
+          "type": "string"
+        },
+        "printPlacementLabel": {
+          "type": [
+            "string",
+            "null"
           ]
+        },
+        "familyAttributes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "variants": {
           "type": "array",
-          "minItems": 1,
           "items": {
-            "$ref": "#/definitions/TemplateVariantDto"
+            "$ref": "#/definitions/ResolvePrintProfileVariantDto"
           }
-        },
-        "lastSyncedAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time"
         }
       }
     },
-    "TemplateDiffSummaryDto": {
+    "ResolvePrintProfilesResponseDto": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "priceChanges",
-        "variantsAdded",
-        "variantsRemoved",
-        "printAreaChanges",
-        "placementOverrideChanges",
-        "statusChange"
+        "items"
       ],
       "properties": {
-        "priceChanges": {
+        "items": {
           "type": "array",
           "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "externalVariantId",
-              "country",
-              "currency",
-              "previousUnitCostCents",
-              "nextUnitCostCents"
-            ],
-            "properties": {
-              "externalVariantId": {
-                "type": "string"
-              },
-              "country": {
-                "type": "string"
-              },
-              "currency": {
-                "type": "string"
-              },
-              "previousUnitCostCents": {
-                "type": [
-                  "integer",
-                  "null"
-                ]
-              },
-              "nextUnitCostCents": {
-                "type": "integer"
-              }
-            }
+            "$ref": "#/definitions/PrintProfileDto"
           }
-        },
-        "variantsAdded": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "variantsRemoved": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
-        },
-        "printAreaChanges": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "externalVariantId",
-              "placeholderName",
-              "reason",
-              "breaking"
-            ],
-            "properties": {
-              "externalVariantId": {
-                "type": "string"
-              },
-              "placeholderName": {
-                "type": "string"
-              },
-              "reason": {
-                "type": "string"
-              },
-              "breaking": {
-                "type": "boolean"
-              }
-            }
-          }
-        },
-        "placementOverrideChanges": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": [
-              "externalVariantId",
-              "placeholderName"
-            ],
-            "properties": {
-              "externalVariantId": {
-                "type": "string"
-              },
-              "placeholderName": {
-                "type": "string"
-              }
-            }
-          }
-        },
-        "statusChange": {
-          "anyOf": [
-            {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "from",
-                "to"
-              ],
-              "properties": {
-                "from": {
-                  "$ref": "#/definitions/BlankTemplateStatus"
-                },
-                "to": {
-                  "$ref": "#/definitions/BlankTemplateStatus"
-                }
-              }
-            },
-            {
-              "type": "null"
-            }
-          ]
         }
       }
     },
-    "BlankTemplateRevisionDto": {
+    "ArtworkPreflightCheckDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "profileId",
+        "passed",
+        "requiredWidthPx",
+        "requiredHeightPx",
+        "reasons"
+      ],
+      "properties": {
+        "profileId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "passed": {
+          "type": "boolean"
+        },
+        "requiredWidthPx": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "requiredHeightPx": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "ArtworkPackageDto": {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "id",
-        "templateId",
-        "version",
-        "changeSource",
-        "actorId",
-        "runId",
+        "title",
         "contentHash",
-        "breakingPrintChange",
-        "diffSummary",
-        "snapshot",
+        "storageKey",
+        "thumbnailKey",
+        "mimeType",
+        "widthPx",
+        "heightPx",
+        "hasAlpha",
+        "colorSpace",
+        "fileSizeBytes",
+        "compatibleProfileIds",
+        "preflightChecks",
+        "uploadedBy",
         "createdAt"
       ],
       "properties": {
@@ -672,41 +466,66 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
           "type": "string",
           "minLength": 1
         },
-        "templateId": {
+        "title": {
           "type": "string",
-          "minLength": 1
-        },
-        "version": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "changeSource": {
-          "$ref": "#/definitions/RevisionChangeSource"
-        },
-        "actorId": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "runId": {
-          "type": [
-            "string",
-            "null"
-          ]
+          "minLength": 1,
+          "maxLength": 200
         },
         "contentHash": {
           "type": "string",
           "minLength": 1
         },
-        "breakingPrintChange": {
+        "storageKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "thumbnailKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": [
+            "image/png",
+            "image/jpeg",
+            "image/webp"
+          ]
+        },
+        "widthPx": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "heightPx": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "hasAlpha": {
           "type": "boolean"
         },
-        "diffSummary": {
-          "$ref": "#/definitions/TemplateDiffSummaryDto"
+        "colorSpace": {
+          "type": "string",
+          "minLength": 1
         },
-        "snapshot": {
-          "$ref": "#/definitions/BlankTemplateDto"
+        "fileSizeBytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "compatibleProfileIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "preflightChecks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ArtworkPreflightCheckDto"
+          }
+        },
+        "uploadedBy": {
+          "type": "string",
+          "minLength": 1
         },
         "createdAt": {
           "type": "string",
@@ -714,119 +533,280 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
         }
       }
     },
-    "IngestTemplatesRequest": {
+    "PaginatedArtworkPackagesResponseDto": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "templateIds"
+        "items",
+        "total",
+        "limit",
+        "offset",
+        "hasMore"
       ],
       "properties": {
-        "templateIds": {
+        "items": {
           "type": "array",
-          "minItems": 1,
-          "maxItems": 50,
           "items": {
-            "type": "string",
-            "minLength": 1
+            "$ref": "#/definitions/ArtworkPackageDto"
           }
         },
-        "country": {
-          "type": "string",
-          "pattern": "^[A-Z]{2}$",
-          "default": "US"
+        "total": {
+          "type": "integer",
+          "minimum": 0
         },
-        "currency": {
-          "type": "string",
-          "pattern": "^[A-Z]{3}$",
-          "default": "USD"
+        "limit": {
+          "type": "integer",
+          "minimum": 1
         },
-        "overwritePlacementOverrides": {
-          "type": "boolean",
-          "default": false
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hasMore": {
+          "type": "boolean"
         }
       }
     },
-    "PlacementOverridePatch": {
+    "StudioPrintZoneDto": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "externalVariantId",
-        "placeholderName"
+        "xPx",
+        "yPx",
+        "widthPx",
+        "heightPx",
+        "rotationDeg"
       ],
       "properties": {
-        "externalVariantId": {
-          "type": "string",
-          "minLength": 1
-        },
-        "placeholderName": {
-          "type": "string",
-          "minLength": 1
-        },
-        "xOffsetPx": {
+        "xPx": {
           "type": "integer",
           "minimum": 0
         },
-        "yOffsetPx": {
+        "yPx": {
           "type": "integer",
           "minimum": 0
         },
-        "bleedMarginPx": {
+        "widthPx": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 1
         },
-        "safeMarginPx": {
+        "heightPx": {
           "type": "integer",
-          "minimum": 0
+          "minimum": 1
+        },
+        "rotationDeg": {
+          "type": "number"
         }
       }
     },
-    "UpdateBlankTemplateRequest": {
+    "StudioBlankBaseDto": {
       "type": "object",
       "additionalProperties": false,
+      "required": [
+        "id",
+        "category",
+        "view",
+        "title",
+        "printZone",
+        "outputSizePx"
+      ],
       "properties": {
-        "name": {
+        "id": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 160
+          "minLength": 1
         },
         "category": {
           "$ref": "#/definitions/BlankCategory"
         },
-        "status": {
-          "$ref": "#/definitions/BlankTemplateStatus"
-        },
-        "placementOverrides": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/PlacementOverridePatch"
-          }
-        }
-      }
-    },
-    "IngestionItemResultDto": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "externalTemplateId",
-        "outcome"
-      ],
-      "properties": {
-        "externalTemplateId": {
+        "view": {
           "type": "string",
           "minLength": 1
         },
-        "outcome": {
-          "$ref": "#/definitions/IngestionItemOutcome"
+        "title": {
+          "type": "string",
+          "minLength": 1
         },
-        "templateId": {
+        "printZone": {
+          "$ref": "#/definitions/StudioPrintZoneDto"
+        },
+        "outputSizePx": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    },
+    "MockupKind": {
+      "type": "string",
+      "enum": [
+        "STUDIO_2D",
+        "AI_LIFESTYLE"
+      ]
+    },
+    "MockupScenePreset": {
+      "type": "string",
+      "enum": [
+        "minimal-studio-model",
+        "cafe-tabletop",
+        "gallery-wall-frame",
+        "urban-streetwear"
+      ]
+    },
+    "MockupAssetDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "jobId",
+        "kind",
+        "scenePreset",
+        "colorHex",
+        "view",
+        "contentHash",
+        "storageKey",
+        "mimeType",
+        "widthPx",
+        "heightPx",
+        "offerId",
+        "bundleItemId",
+        "artworkPackageId",
+        "createdAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "jobId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "$ref": "#/definitions/MockupKind"
+        },
+        "scenePreset": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/MockupScenePreset"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "colorHex": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "view": {
+          "type": "string",
+          "minLength": 1
+        },
+        "contentHash": {
+          "type": "string",
+          "minLength": 1
+        },
+        "storageKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": [
+            "image/webp",
+            "image/png",
+            "image/jpeg"
+          ]
+        },
+        "widthPx": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "heightPx": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "offerId": {
           "type": [
             "string",
             "null"
           ]
         },
-        "version": {
+        "bundleItemId": {
           "type": [
-            "integer",
+            "string",
+            "null"
+          ]
+        },
+        "artworkPackageId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "MockupRenderJobStatus": {
+      "type": "string",
+      "enum": [
+        "PENDING",
+        "RUNNING",
+        "COMPLETED",
+        "PARTIAL_SUCCESS",
+        "FAILED"
+      ]
+    },
+    "MockupRenderTargetType": {
+      "type": "string",
+      "enum": [
+        "OFFER",
+        "BUNDLE_ITEM"
+      ]
+    },
+    "MockupRenderItemResultDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "colorHex",
+        "view",
+        "scenePreset",
+        "outcome",
+        "mockupAssetId",
+        "errorCode",
+        "errorMessage"
+      ],
+      "properties": {
+        "kind": {
+          "$ref": "#/definitions/MockupKind"
+        },
+        "colorHex": {
+          "type": "string"
+        },
+        "view": {
+          "type": "string"
+        },
+        "scenePreset": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/MockupScenePreset"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "CREATED",
+            "FAILED"
+          ]
+        },
+        "mockupAssetId": {
+          "type": [
+            "string",
             "null"
           ]
         },
@@ -844,24 +824,122 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
         }
       }
     },
-    "IngestionRunDto": {
+    "CreateMockupRenderJobColorDto": {
       "type": "object",
       "additionalProperties": false,
       "required": [
-        "runId",
+        "colorHex"
+      ],
+      "properties": {
+        "colorHex": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        }
+      }
+    },
+    "CreateMockupRenderJobRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "targetType",
+        "targetId",
+        "category",
+        "artworkPackageId",
+        "printProfileId",
+        "placement",
+        "colors"
+      ],
+      "properties": {
+        "targetType": {
+          "$ref": "#/definitions/MockupRenderTargetType"
+        },
+        "targetId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "category": {
+          "$ref": "#/definitions/BlankCategory"
+        },
+        "artworkPackageId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "printProfileId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "placement": {
+          "$ref": "#/definitions/PrintPlacement"
+        },
+        "colors": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": {
+            "$ref": "#/definitions/CreateMockupRenderJobColorDto"
+          }
+        },
+        "views": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "xOffsetPx": {
+          "type": "integer",
+          "minimum": -500,
+          "maximum": 500,
+          "default": 0
+        },
+        "yOffsetPx": {
+          "type": "integer",
+          "minimum": -500,
+          "maximum": 500,
+          "default": 0
+        },
+        "scale": {
+          "type": "number",
+          "minimum": 0.25,
+          "maximum": 2,
+          "default": 1
+        },
+        "aiScenePresets": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/definitions/MockupScenePreset"
+          }
+        },
+        "printProfile": {
+          "$ref": "#/definitions/PrintProfileDto"
+        }
+      }
+    },
+    "MockupRenderJobDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "jobId",
         "workflowId",
-        "provider",
         "idempotencyKey",
-        "requestedBy",
-        "country",
-        "currency",
+        "targetType",
+        "targetId",
         "status",
+        "requestedBy",
         "items",
         "createdAt",
         "updatedAt"
       ],
       "properties": {
-        "runId": {
+        "jobId": {
           "type": "string",
           "minLength": 1
         },
@@ -869,32 +947,28 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
           "type": "string",
           "minLength": 1
         },
-        "provider": {
-          "$ref": "#/definitions/ProviderId"
-        },
         "idempotencyKey": {
           "type": "string",
           "minLength": 1
+        },
+        "targetType": {
+          "$ref": "#/definitions/MockupRenderTargetType"
+        },
+        "targetId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "$ref": "#/definitions/MockupRenderJobStatus"
         },
         "requestedBy": {
           "type": "string",
           "minLength": 1
         },
-        "country": {
-          "type": "string",
-          "pattern": "^[A-Z]{2}$"
-        },
-        "currency": {
-          "type": "string",
-          "pattern": "^[A-Z]{3}$"
-        },
-        "status": {
-          "$ref": "#/definitions/IngestionRunStatus"
-        },
         "items": {
           "type": "array",
           "items": {
-            "$ref": "#/definitions/IngestionItemResultDto"
+            "$ref": "#/definitions/MockupRenderItemResultDto"
           }
         },
         "createdAt": {
@@ -1821,12 +1895,489 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
         }
       }
     },
+    "OfferStatus": {
+      "type": "string",
+      "enum": [
+        "DRAFT",
+        "READY_FOR_REVIEW"
+      ]
+    },
+    "OfferPricingStrategy": {
+      "type": "string",
+      "enum": [
+        "UNIFORM",
+        "PER_VARIANT"
+      ]
+    },
+    "OfferPricingConfigDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "strategy",
+        "uniformRetailPriceCents",
+        "variantRetailPrices",
+        "estimatedShippingCents",
+        "channelFeeBps",
+        "fixedChannelFeeCents",
+        "targetMinMarginBps"
+      ],
+      "properties": {
+        "strategy": {
+          "$ref": "#/definitions/OfferPricingStrategy"
+        },
+        "uniformRetailPriceCents": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "variantRetailPrices": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "estimatedShippingCents": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "channelFeeBps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5000
+        },
+        "fixedChannelFeeCents": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "targetMinMarginBps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9500
+        }
+      }
+    },
+    "VariantMarginDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "externalProductUid",
+        "retailPriceCents",
+        "unitCostCents",
+        "estimatedShippingCents",
+        "channelFeeCents",
+        "netProfitCents",
+        "grossMarginBps",
+        "meetsFloor"
+      ],
+      "properties": {
+        "externalProductUid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "retailPriceCents": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "unitCostCents": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "estimatedShippingCents": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "channelFeeCents": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "netProfitCents": {
+          "type": "integer"
+        },
+        "grossMarginBps": {
+          "type": "integer"
+        },
+        "meetsFloor": {
+          "type": "boolean"
+        }
+      }
+    },
+    "MarginSummaryDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "currency",
+        "targetMinMarginBps",
+        "minMarginBps",
+        "maxMarginBps",
+        "minNetProfitCents",
+        "maxNetProfitCents",
+        "allVariantsMeetFloor",
+        "variants"
+      ],
+      "properties": {
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "targetMinMarginBps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9500
+        },
+        "minMarginBps": {
+          "type": "integer"
+        },
+        "maxMarginBps": {
+          "type": "integer"
+        },
+        "minNetProfitCents": {
+          "type": "integer"
+        },
+        "maxNetProfitCents": {
+          "type": "integer"
+        },
+        "allVariantsMeetFloor": {
+          "type": "boolean"
+        },
+        "variants": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/VariantMarginDto"
+          }
+        }
+      }
+    },
+    "OfferPlacementBindingDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "placement",
+        "printProfileId",
+        "artworkPackageId",
+        "artworkContentHash",
+        "xOffsetPx",
+        "yOffsetPx",
+        "scale"
+      ],
+      "properties": {
+        "placement": {
+          "$ref": "#/definitions/PrintPlacement"
+        },
+        "printProfileId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "artworkPackageId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "artworkContentHash": {
+          "type": "string",
+          "minLength": 1
+        },
+        "xOffsetPx": {
+          "type": "integer",
+          "minimum": -500,
+          "maximum": 500
+        },
+        "yOffsetPx": {
+          "type": "integer",
+          "minimum": -500,
+          "maximum": 500
+        },
+        "scale": {
+          "type": "number",
+          "minimum": 0.25,
+          "maximum": 2
+        }
+      }
+    },
+    "OfferCreativeBindingDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "placements",
+        "mockupAssetIds",
+        "primaryMockupAssetId"
+      ],
+      "properties": {
+        "placements": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/OfferPlacementBindingDto"
+          }
+        },
+        "mockupAssetIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "primaryMockupAssetId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "BundlePricingConfigDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bundleRetailPriceCents",
+        "estimatedShippingCents",
+        "channelFeeBps",
+        "fixedChannelFeeCents",
+        "targetMinMarginBps"
+      ],
+      "properties": {
+        "bundleRetailPriceCents": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "estimatedShippingCents": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "channelFeeBps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5000
+        },
+        "fixedChannelFeeCents": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "targetMinMarginBps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9500
+        }
+      }
+    },
+    "BundleMarginSummaryDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "currency",
+        "targetMinMarginBps",
+        "bundleRetailPriceCents",
+        "worstCaseUnitCostCents",
+        "estimatedShippingCents",
+        "channelFeeCents",
+        "worstCaseNetProfitCents",
+        "worstCaseGrossMarginBps",
+        "meetsFloor"
+      ],
+      "properties": {
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "targetMinMarginBps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9500
+        },
+        "bundleRetailPriceCents": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "worstCaseUnitCostCents": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "estimatedShippingCents": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "channelFeeCents": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "worstCaseNetProfitCents": {
+          "type": "integer"
+        },
+        "worstCaseGrossMarginBps": {
+          "type": "integer"
+        },
+        "meetsFloor": {
+          "type": "boolean"
+        }
+      }
+    },
+    "UpdateOfferPricingRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "strategy",
+        "uniformRetailPriceCents",
+        "variantRetailPrices",
+        "estimatedShippingCents",
+        "channelFeeBps",
+        "fixedChannelFeeCents",
+        "targetMinMarginBps"
+      ],
+      "properties": {
+        "strategy": {
+          "$ref": "#/definitions/OfferPricingStrategy"
+        },
+        "uniformRetailPriceCents": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 1
+        },
+        "variantRetailPrices": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "estimatedShippingCents": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "channelFeeBps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5000
+        },
+        "fixedChannelFeeCents": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "targetMinMarginBps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9500
+        }
+      }
+    },
+    "UpdateOfferCreativeRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "placements",
+        "mockupAssetIds",
+        "primaryMockupAssetId"
+      ],
+      "properties": {
+        "placements": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/OfferPlacementBindingDto"
+          }
+        },
+        "mockupAssetIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "primaryMockupAssetId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "UpdateBundlePricingRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bundleRetailPriceCents",
+        "estimatedShippingCents",
+        "channelFeeBps",
+        "fixedChannelFeeCents",
+        "targetMinMarginBps"
+      ],
+      "properties": {
+        "bundleRetailPriceCents": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "estimatedShippingCents": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "channelFeeBps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5000
+        },
+        "fixedChannelFeeCents": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "targetMinMarginBps": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9500
+        }
+      }
+    },
+    "UpdateBundleItemCreativeRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "placements",
+        "mockupAssetIds",
+        "primaryMockupAssetId"
+      ],
+      "properties": {
+        "placements": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/OfferPlacementBindingDto"
+          }
+        },
+        "mockupAssetIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "primaryMockupAssetId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "TransitionOfferStatusRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ],
+      "properties": {
+        "status": {
+          "$ref": "#/definitions/OfferStatus"
+        }
+      }
+    },
     "ProductOfferDto": {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "id",
         "title",
+        "status",
         "provider",
         "catalogUid",
         "externalFamilyKey",
@@ -1839,6 +2390,9 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
         "familyAttributes",
         "variantAxes",
         "variants",
+        "pricing",
+        "marginSummary",
+        "creativeBinding",
         "createdBy",
         "createdAt",
         "updatedAt"
@@ -1852,6 +2406,9 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
           "type": "string",
           "minLength": 1,
           "maxLength": 200
+        },
+        "status": {
+          "$ref": "#/definitions/OfferStatus"
         },
         "provider": {
           "$ref": "#/definitions/ProviderId"
@@ -1912,6 +2469,36 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
           "items": {
             "$ref": "#/definitions/OfferVariantSnapshotDto"
           }
+        },
+        "pricing": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/OfferPricingConfigDto"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "marginSummary": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/MarginSummaryDto"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "creativeBinding": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/OfferCreativeBindingDto"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "createdBy": {
           "type": "string",
@@ -2109,6 +2696,7 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
         "familyAttributes",
         "variantAxes",
         "variants",
+        "creativeBinding",
         "createdAt",
         "updatedAt"
       ],
@@ -2186,6 +2774,16 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
             "$ref": "#/definitions/OfferVariantSnapshotDto"
           }
         },
+        "creativeBinding": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/OfferCreativeBindingDto"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -2202,9 +2800,12 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
       "required": [
         "id",
         "title",
+        "status",
         "country",
         "currency",
         "items",
+        "pricing",
+        "marginSummary",
         "createdBy",
         "createdAt",
         "updatedAt"
@@ -2219,6 +2820,9 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
           "minLength": 1,
           "maxLength": 200
         },
+        "status": {
+          "$ref": "#/definitions/OfferStatus"
+        },
         "country": {
           "type": "string",
           "pattern": "^[A-Z]{2}$"
@@ -2232,6 +2836,26 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
           "items": {
             "$ref": "#/definitions/ProductBundleItemDto"
           }
+        },
+        "pricing": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/BundlePricingConfigDto"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "marginSummary": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/BundleMarginSummaryDto"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "createdBy": {
           "type": "string",
@@ -2486,24 +3110,25 @@ function makeValidator<T>(schemaFile: string, defName: string) {
   };
 }
 
-export const validatePrintArea = makeValidator<PrintArea>('domain-primitives.json', 'PrintArea');
-export const validateBlankTemplateDto = makeValidator<BlankTemplateDto>('domain-primitives.json', 'BlankTemplateDto');
-export const validateIngestTemplatesRequest = makeValidator<IngestTemplatesRequest>('domain-primitives.json', 'IngestTemplatesRequest');
-export const validateUpdateBlankTemplateRequest = makeValidator<UpdateBlankTemplateRequest>('domain-primitives.json', 'UpdateBlankTemplateRequest');
-export const validateIngestionRunDto = makeValidator<IngestionRunDto>('domain-primitives.json', 'IngestionRunDto');
-export const validateBlankTemplateRevisionDto = makeValidator<BlankTemplateRevisionDto>('domain-primitives.json', 'BlankTemplateRevisionDto');
 export const validateCatalogSearchRequest = makeValidator<CatalogSearchRequest>('domain-primitives.json', 'CatalogSearchRequest');
 export const validateHydrateCatalogFamiliesRequest = makeValidator<HydrateCatalogFamiliesRequest>('domain-primitives.json', 'HydrateCatalogFamiliesRequest');
 export const validateCatalogFamilyVariantsRequest = makeValidator<CatalogFamilyVariantsRequest>('domain-primitives.json', 'CatalogFamilyVariantsRequest');
 export const validateCatalogVariantPricesRequest = makeValidator<CatalogVariantPricesRequest>('domain-primitives.json', 'CatalogVariantPricesRequest');
+export const validateResolvePrintProfilesRequest = makeValidator<ResolvePrintProfilesRequest>('domain-primitives.json', 'ResolvePrintProfilesRequest');
+export const validateCreateMockupRenderJobRequest = makeValidator<CreateMockupRenderJobRequest>('domain-primitives.json', 'CreateMockupRenderJobRequest');
 export const validateCreateProductOfferRequest = makeValidator<CreateProductOfferRequest>('domain-primitives.json', 'CreateProductOfferRequest');
 export const validateUpdateProductOfferRequest = makeValidator<UpdateProductOfferRequest>('domain-primitives.json', 'UpdateProductOfferRequest');
 export const validateRefreshOfferPricesRequest = makeValidator<RefreshOfferPricesRequest>('domain-primitives.json', 'RefreshOfferPricesRequest');
+export const validateUpdateOfferPricingRequest = makeValidator<UpdateOfferPricingRequest>('domain-primitives.json', 'UpdateOfferPricingRequest');
+export const validateUpdateOfferCreativeRequest = makeValidator<UpdateOfferCreativeRequest>('domain-primitives.json', 'UpdateOfferCreativeRequest');
 export const validateCreateProductBundleRequest = makeValidator<CreateProductBundleRequest>('domain-primitives.json', 'CreateProductBundleRequest');
 export const validateUpdateProductBundleRequest = makeValidator<UpdateProductBundleRequest>('domain-primitives.json', 'UpdateProductBundleRequest');
 export const validateAddBundleItemRequest = makeValidator<AddBundleItemRequest>('domain-primitives.json', 'AddBundleItemRequest');
 export const validateUpdateBundleItemRequest = makeValidator<UpdateBundleItemRequest>('domain-primitives.json', 'UpdateBundleItemRequest');
 export const validateRefreshBundlePricesRequest = makeValidator<RefreshBundlePricesRequest>('domain-primitives.json', 'RefreshBundlePricesRequest');
+export const validateUpdateBundlePricingRequest = makeValidator<UpdateBundlePricingRequest>('domain-primitives.json', 'UpdateBundlePricingRequest');
+export const validateUpdateBundleItemCreativeRequest = makeValidator<UpdateBundleItemCreativeRequest>('domain-primitives.json', 'UpdateBundleItemCreativeRequest');
+export const validateTransitionOfferStatusRequest = makeValidator<TransitionOfferStatusRequest>('domain-primitives.json', 'TransitionOfferStatusRequest');
 export const validateUserProfileDto = makeValidator<UserProfileDto>('auth.json', 'UserProfileDto');
 export const validateCreateUserRequest = makeValidator<CreateUserRequest>('auth.json', 'CreateUserRequest');
 export const validateUpdateUserRolesRequest = makeValidator<UpdateUserRolesRequest>('auth.json', 'UpdateUserRolesRequest');

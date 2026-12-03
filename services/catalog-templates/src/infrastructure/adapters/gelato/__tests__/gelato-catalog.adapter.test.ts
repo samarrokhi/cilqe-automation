@@ -6,12 +6,12 @@ import {
   buildGelatoSupplierUrl,
   extractColorHex,
   formatPrintPlacementLabel,
+  inferBlankCategory,
   mapGelatoCatalogDetailResponse,
   mapGelatoFamilyVariantsResponse,
   mapGelatoSearchResponse,
   sortSizes,
 } from '../gelato-catalog.mapper.js';
-import { inferBlankCategory } from '../gelato-template.mapper.js';
 
 describe('GelatoCatalogMapper & GelatoCatalogAdapter', () => {
   it('normalizes array and object-map attribute values and groups STTU200 variants into one family', async () => {

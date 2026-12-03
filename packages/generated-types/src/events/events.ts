@@ -1,49 +1,44 @@
 /* AUTO-GENERATED — DO NOT EDIT MANUALLY. Update contracts/ and run pnpm contracts:codegen. */
 
-export interface BlankTemplateCreated {
+export interface ArtworkPackageValidated {
   eventId: string;
   occurredAt: string;
-  templateId: string;
-  gelatoProductUid: string;
-  category: string;
-}
-
-export interface BlankTemplateIngested {
-  eventId: string;
-  occurredAt: string;
-  templateId: string;
-  provider: string;
-  externalTemplateId: string;
-  version: number;
-  variantCount: number;
-  isNew: boolean;
-  idempotencyKey: string;
-}
-
-export interface BlankTemplateRevisionRecorded {
-  eventId: string;
-  occurredAt: string;
-  templateId: string;
-  provider: string;
-  version: number;
-  changeSource: "INGESTION" | "OPERATOR_EDIT" | "STATUS_CHANGE";
-  breakingPrintChange: boolean;
-  demotedToNeedsReview: boolean;
+  artworkPackageId: string;
   contentHash: string;
-  idempotencyKey: string;
+  compatibleProfileIds: string[];
+  uploadedBy: string;
 }
 
-export interface TemplateIngestionCompleted {
+export interface MockupJobCompleted {
   eventId: string;
   occurredAt: string;
-  runId: string;
-  provider: string;
+  jobId: string;
+  targetType: "OFFER" | "BUNDLE_ITEM";
+  targetId: string;
   status: "COMPLETED" | "PARTIAL_SUCCESS" | "FAILED";
   createdCount: number;
-  updatedCount: number;
-  unchangedCount: number;
   failedCount: number;
   idempotencyKey: string;
+}
+
+export interface OfferReadyForReview {
+  eventId: string;
+  occurredAt: string;
+  offerId: string;
+  country: string;
+  currency: string;
+  minMarginBps: number;
+  primaryMockupAssetId: string;
+}
+
+export interface BundleReadyForReview {
+  eventId: string;
+  occurredAt: string;
+  bundleId: string;
+  country: string;
+  currency: string;
+  worstCaseGrossMarginBps: number;
+  itemCount: number;
 }
 
 export interface ProductDraftStaged {

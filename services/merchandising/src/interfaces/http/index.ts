@@ -34,6 +34,11 @@ async function start(): Promise<void> {
       'utf8',
     );
     await pool.query(migrationSql);
+    const stage2MigrationSql = await fs.readFile(
+      path.resolve(__dirname, '../../../drizzle/0001_offer_bundle_pricing_and_creative.sql'),
+      'utf8',
+    );
+    await pool.query(stage2MigrationSql);
 
     const db = drizzle(pool, { schema });
     offerRepository = new DrizzleProductOfferRepository(db);

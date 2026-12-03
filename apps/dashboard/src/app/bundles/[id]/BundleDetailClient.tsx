@@ -1,13 +1,18 @@
 'use client';
 
 import type {
+  ArtworkPackageDto,
+  BlankCategory,
+  MockupAssetDto,
+  MockupRenderJobDto,
+  PrintProfileDto,
   ProductBundleDto,
   ProductBundleItemDto,
   Role,
 } from '@cilqe/generated-types';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { resolveSwatchHex } from '@/components/ProductFamilyVisual';
 
 export interface BundleDetailClientProps {
@@ -29,6 +34,17 @@ function formatMoney(cents: number, currency: string): string {
   }
 }
 
+function inferCategory(item: ProductBundleItemDto): BlankCategory {
+  const hay = `${item.catalogUid} ${item.familyName}`.toLowerCase();
+  if (hay.includes('mug')) return 'mug';
+  if (hay.includes('hoodie') || hay.includes('sweatshirt')) return 'hoodie';
+  if (hay.includes('poster') || hay.includes('canvas')) return 'poster';
+  if (hay.includes('tote')) return 'tote';
+  if (hay.includes('phone')) return 'phone-case';
+  if (hay.includes('pillow')) return 'pillow';
+  return 't-shirt';
+}
+
 export function BundleDetailClient({
   initialBundle,
   userRoles,
@@ -48,6 +64,38 @@ export function BundleDetailClient({
     }
     return map;
   });
+  const [bundleRetailDollars, setBundleRetailDollars] = useState<string>(() =>
+    initialBundle.pricing
+      ? (initialBundle.pricing.bundleRetailPriceCents / 100).toFixed(2)
+      : '79.99',
+  );
+  const [shippingDollars, setShippingDollars] = useState<string>(() =>
+    ((initialBundle.pricing?.estimatedShippingCents ?? 600) / 100).toFixed(2),
+  );
+  const [channelFeePct, setChannelFeePct] = useState<string>(() =>
+    ((initialBundle.pricing?.channelFeeBps ?? 290) / 100).toFixed(2),
+  );
+  const [fixedFeeDollars, setFixedFeeDollars] = useState<string>(() =>
+    ((initialBundle.pricing?.fixedChannelFeeCents ?? 30) / 100).toFixed(2),
+  );
+  const [minMarginPct, setMinMarginPct] = useState<string>(() =>
+    ((initialBundle.pricing?.targetMinMarginBps ?? 3500) / 100).toFixed(1),
+  );
+
+  const [itemProfiles, setItemProfiles] = useState<Record<string, PrintProfileDto[]>>({});
+  const [artworks, setArtworks] = useState<ArtworkPackageDto[]>([]);
+  const [itemMockups, setItemMockups] = useState<Record<string, MockupAssetDto[]>>({});
+  const [itemCreativeDrafts, setItemCreativeDrafts] = useState<
+    Record<
+      string,
+      {
+        artworkPackageId: string;
+        printProfileId: string;
+        primaryMockupAssetId: string | null;
+      }
+    >
+  >({});
+
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -61,6 +109,72 @@ export function BundleDetailClient({
     }
     setItemEdits(map);
   }
+
+  useEffect(() => {
+    let active = true;
+    async function loadStudio() {
+      const [artRes, profilePairs, mockupPairs] = await Promise.all([
+        fetch('/api/creative/artwork-packages?limit=50&offset=0', {
+          cache: 'no-store',
+        }),
+        Promise.all(
+          bundle.items.map(async (item) => {
+            const r = await fetch('/api/creative/print-profiles/resolve', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({
+                targetId: item.id,
+                category: inferCategory(item),
+                catalogUid: item.catalogUid,
+                familyName: item.familyName,
+                printPlacementLabel: item.printPlacementLabel ?? null,
+                variants: item.variants.map((v) => ({
+                  externalProductUid: v.externalProductUid,
+                  title: v.title,
+                  options: v.options,
+                  dimensions: v.dimensions,
+                })),
+              }),
+              cache: 'no-store',
+            });
+            if (!r.ok) return [item.id, [] as PrintProfileDto[]] as const;
+            const d = (await r.json()) as { items?: PrintProfileDto[] };
+            return [item.id, d.items ?? []] as const;
+          }),
+        ),
+        Promise.all(
+          bundle.items.map(async (item) => {
+            const r = await fetch(
+              `/api/creative/mockups?bundleItemId=${encodeURIComponent(item.id)}`,
+              { cache: 'no-store' },
+            );
+            if (!r.ok) return [item.id, [] as MockupAssetDto[]] as const;
+            const d = (await r.json()) as { items?: MockupAssetDto[] };
+            return [item.id, d.items ?? []] as const;
+          }),
+        ),
+      ]);
+      if (!active) return;
+      if (artRes.ok) {
+        const aData = (await artRes.json()) as { items?: ArtworkPackageDto[] };
+        setArtworks(aData.items ?? []);
+      }
+      const pMap: Record<string, PrintProfileDto[]> = {};
+      for (const [id, list] of profilePairs) {
+        pMap[id] = list;
+      }
+      setItemProfiles(pMap);
+      const mMap: Record<string, MockupAssetDto[]> = {};
+      for (const [id, list] of mockupPairs) {
+        mMap[id] = list;
+      }
+      setItemMockups(mMap);
+    }
+    void loadStudio();
+    return () => {
+      active = false;
+    };
+  }, [bundle.items]);
 
   const distinctCatalogs = useMemo(
     () => new Set(bundle.items.map((i) => i.catalogUid)),
@@ -103,6 +217,239 @@ export function BundleDetailClient({
       }
       syncBundleState(body);
       setFeedback('Renamed Product Bundle.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveBundlePricing(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/merchandising/bundles/${encodeURIComponent(bundle.id)}/pricing`,
+        {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            bundleRetailPriceCents: Math.max(
+              1,
+              Math.round(Number(bundleRetailDollars) * 100),
+            ),
+            estimatedShippingCents: Math.max(
+              0,
+              Math.round(Number(shippingDollars) * 100),
+            ),
+            channelFeeBps: Math.max(
+              0,
+              Math.min(5000, Math.round(Number(channelFeePct) * 100)),
+            ),
+            fixedChannelFeeCents: Math.max(
+              0,
+              Math.round(Number(fixedFeeDollars) * 100),
+            ),
+            targetMinMarginBps: Math.max(
+              0,
+              Math.min(9500, Math.round(Number(minMarginPct) * 100)),
+            ),
+          }),
+        },
+      );
+      const body = (await res.json().catch(() => ({}))) as ProductBundleDto & {
+        message?: string;
+      };
+      if (!res.ok) {
+        setError(body.message ?? 'Failed to save bundle pricing.');
+        return;
+      }
+      syncBundleState(body);
+      setFeedback('Saved bundle retail pricing & recalculated worst-case margin.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleGenerateItemMockups(item: ProductBundleItemDto) {
+    const category = inferCategory(item);
+    const resolvedForItem = itemProfiles[item.id] ?? [];
+    const defaultProfile =
+      resolvedForItem.find((p) => p.placement === 'default') ?? resolvedForItem[0];
+    const draft = itemCreativeDrafts[item.id] ?? {
+      artworkPackageId:
+        item.creativeBinding?.placements[0]?.artworkPackageId ?? artworks[0]?.id ?? '',
+      printProfileId:
+        item.creativeBinding?.placements[0]?.printProfileId ?? defaultProfile?.id ?? '',
+      primaryMockupAssetId: item.creativeBinding?.primaryMockupAssetId ?? null,
+    };
+    const activeProfile =
+      resolvedForItem.find((p) => p.id === draft.printProfileId) ?? defaultProfile;
+
+    if (!draft.artworkPackageId || !activeProfile) {
+      setError('Select an artwork package and print profile for this bundle item.');
+      return;
+    }
+
+    setBusy(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      const colorMap = new Map<string, string>();
+      for (const v of item.variants) {
+        const hex = resolveSwatchHex(v.title, v.colorHex);
+        if (!colorMap.has(hex)) colorMap.set(hex, v.title);
+      }
+
+      const res = await fetch('/api/creative/mockup-jobs', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'idempotency-key': `bundle-item-${item.id}-${Date.now()}`,
+        },
+        body: JSON.stringify({
+          targetType: 'BUNDLE_ITEM',
+          targetId: item.id,
+          category,
+          artworkPackageId: draft.artworkPackageId,
+          printProfileId: activeProfile.id,
+          printProfile: activeProfile,
+          placement: activeProfile.placement,
+          colors: [...colorMap.entries()]
+            .slice(0, 12)
+            .map(([colorHex, label]) => ({ colorHex, label })),
+        }),
+      });
+      const job = (await res.json().catch(() => ({}))) as MockupRenderJobDto & {
+        message?: string;
+      };
+      if (!res.ok) {
+        setError(job.message ?? 'Failed to render bundle item mockups.');
+        return;
+      }
+
+      const mRes = await fetch(
+        `/api/creative/mockups?bundleItemId=${encodeURIComponent(item.id)}`,
+        { cache: 'no-store' },
+      );
+      if (mRes.ok) {
+        const mData = (await mRes.json()) as { items?: MockupAssetDto[] };
+        const list = mData.items ?? [];
+        setItemMockups((prev) => ({ ...prev, [item.id]: list }));
+        if (list[0]) {
+          setItemCreativeDrafts((prev) => ({
+            ...prev,
+            [item.id]: { ...draft, primaryMockupAssetId: list[0]!.id },
+          }));
+        }
+      }
+      setFeedback(`Rendered studio mockups for "${item.label}".`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSaveItemCreative(item: ProductBundleItemDto) {
+    const resolvedForItem = itemProfiles[item.id] ?? [];
+    const defaultProfile =
+      resolvedForItem.find((p) => p.placement === 'default') ?? resolvedForItem[0];
+    const draft = itemCreativeDrafts[item.id] ?? {
+      artworkPackageId:
+        item.creativeBinding?.placements[0]?.artworkPackageId ?? artworks[0]?.id ?? '',
+      printProfileId:
+        item.creativeBinding?.placements[0]?.printProfileId ?? defaultProfile?.id ?? '',
+      primaryMockupAssetId:
+        item.creativeBinding?.primaryMockupAssetId ??
+        itemMockups[item.id]?.[0]?.id ??
+        null,
+    };
+    const activeProfile =
+      resolvedForItem.find((p) => p.id === draft.printProfileId) ?? defaultProfile;
+
+    const artwork = artworks.find((a) => a.id === draft.artworkPackageId);
+    if (!artwork || !activeProfile) {
+      setError('Select an artwork package and print profile first.');
+      return;
+    }
+
+    const mockupIds = (itemMockups[item.id] ?? []).map((m) => m.id);
+    const chosenPrimary =
+      draft.primaryMockupAssetId && mockupIds.includes(draft.primaryMockupAssetId)
+        ? draft.primaryMockupAssetId
+        : (mockupIds[0] ?? null);
+
+    const nextPlacement = {
+      placement: activeProfile.placement,
+      printProfileId: activeProfile.id,
+      artworkPackageId: artwork.id,
+      artworkContentHash: artwork.contentHash,
+      xOffsetPx: 0,
+      yOffsetPx: 0,
+      scale: 1,
+    };
+    const mergedPlacements = [
+      ...(item.creativeBinding?.placements ?? []).filter(
+        (p) => p.placement !== activeProfile.placement,
+      ),
+      nextPlacement,
+    ];
+
+    setBusy(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/merchandising/bundles/${encodeURIComponent(bundle.id)}/items/${encodeURIComponent(item.id)}/creative`,
+        {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            placements: mergedPlacements,
+            mockupAssetIds: mockupIds,
+            primaryMockupAssetId: chosenPrimary,
+          }),
+        },
+      );
+      const body = (await res.json().catch(() => ({}))) as ProductBundleDto & {
+        message?: string;
+      };
+      if (!res.ok) {
+        setError(body.message ?? 'Failed to save item creative binding.');
+        return;
+      }
+      syncBundleState(body);
+      setFeedback(`Saved creative binding for "${item.label}".`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleTransitionStatus(nextStatus: 'DRAFT' | 'READY_FOR_REVIEW') {
+    setBusy(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/merchandising/bundles/${encodeURIComponent(bundle.id)}/status`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ status: nextStatus }),
+        },
+      );
+      const body = (await res.json().catch(() => ({}))) as ProductBundleDto & {
+        message?: string;
+      };
+      if (!res.ok) {
+        setError(body.message ?? 'Cannot update bundle status.');
+        return;
+      }
+      syncBundleState(body);
+      setFeedback(
+        body.status === 'READY_FOR_REVIEW'
+          ? 'Bundle marked READY_FOR_REVIEW for Stage 3 HITL.'
+          : 'Bundle returned to DRAFT.',
+      );
     } finally {
       setBusy(false);
     }
@@ -258,7 +605,18 @@ export function BundleDetailClient({
           >
             &larr; Back to Offers &amp; Bundles
           </Link>
-          <h1 className="mt-2 text-2xl font-bold text-white">{bundle.title}</h1>
+          <div className="mt-2 flex flex-wrap items-center gap-3">
+            <h1 className="text-2xl font-bold text-white">{bundle.title}</h1>
+            <span
+              className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+                bundle.status === 'READY_FOR_REVIEW'
+                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                  : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+              }`}
+            >
+              {bundle.status}
+            </span>
+          </div>
           <p className="mt-1 text-xs text-slate-400">
             Locked Market:{' '}
             <strong>
@@ -288,9 +646,23 @@ export function BundleDetailClient({
                 type="button"
                 disabled={busy || bundle.items.length === 0}
                 onClick={() => void handleRefreshBundlePrices()}
-                className="rounded-md bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                className="rounded-md border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs font-semibold text-white hover:border-emerald-500/60 disabled:opacity-50"
               >
                 Refresh Prices
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() =>
+                  void handleTransitionStatus(
+                    bundle.status === 'READY_FOR_REVIEW' ? 'DRAFT' : 'READY_FOR_REVIEW',
+                  )
+                }
+                className="rounded-md bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+              >
+                {bundle.status === 'READY_FOR_REVIEW'
+                  ? 'Return to Draft'
+                  : 'Mark Ready for Review'}
               </button>
               <button
                 type="button"
@@ -353,6 +725,102 @@ export function BundleDetailClient({
         </form>
       ) : null}
 
+      {/* Bundle Retail Pricing & Worst-Case Margin */}
+      <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-white">
+            Bundle Retail Pricing &amp; Worst-Case Margin (INV-MERCH-02)
+          </h2>
+          {bundle.marginSummary ? (
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                bundle.marginSummary.meetsFloor
+                  ? 'bg-emerald-500/15 text-emerald-300'
+                  : 'bg-rose-500/15 text-rose-300'
+              }`}
+            >
+              Worst-Case Margin:{' '}
+              {(bundle.marginSummary.worstCaseGrossMarginBps / 100).toFixed(1)}% (Profit:{' '}
+              {formatMoney(bundle.marginSummary.worstCaseNetProfitCents, bundle.currency)})
+            </span>
+          ) : null}
+        </div>
+
+        <form onSubmit={(e) => void handleSaveBundlePricing(e)} className="mt-4 grid gap-3 sm:grid-cols-5">
+          <label className="text-xs text-slate-400">
+            Bundle Retail ({bundle.currency})
+            <input
+              type="number"
+              step="0.01"
+              min="0.01"
+              disabled={!canOperate}
+              value={bundleRetailDollars}
+              onChange={(e) => setBundleRetailDollars(e.target.value)}
+              className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+            />
+          </label>
+          <label className="text-xs text-slate-400">
+            Est. Shipping ({bundle.currency})
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              disabled={!canOperate}
+              value={shippingDollars}
+              onChange={(e) => setShippingDollars(e.target.value)}
+              className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+            />
+          </label>
+          <label className="text-xs text-slate-400">
+            Channel Fee (%)
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              disabled={!canOperate}
+              value={channelFeePct}
+              onChange={(e) => setChannelFeePct(e.target.value)}
+              className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+            />
+          </label>
+          <label className="text-xs text-slate-400">
+            Fixed Fee ({bundle.currency}) &amp; Floor (%)
+            <div className="mt-1 flex gap-2">
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                disabled={!canOperate}
+                value={fixedFeeDollars}
+                onChange={(e) => setFixedFeeDollars(e.target.value)}
+                className="w-1/2 rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white"
+              />
+              <input
+                type="number"
+                step="0.5"
+                min="0"
+                max="95"
+                disabled={!canOperate}
+                value={minMarginPct}
+                onChange={(e) => setMinMarginPct(e.target.value)}
+                className="w-1/2 rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white"
+              />
+            </div>
+          </label>
+          <div className="flex items-end">
+            {canOperate ? (
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+              >
+                Save Bundle Pricing
+              </button>
+            ) : null}
+          </div>
+        </form>
+      </section>
+
       {bundle.items.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-800 bg-slate-900/30 p-8 text-center">
           <p className="text-sm text-slate-300">
@@ -372,6 +840,26 @@ export function BundleDetailClient({
               label: item.label,
               quantity: item.quantity,
             };
+            const resolvedProfiles = itemProfiles[item.id] ?? [];
+            const creativeDraft = itemCreativeDrafts[item.id] ?? {
+              artworkPackageId:
+                item.creativeBinding?.placements[0]?.artworkPackageId ??
+                artworks[0]?.id ??
+                '',
+              printProfileId:
+                item.creativeBinding?.placements[0]?.printProfileId ??
+                resolvedProfiles[0]?.id ??
+                '',
+              primaryMockupAssetId:
+                item.creativeBinding?.primaryMockupAssetId ??
+                itemMockups[item.id]?.[0]?.id ??
+                null,
+            };
+            const activeItemProfile =
+              resolvedProfiles.find((p) => p.id === creativeDraft.printProfileId) ??
+              resolvedProfiles[0] ??
+              null;
+            const mockups = itemMockups[item.id] ?? [];
             const liveHref =
               `/raw-products/${encodeURIComponent(item.provider)}/${encodeURIComponent(item.catalogUid)}/${encodeURIComponent(item.externalFamilyKey)}` +
               `?country=${encodeURIComponent(bundle.country)}&currency=${encodeURIComponent(bundle.currency)}`;
@@ -405,7 +893,7 @@ export function BundleDetailClient({
                       href={liveHref}
                       className="rounded border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:border-emerald-500/60"
                     >
-                      Configure Another Variant Set →
+                      Configure Another Variant Set &rarr;
                     </Link>
                     {canOperate ? (
                       <button
@@ -421,47 +909,150 @@ export function BundleDetailClient({
                 </div>
 
                 {canOperate ? (
-                  <div className="mt-4 flex flex-wrap items-end gap-3">
-                    <label className="flex-1 text-xs text-slate-400">
-                      Item Label
-                      <input
-                        type="text"
-                        value={draft.label}
-                        onChange={(e) =>
-                          setItemEdits((prev) => ({
-                            ...prev,
-                            [item.id]: { ...draft, label: e.target.value },
-                          }))
-                        }
-                        className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
-                      />
-                    </label>
-                    <label className="w-24 text-xs text-slate-400">
-                      Quantity
-                      <input
-                        type="number"
-                        min={1}
-                        value={draft.quantity}
-                        onChange={(e) =>
-                          setItemEdits((prev) => ({
-                            ...prev,
-                            [item.id]: {
-                              ...draft,
-                              quantity: Math.max(1, Number(e.target.value) || 1),
-                            },
-                          }))
-                        }
-                        className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() => void handleSaveItemMeta(item)}
-                      className="rounded bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700 disabled:opacity-50"
-                    >
-                      Update Item
-                    </button>
+                  <div className="mt-4 space-y-4">
+                    <div className="flex flex-wrap items-end gap-3">
+                      <label className="flex-1 text-xs text-slate-400">
+                        Item Label
+                        <input
+                          type="text"
+                          value={draft.label}
+                          onChange={(e) =>
+                            setItemEdits((prev) => ({
+                              ...prev,
+                              [item.id]: { ...draft, label: e.target.value },
+                            }))
+                          }
+                          className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                        />
+                      </label>
+                      <label className="w-24 text-xs text-slate-400">
+                        Quantity
+                        <input
+                          type="number"
+                          min={1}
+                          value={draft.quantity}
+                          onChange={(e) =>
+                            setItemEdits((prev) => ({
+                              ...prev,
+                              [item.id]: {
+                                ...draft,
+                                quantity: Math.max(1, Number(e.target.value) || 1),
+                              },
+                            }))
+                          }
+                          className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void handleSaveItemMeta(item)}
+                        className="rounded bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700 disabled:opacity-50"
+                      >
+                        Update Item
+                      </button>
+                    </div>
+
+                    <div className="rounded-lg border border-slate-800 bg-slate-950/50 p-3">
+                      <p className="text-xs font-semibold text-slate-300">
+                        Item Artwork &amp; Mockups
+                      </p>
+                      <div className="mt-2 grid gap-3 sm:grid-cols-4">
+                        <select
+                          value={creativeDraft.artworkPackageId}
+                          onChange={(e) =>
+                            setItemCreativeDrafts((prev) => ({
+                              ...prev,
+                              [item.id]: {
+                                ...creativeDraft,
+                                artworkPackageId: e.target.value,
+                              },
+                            }))
+                          }
+                          className="rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-white"
+                        >
+                          <option value="">Select artwork...</option>
+                          {artworks.map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.title}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          value={creativeDraft.printProfileId}
+                          onChange={(e) =>
+                            setItemCreativeDrafts((prev) => ({
+                              ...prev,
+                              [item.id]: {
+                                ...creativeDraft,
+                                printProfileId: e.target.value,
+                              },
+                            }))
+                          }
+                          className="rounded border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-white"
+                        >
+                          <option value="">Select print profile...</option>
+                          {resolvedProfiles.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleGenerateItemMockups(item)}
+                          className="rounded bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-50"
+                        >
+                          Generate Mockups
+                        </button>
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void handleSaveItemCreative(item)}
+                          className="rounded bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                        >
+                          Save Item Creative
+                        </button>
+                      </div>
+                      {activeItemProfile ? (
+                        <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] text-slate-400">
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                              activeItemProfile.source === 'DYNAMIC_VARIANT'
+                                ? 'bg-emerald-500/15 text-emerald-300'
+                                : 'bg-slate-800 text-slate-300'
+                            }`}
+                          >
+                            {activeItemProfile.source === 'DYNAMIC_VARIANT'
+                              ? 'Derived from Gelato Variant'
+                              : 'Category Fallback'}
+                          </span>
+                          <span>
+                            {Math.ceil(activeItemProfile.widthInches * activeItemProfile.minDpi)} &times;{' '}
+                            {Math.ceil(activeItemProfile.heightInches * activeItemProfile.minDpi)} px
+                            @ {activeItemProfile.minDpi} DPI
+                          </span>
+                          {activeItemProfile.derivationNote ? (
+                            <span className="text-slate-500">
+                              &bull; {activeItemProfile.derivationNote}
+                            </span>
+                          ) : null}
+                        </div>
+                      ) : null}
+                      {mockups.length > 0 ? (
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {mockups.map((m) => (
+                            <img
+                              key={m.id}
+                              src={`/api/creative/mockups/${encodeURIComponent(m.id)}/image`}
+                              alt={m.colorHex}
+                              className="h-16 w-16 rounded border border-slate-700 object-contain"
+                            />
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
                   </div>
                 ) : null}
 

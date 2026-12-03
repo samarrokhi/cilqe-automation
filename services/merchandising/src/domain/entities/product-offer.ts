@@ -1,10 +1,18 @@
 import { DomainError, err, ok, type Result } from '@cilqe/domain-primitives';
 import type {
   CatalogVariantPriceQuoteDto,
+  OfferCreativeBindingDto,
+  OfferPricingConfigDto,
+  OfferStatus,
   OfferVariantSnapshotDto,
   ProductOfferDto,
   ProviderId,
 } from '@cilqe/generated-types';
+import {
+  computeOfferMarginSummary,
+  hasCompleteCreativeForReview,
+  validateCreativeBinding,
+} from './pricing-margin.js';
 import {
   applyPriceQuotesToSnapshots,
   normalizeMarketCode,
@@ -41,6 +49,10 @@ export class ProductOffer {
     return this.props.id;
   }
 
+  public get status(): OfferStatus {
+    return this.props.status;
+  }
+
   public get country(): string {
     return this.props.country;
   }
@@ -75,6 +87,7 @@ export class ProductOffer {
       new ProductOffer({
         id: globalThis.crypto.randomUUID(),
         title,
+        status: 'DRAFT',
         provider: input.provider,
         catalogUid: input.catalogUid.trim(),
         externalFamilyKey: input.externalFamilyKey.trim(),
@@ -87,6 +100,9 @@ export class ProductOffer {
         familyAttributes: { ...input.familyAttributes },
         variantAxes: [...input.variantAxes],
         variants: normalizedVariants.value,
+        pricing: null,
+        marginSummary: null,
+        creativeBinding: null,
         createdBy: input.createdBy.trim() || 'unknown',
         createdAt: now,
         updatedAt: now,
@@ -97,12 +113,29 @@ export class ProductOffer {
   public static rehydrate(dto: ProductOfferDto): Result<ProductOffer> {
     const normalizedVariants = normalizeVariantSnapshots(dto.variants, dto.currency);
     if (!normalizedVariants.ok) return normalizedVariants;
+
+    let marginSummary = dto.marginSummary ?? null;
+    if (dto.pricing) {
+      const marginRes = computeOfferMarginSummary(
+        normalizedVariants.value,
+        dto.pricing,
+        dto.currency,
+      );
+      if (marginRes.ok) {
+        marginSummary = marginRes.value;
+      }
+    }
+
     return ok(
       new ProductOffer({
         ...dto,
+        status: dto.status ?? 'DRAFT',
         familyAttributes: { ...dto.familyAttributes },
         variantAxes: [...dto.variantAxes],
         variants: normalizedVariants.value,
+        pricing: dto.pricing ? structuredClone(dto.pricing) : null,
+        marginSummary,
+        creativeBinding: dto.creativeBinding ? structuredClone(dto.creativeBinding) : null,
       }),
     );
   }
@@ -123,16 +156,33 @@ export class ProductOffer {
     }
 
     let nextVariants = this.props.variants;
+    let nextStatus = this.props.status;
+    let nextMargin = this.props.marginSummary;
+
     if (input.variantUids !== undefined) {
       const pruned = pruneVariantSnapshots(this.props.variants, input.variantUids);
       if (!pruned.ok) return pruned;
       nextVariants = pruned.value;
+      nextStatus = 'DRAFT';
+
+      if (this.props.pricing) {
+        const marginRes = computeOfferMarginSummary(
+          nextVariants,
+          this.props.pricing,
+          this.props.currency,
+        );
+        if (marginRes.ok) {
+          nextMargin = marginRes.value;
+        }
+      }
     }
 
     this.props = {
       ...this.props,
       title: nextTitle,
+      status: nextStatus,
       variants: nextVariants,
+      marginSummary: nextMargin,
       updatedAt: new Date().toISOString(),
     };
     return ok(undefined);
@@ -158,14 +208,116 @@ export class ProductOffer {
       );
     }
 
+    const updatedVariants = applyPriceQuotesToSnapshots(
+      this.props.variants,
+      this.props.country,
+      this.props.currency,
+      input.quotes,
+    );
+
+    let nextMargin = this.props.marginSummary;
+    if (this.props.pricing) {
+      const marginRes = computeOfferMarginSummary(
+        updatedVariants,
+        this.props.pricing,
+        this.props.currency,
+      );
+      if (marginRes.ok) {
+        nextMargin = marginRes.value;
+      }
+    }
+
+    // Supplier base cost refresh requires re-verification before Stage 3 HITL
     this.props = {
       ...this.props,
-      variants: applyPriceQuotesToSnapshots(
-        this.props.variants,
-        this.props.country,
-        this.props.currency,
-        input.quotes,
-      ),
+      status: 'DRAFT',
+      variants: updatedVariants,
+      marginSummary: nextMargin,
+      updatedAt: new Date().toISOString(),
+    };
+    return ok(undefined);
+  }
+
+  public setPricing(config: OfferPricingConfigDto): Result<void> {
+    const normalizedConfig: OfferPricingConfigDto = {
+      strategy: config.strategy,
+      uniformRetailPriceCents: config.uniformRetailPriceCents,
+      variantRetailPrices: { ...config.variantRetailPrices },
+      estimatedShippingCents: config.estimatedShippingCents,
+      channelFeeBps: config.channelFeeBps,
+      fixedChannelFeeCents: config.fixedChannelFeeCents,
+      targetMinMarginBps: config.targetMinMarginBps,
+    };
+    const marginRes = computeOfferMarginSummary(
+      this.props.variants,
+      normalizedConfig,
+      this.props.currency,
+    );
+    if (!marginRes.ok) return marginRes;
+
+    this.props = {
+      ...this.props,
+      status: 'DRAFT',
+      pricing: normalizedConfig,
+      marginSummary: marginRes.value,
+      updatedAt: new Date().toISOString(),
+    };
+    return ok(undefined);
+  }
+
+  public setCreativeBinding(binding: OfferCreativeBindingDto): Result<void> {
+    const validated = validateCreativeBinding(binding);
+    if (!validated.ok) return validated;
+
+    this.props = {
+      ...this.props,
+      status: 'DRAFT',
+      creativeBinding: validated.value,
+      updatedAt: new Date().toISOString(),
+    };
+    return ok(undefined);
+  }
+
+  public transitionStatus(nextStatus: OfferStatus): Result<void> {
+    if (nextStatus === 'DRAFT') {
+      this.props = {
+        ...this.props,
+        status: 'DRAFT',
+        updatedAt: new Date().toISOString(),
+      };
+      return ok(undefined);
+    }
+
+    if (!this.props.pricing || !this.props.marginSummary) {
+      return err(
+        new DomainError(
+          'MARGIN_BELOW_FLOOR',
+          'Retail pricing must be configured before marking Ready for Review.',
+        ),
+      );
+    }
+
+    if (!this.props.marginSummary.allVariantsMeetFloor) {
+      return err(
+        new DomainError(
+          'MARGIN_BELOW_FLOOR',
+          `Minimum gross margin (${this.props.marginSummary.minMarginBps} bps) is below floor (${this.props.marginSummary.targetMinMarginBps} bps).`,
+        ),
+      );
+    }
+
+    if (!hasCompleteCreativeForReview(this.props.creativeBinding)) {
+      return err(
+        new DomainError(
+          'CREATIVE_BINDING_INCOMPLETE',
+          'A default artwork placement and primary mockup are required before marking Ready for Review.',
+        ),
+      );
+    }
+
+    this.props = {
+      ...this.props,
+      status: 'READY_FOR_REVIEW',
       updatedAt: new Date().toISOString(),
     };
     return ok(undefined);

@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: Merchandising Service API
-  version: 0.1.0
-  description: Curated Single Product Offers and market-locked Product Bundles with self-contained variant snapshots.
+  version: 0.2.0
+  description: Curated Single Product Offers and market-locked Product Bundles with self-contained variant snapshots, retail pricing, margin guardrails, and creative bindings.
 paths:
   /health:
     get:
@@ -252,6 +252,153 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Offer not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/offers/{id}/pricing:
+    put:
+      operationId: updateProductOfferPricing
+      summary: Set uniform or per-variant retail pricing and compute gross margin summary
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OfferPricingConfigDto'
+      responses:
+        '200':
+          description: Updated offer with computed marginSummary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductOfferDto'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Offer not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/offers/{id}/creative:
+    put:
+      operationId: updateProductOfferCreative
+      summary: Bind validated artwork placements and rendered mockup asset IDs to an offer
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OfferCreativeBindingDto'
+      responses:
+        '200':
+          description: Updated offer with creativeBinding
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductOfferDto'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Offer not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/offers/{id}/status:
+    post:
+      operationId: transitionProductOfferStatus
+      summary: Transition offer status between DRAFT and READY_FOR_REVIEW (enforcing margin floor and creative completeness)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransitionOfferStatusRequest'
+      responses:
+        '200':
+          description: Updated offer status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductOfferDto'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Offer not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Margin floor or creative binding requirement not met
           content:
             application/json:
               schema:
@@ -628,6 +775,158 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /v1/bundles/{id}/pricing:
+    put:
+      operationId: updateProductBundlePricing
+      summary: Set bundle retail pricing and compute worst-case gross margin summary
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BundlePricingConfigDto'
+      responses:
+        '200':
+          description: Updated bundle with computed marginSummary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductBundleDto'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Bundle not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/bundles/{id}/items/{itemId}/creative:
+    put:
+      operationId: updateProductBundleItemCreative
+      summary: Bind validated artwork placements and rendered mockup asset IDs to a bundle line item
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: itemId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OfferCreativeBindingDto'
+      responses:
+        '200':
+          description: Updated bundle
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductBundleDto'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Bundle or item not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/bundles/{id}/status:
+    post:
+      operationId: transitionProductBundleStatus
+      summary: Transition bundle status between DRAFT and READY_FOR_REVIEW (enforcing margin floor and per-item creative completeness)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TransitionOfferStatusRequest'
+      responses:
+        '200':
+          description: Updated bundle status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductBundleDto'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Bundle not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Margin floor, empty bundle, or creative binding requirement not met
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 components:
   schemas:
     ProviderId:
@@ -707,12 +1006,162 @@ components:
         priceFetchedAt:
           type: string
           format: date-time
+    OfferStatus:
+      type: string
+      enum: [DRAFT, READY_FOR_REVIEW]
+    OfferPricingStrategy:
+      type: string
+      enum: [UNIFORM, PER_VARIANT]
+    PrintPlacement:
+      type: string
+      enum: [default, back, sleeve_left, sleeve_right, neck_outer, neck_inner]
+    OfferPricingConfigDto:
+      type: object
+      additionalProperties: false
+      required:
+        - strategy
+        - uniformRetailPriceCents
+        - variantRetailPrices
+        - estimatedShippingCents
+        - channelFeeBps
+        - fixedChannelFeeCents
+        - targetMinMarginBps
+      properties:
+        strategy: { $ref: '#/components/schemas/OfferPricingStrategy' }
+        uniformRetailPriceCents: { type: [integer, 'null'] }
+        variantRetailPrices:
+          type: object
+          additionalProperties: { type: integer }
+        estimatedShippingCents: { type: integer }
+        channelFeeBps: { type: integer }
+        fixedChannelFeeCents: { type: integer }
+        targetMinMarginBps: { type: integer }
+    VariantMarginDto:
+      type: object
+      additionalProperties: false
+      required:
+        - externalProductUid
+        - retailPriceCents
+        - unitCostCents
+        - estimatedShippingCents
+        - channelFeeCents
+        - netProfitCents
+        - grossMarginBps
+        - meetsFloor
+      properties:
+        externalProductUid: { type: string }
+        retailPriceCents: { type: integer }
+        unitCostCents: { type: integer }
+        estimatedShippingCents: { type: integer }
+        channelFeeCents: { type: integer }
+        netProfitCents: { type: integer }
+        grossMarginBps: { type: integer }
+        meetsFloor: { type: boolean }
+    MarginSummaryDto:
+      type: object
+      additionalProperties: false
+      required:
+        - currency
+        - targetMinMarginBps
+        - minMarginBps
+        - maxMarginBps
+        - minNetProfitCents
+        - maxNetProfitCents
+        - allVariantsMeetFloor
+        - variants
+      properties:
+        currency: { type: string }
+        targetMinMarginBps: { type: integer }
+        minMarginBps: { type: integer }
+        maxMarginBps: { type: integer }
+        minNetProfitCents: { type: integer }
+        maxNetProfitCents: { type: integer }
+        allVariantsMeetFloor: { type: boolean }
+        variants:
+          type: array
+          items: { $ref: '#/components/schemas/VariantMarginDto' }
+    OfferPlacementBindingDto:
+      type: object
+      additionalProperties: false
+      required:
+        - placement
+        - printProfileId
+        - artworkPackageId
+        - artworkContentHash
+        - xOffsetPx
+        - yOffsetPx
+        - scale
+      properties:
+        placement: { $ref: '#/components/schemas/PrintPlacement' }
+        printProfileId: { type: string }
+        artworkPackageId: { type: string }
+        artworkContentHash: { type: string }
+        xOffsetPx: { type: integer }
+        yOffsetPx: { type: integer }
+        scale: { type: number }
+    OfferCreativeBindingDto:
+      type: object
+      additionalProperties: false
+      required: [placements, mockupAssetIds, primaryMockupAssetId]
+      properties:
+        placements:
+          type: array
+          items: { $ref: '#/components/schemas/OfferPlacementBindingDto' }
+        mockupAssetIds:
+          type: array
+          items: { type: string }
+        primaryMockupAssetId: { type: [string, 'null'] }
+    BundlePricingConfigDto:
+      type: object
+      additionalProperties: false
+      required:
+        - bundleRetailPriceCents
+        - estimatedShippingCents
+        - channelFeeBps
+        - fixedChannelFeeCents
+        - targetMinMarginBps
+      properties:
+        bundleRetailPriceCents: { type: integer }
+        estimatedShippingCents: { type: integer }
+        channelFeeBps: { type: integer }
+        fixedChannelFeeCents: { type: integer }
+        targetMinMarginBps: { type: integer }
+    BundleMarginSummaryDto:
+      type: object
+      additionalProperties: false
+      required:
+        - currency
+        - targetMinMarginBps
+        - bundleRetailPriceCents
+        - worstCaseUnitCostCents
+        - estimatedShippingCents
+        - channelFeeCents
+        - worstCaseNetProfitCents
+        - worstCaseGrossMarginBps
+        - meetsFloor
+      properties:
+        currency: { type: string }
+        targetMinMarginBps: { type: integer }
+        bundleRetailPriceCents: { type: integer }
+        worstCaseUnitCostCents: { type: integer }
+        estimatedShippingCents: { type: integer }
+        channelFeeCents: { type: integer }
+        worstCaseNetProfitCents: { type: integer }
+        worstCaseGrossMarginBps: { type: integer }
+        meetsFloor: { type: boolean }
+    TransitionOfferStatusRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { $ref: '#/components/schemas/OfferStatus' }
     ProductOfferDto:
       type: object
       additionalProperties: false
       required:
         - id
         - title
+        - status
         - provider
         - catalogUid
         - externalFamilyKey
@@ -725,6 +1174,9 @@ components:
         - familyAttributes
         - variantAxes
         - variants
+        - pricing
+        - marginSummary
+        - creativeBinding
         - createdBy
         - createdAt
         - updatedAt
@@ -733,6 +1185,8 @@ components:
           type: string
         title:
           type: string
+        status:
+          $ref: '#/components/schemas/OfferStatus'
         provider:
           $ref: '#/components/schemas/ProviderId'
         catalogUid:
@@ -763,6 +1217,18 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/OfferVariantSnapshotDto'
+        pricing:
+          oneOf:
+            - $ref: '#/components/schemas/OfferPricingConfigDto'
+            - type: 'null'
+        marginSummary:
+          oneOf:
+            - $ref: '#/components/schemas/MarginSummaryDto'
+            - type: 'null'
+        creativeBinding:
+          oneOf:
+            - $ref: '#/components/schemas/OfferCreativeBindingDto'
+            - type: 'null'
         createdBy:
           type: string
         createdAt:
@@ -877,6 +1343,7 @@ components:
         - familyAttributes
         - variantAxes
         - variants
+        - creativeBinding
         - createdAt
         - updatedAt
       properties:
@@ -916,6 +1383,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/OfferVariantSnapshotDto'
+        creativeBinding:
+          oneOf:
+            - $ref: '#/components/schemas/OfferCreativeBindingDto'
+            - type: 'null'
         createdAt:
           type: string
           format: date-time
@@ -925,12 +1396,14 @@ components:
     ProductBundleDto:
       type: object
       additionalProperties: false
-      required: [id, title, country, currency, items, createdBy, createdAt, updatedAt]
+      required: [id, title, status, country, currency, items, pricing, marginSummary, createdBy, createdAt, updatedAt]
       properties:
         id:
           type: string
         title:
           type: string
+        status:
+          $ref: '#/components/schemas/OfferStatus'
         country:
           type: string
         currency:
@@ -939,6 +1412,14 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ProductBundleItemDto'
+        pricing:
+          oneOf:
+            - $ref: '#/components/schemas/BundlePricingConfigDto'
+            - type: 'null'
+        marginSummary:
+          oneOf:
+            - $ref: '#/components/schemas/BundleMarginSummaryDto'
+            - type: 'null'
         createdBy:
           type: string
         createdAt:

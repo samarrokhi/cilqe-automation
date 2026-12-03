@@ -55,7 +55,7 @@ describe('Architecture & Clean-DDD Fitness Tests', () => {
 
   it('catches intentional Clean Arch, cross-service, and ACL violations in negative fixtures', () => {
     const res = runDepcruiseJson(['tests/architecture/negative-fixtures/services']);
-    expect(res.report.summary.error).toBeGreaterThanOrEqual(3);
+    expect(res.report.summary.error).toBeGreaterThanOrEqual(4);
 
     const ruleNames = new Set(
       (res.report.summary.violations as Array<{ rule: { name: string } }>).map((v) => v.rule.name),
@@ -63,6 +63,28 @@ describe('Architecture & Clean-DDD Fitness Tests', () => {
     expect(ruleNames.has('domain-no-outer-layers')).toBe(true);
     expect(ruleNames.has('no-cross-service-imports')).toBe(true);
     expect(ruleNames.has('acl-isolation')).toBe(true);
+
+    const violations = res.report.summary.violations as Array<{
+      from: string;
+      to: string;
+      rule: { name: string };
+    }>;
+    expect(
+      violations.some(
+        (v) =>
+          v.from.includes('bad-genai-leak') &&
+          v.to.includes('@google/genai') &&
+          v.rule.name === 'acl-isolation',
+      ),
+    ).toBe(true);
+    expect(
+      violations.some(
+        (v) =>
+          v.from.includes('bad-genai-leak') &&
+          v.to.includes('sharp') &&
+          v.rule.name === 'acl-isolation',
+      ),
+    ).toBe(true);
 
     // Also verify default err output exits non-zero on violations
     let errStatus = 0;

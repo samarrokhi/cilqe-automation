@@ -1,10 +1,18 @@
 import { DomainError, err, ok, type Result } from '@cilqe/domain-primitives';
 import type {
   AddBundleItemRequest,
+  BundlePricingConfigDto,
   CatalogVariantPriceQuoteDto,
+  OfferCreativeBindingDto,
+  OfferStatus,
   ProductBundleDto,
   ProductBundleItemDto,
 } from '@cilqe/generated-types';
+import {
+  computeBundleMarginSummary,
+  hasCompleteCreativeForReview,
+  validateCreativeBinding,
+} from './pricing-margin.js';
 import {
   applyPriceQuotesToSnapshots,
   normalizeMarketCode,
@@ -34,6 +42,10 @@ export class ProductBundle {
     return this.props.id;
   }
 
+  public get status(): OfferStatus {
+    return this.props.status;
+  }
+
   public get country(): string {
     return this.props.country;
   }
@@ -61,9 +73,12 @@ export class ProductBundle {
     const bundle = new ProductBundle({
       id: globalThis.crypto.randomUUID(),
       title,
+      status: 'DRAFT',
       country: market.value.country,
       currency: market.value.currency,
       items: [],
+      pricing: null,
+      marginSummary: null,
       createdBy: input.createdBy.trim() || 'unknown',
       createdAt: now,
       updatedAt: now,
@@ -95,13 +110,22 @@ export class ProductBundle {
         familyAttributes: { ...item.familyAttributes },
         variantAxes: [...item.variantAxes],
         variants: variantsRes.value,
+        creativeBinding: item.creativeBinding ? structuredClone(item.creativeBinding) : null,
       });
     }
     items.sort((a, b) => a.position - b.position);
+
+    const marginSummary = dto.pricing
+      ? computeBundleMarginSummary(items, dto.pricing, dto.currency)
+      : (dto.marginSummary ?? null);
+
     return ok(
       new ProductBundle({
         ...dto,
+        status: dto.status ?? 'DRAFT',
         items,
+        pricing: dto.pricing ? structuredClone(dto.pricing) : null,
+        marginSummary,
       }),
     );
   }
@@ -147,7 +171,10 @@ export class ProductBundle {
     const label = (input.label ?? input.familyName).trim();
     if (!label || label.length > 200) {
       return err(
-        new DomainError('INVALID_LABEL', 'Bundle item label must be between 1 and 200 characters.'),
+        new DomainError(
+          'INVALID_LABEL',
+          'Bundle item label must be between 1 and 200 characters.',
+        ),
       );
     }
 
@@ -179,13 +206,21 @@ export class ProductBundle {
       familyAttributes: { ...input.familyAttributes },
       variantAxes: [...input.variantAxes],
       variants: normalizedVariants.value,
+      creativeBinding: null,
       createdAt: now,
       updatedAt: now,
     };
 
+    const nextItems = [...this.props.items, item];
+    const nextMargin = this.props.pricing
+      ? computeBundleMarginSummary(nextItems, this.props.pricing, this.props.currency)
+      : this.props.marginSummary;
+
     this.props = {
       ...this.props,
-      items: [...this.props.items, item],
+      status: 'DRAFT',
+      items: nextItems,
+      marginSummary: nextMargin,
       updatedAt: now,
     };
     return ok(item);
@@ -245,9 +280,15 @@ export class ProductBundle {
 
     const nextItems = [...this.props.items];
     nextItems[idx] = updatedItem;
+    const nextMargin = this.props.pricing
+      ? computeBundleMarginSummary(nextItems, this.props.pricing, this.props.currency)
+      : this.props.marginSummary;
+
     this.props = {
       ...this.props,
+      status: 'DRAFT',
       items: nextItems,
+      marginSummary: nextMargin,
       updatedAt: now,
     };
     return ok(undefined);
@@ -265,9 +306,15 @@ export class ProductBundle {
       .filter((i) => i.id !== itemId)
       .map((item, position) => ({ ...item, position }));
 
+    const nextMargin = this.props.pricing
+      ? computeBundleMarginSummary(remaining, this.props.pricing, this.props.currency)
+      : this.props.marginSummary;
+
     this.props = {
       ...this.props,
+      status: 'DRAFT',
       items: remaining,
+      marginSummary: nextMargin,
       updatedAt: new Date().toISOString(),
     };
     return ok(undefined);
@@ -294,19 +341,136 @@ export class ProductBundle {
     }
 
     const now = new Date().toISOString();
+    const nextItems = this.props.items.map((item) => ({
+      ...item,
+      variants: applyPriceQuotesToSnapshots(
+        item.variants,
+        this.props.country,
+        this.props.currency,
+        input.quotes,
+      ),
+      updatedAt: now,
+    }));
+
+    const nextMargin = this.props.pricing
+      ? computeBundleMarginSummary(nextItems, this.props.pricing, this.props.currency)
+      : this.props.marginSummary;
+
     this.props = {
       ...this.props,
-      items: this.props.items.map((item) => ({
-        ...item,
-        variants: applyPriceQuotesToSnapshots(
-          item.variants,
-          this.props.country,
-          this.props.currency,
-          input.quotes,
-        ),
-        updatedAt: now,
-      })),
+      status: 'DRAFT',
+      items: nextItems,
+      marginSummary: nextMargin,
       updatedAt: now,
+    };
+    return ok(undefined);
+  }
+
+  public setPricing(config: BundlePricingConfigDto): Result<void> {
+    const normalized: BundlePricingConfigDto = {
+      bundleRetailPriceCents: config.bundleRetailPriceCents,
+      estimatedShippingCents: config.estimatedShippingCents,
+      channelFeeBps: config.channelFeeBps,
+      fixedChannelFeeCents: config.fixedChannelFeeCents,
+      targetMinMarginBps: config.targetMinMarginBps,
+    };
+    const marginSummary = computeBundleMarginSummary(
+      this.props.items,
+      normalized,
+      this.props.currency,
+    );
+    this.props = {
+      ...this.props,
+      status: 'DRAFT',
+      pricing: normalized,
+      marginSummary,
+      updatedAt: new Date().toISOString(),
+    };
+    return ok(undefined);
+  }
+
+  public setItemCreativeBinding(
+    itemId: string,
+    binding: OfferCreativeBindingDto,
+  ): Result<void> {
+    const idx = this.props.items.findIndex((i) => i.id === itemId);
+    if (idx === -1) {
+      return err(
+        new DomainError('BUNDLE_ITEM_NOT_FOUND', `Bundle item ${itemId} was not found.`),
+      );
+    }
+    const validated = validateCreativeBinding(binding);
+    if (!validated.ok) return validated;
+
+    const now = new Date().toISOString();
+    const nextItems = [...this.props.items];
+    nextItems[idx] = {
+      ...nextItems[idx]!,
+      creativeBinding: validated.value,
+      updatedAt: now,
+    };
+
+    this.props = {
+      ...this.props,
+      status: 'DRAFT',
+      items: nextItems,
+      updatedAt: now,
+    };
+    return ok(undefined);
+  }
+
+  public transitionStatus(nextStatus: OfferStatus): Result<void> {
+    if (nextStatus === 'DRAFT') {
+      this.props = {
+        ...this.props,
+        status: 'DRAFT',
+        updatedAt: new Date().toISOString(),
+      };
+      return ok(undefined);
+    }
+
+    if (this.props.items.length === 0) {
+      return err(
+        new DomainError(
+          'BUNDLE_EMPTY',
+          'Bundle must contain at least one item before marking Ready for Review.',
+        ),
+      );
+    }
+
+    if (!this.props.pricing || !this.props.marginSummary) {
+      return err(
+        new DomainError(
+          'MARGIN_BELOW_FLOOR',
+          'Bundle retail pricing must be configured before marking Ready for Review.',
+        ),
+      );
+    }
+
+    if (!this.props.marginSummary.meetsFloor) {
+      return err(
+        new DomainError(
+          'MARGIN_BELOW_FLOOR',
+          `Worst-case bundle gross margin (${this.props.marginSummary.worstCaseGrossMarginBps} bps) is below floor (${this.props.marginSummary.targetMinMarginBps} bps).`,
+        ),
+      );
+    }
+
+    for (const item of this.props.items) {
+      if (!hasCompleteCreativeForReview(item.creativeBinding)) {
+        return err(
+          new DomainError(
+            'CREATIVE_BINDING_INCOMPLETE',
+            `Bundle item "${item.label}" requires a default artwork placement and primary mockup.`,
+          ),
+        );
+      }
+    }
+
+    this.props = {
+      ...this.props,
+      status: 'READY_FOR_REVIEW',
+      updatedAt: new Date().toISOString(),
     };
     return ok(undefined);
   }

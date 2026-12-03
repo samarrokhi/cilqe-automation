@@ -16,7 +16,83 @@ import type {
   ProviderCatalogDetailDto,
   ProviderCatalogSummaryDto,
 } from '@cilqe/generated-types';
-import { inferBlankCategory } from './gelato-template.mapper.js';
+import { ProviderAdapterError } from '../../../domain/ports/provider-catalog.adapter.js';
+
+export interface GelatoProductPriceEntryPayload {
+  readonly productUid?: string;
+  readonly country: string;
+  readonly currency: string;
+  readonly quantity: number;
+  readonly price: number;
+}
+
+export interface NormalizedMarketPrice {
+  readonly externalProductUid: string;
+  readonly country: string;
+  readonly currency: string;
+  readonly unitCostCents: number;
+}
+
+export function inferBlankCategory(hints: readonly string[]): BlankCategory {
+  const joined = hints.join(' ').toLowerCase();
+  if (/\bmugs?\b|ceramic|porcelain|enamel|drinkware/.test(joined)) return 'mug';
+  if (/t-?shirts?|\btees?\b|crewneck|v-?neck|\bpolo\b|tank-?tops?|long-?sleeves?/.test(joined)) {
+    return 't-shirt';
+  }
+  if (/hoodies?|sweatshirts?/.test(joined)) return 'hoodie';
+  if (/posters?|canvas|fine[-_\s]?art|framed/.test(joined)) return 'poster';
+  if (/totes?|tote[-_\s]?bags?/.test(joined)) return 'tote';
+  if (/phone[-_\s]?cases?|iphone|samsung/.test(joined)) return 'phone-case';
+  if (/pillows?|cushions?/.test(joined)) return 'pillow';
+  return 'uncategorized';
+}
+
+export function mapGelatoPricesResponse(
+  externalProductUid: string,
+  entries: readonly GelatoProductPriceEntryPayload[],
+  expectedCountry: string,
+  expectedCurrency: string,
+): NormalizedMarketPrice {
+  if (!Array.isArray(entries) || entries.length === 0) {
+    throw new ProviderAdapterError(
+      'INVALID_PROVIDER_PRICE',
+      `Gelato returned empty price list for product ${externalProductUid}.`,
+      false,
+      422,
+    );
+  }
+
+  const normalizedCountry = expectedCountry.trim().toUpperCase();
+  const normalizedCurrency = expectedCurrency.trim().toUpperCase();
+
+  const sorted = [...entries].sort((a, b) => a.quantity - b.quantity);
+  const chosen = sorted.find((e) => e.quantity === 1) ?? sorted[0];
+  if (!chosen || !Number.isFinite(chosen.price) || chosen.price < 0) {
+    throw new ProviderAdapterError(
+      'INVALID_PROVIDER_PRICE',
+      `Gelato price entry invalid for product ${externalProductUid}.`,
+      false,
+      422,
+    );
+  }
+
+  const actualCurrency = chosen.currency.trim().toUpperCase();
+  if (actualCurrency !== normalizedCurrency) {
+    throw new ProviderAdapterError(
+      'CURRENCY_MISMATCH',
+      `Expected ${normalizedCurrency} for ${externalProductUid}, received ${actualCurrency}.`,
+      false,
+      422,
+    );
+  }
+
+  return {
+    externalProductUid,
+    country: normalizedCountry,
+    currency: normalizedCurrency,
+    unitCostCents: Math.round(chosen.price * 100),
+  };
+}
 
 export interface GelatoCatalogSummaryPayload {
   readonly catalogUid: string;

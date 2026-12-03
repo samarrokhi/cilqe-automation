@@ -1,14 +1,8 @@
 # Shopify & Gelato API Quirks Reference
 
 ## Gelato
-- **Auth & Subdomains:** All Gelato requests use header `X-API-KEY: <key>`. Template endpoints live under `https://ecommerce.gelatoapis.com/v1/` while catalog & pricing endpoints live under `https://product.gelatoapis.com/v3/`.
-- **Hybrid Template Ingestion:**
-  - `GET https://ecommerce.gelatoapis.com/v1/templates/{templateId}` returns `templateName`, `title`, `description`, temporary S3 `previewUrl`, and `variants[]` (each with `id`, `productUid`, `variantOptions`, and `imagePlaceholders[]` containing `name`, `printArea`, `width`, `height`), **without** unit manufacturing cost.
-  - Note: Gelato Ecommerce API has no bulk list-all-templates endpoint; operators provide `templateId`(s) for on-demand ingestion.
-  - Enrich unit base cost via `GET https://product.gelatoapis.com/v3/products/{productUid}/prices?country={country}&currency={currency}`, deduplicating requests per unique `productUid` and selecting the `quantity === 1` tier (`Math.round(price * 100)` cents).
-- **Expiring Preview URLs:** `previewUrl` links point to temporary Gelato S3 objects — always mirror into MinIO/S3 via `AssetMirrorPort` during ingestion.
-- **Product UIDs & Placeholder Names:** Persist both `variants[].id` (`externalVariantId`), `productUid`, and `imagePlaceholders[].name` (`placeholderName`, e.g., `ImageFront`), which are required downstream for `POST /v1/stores/{storeId}/products:create-from-template`.
-- **Dimensions:** Gelato `imagePlaceholders` specify `width` and `height` in millimeters (`mm`); convert via `mm / 25.4` and enforce `PrintDpi >= 300`.
+- **Auth & Subdomains:** All Gelato requests use header `X-API-KEY: <key>`. Catalog & pricing endpoints live under `https://product.gelatoapis.com/v3/`, and direct order fulfillment lives under `https://order.gelatoapis.com/v4/`.
+- **Template-Less Supply Architecture (ADR 0006):** Legacy Gelato Ecommerce Templates ingestion (`ecommerce.gelatoapis.com/v1/templates/{templateId}`) is retired because Gelato does not expose an API to create templates. Instead, source blanks via Product Catalog API v3, validate artwork against internal `PrintProfile`s in `services/creative-studio` (mapping placements to Gelato Orders v4 `files[].type`: `'default' | 'back'`), generate 2D/AI mockups in-house, publish via Shopify Admin GraphQL, and fulfill via `POST https://order.gelatoapis.com/v4/orders` using raw `productUid`s.
 - **Product Catalog API v3 (`product.gelatoapis.com/v3`):**
   - `GET /v3/catalogs` returns `{ data: Array<{ catalogUid, title, productAttributes }>, pagination }`.
   - `GET /v3/catalogs/{catalogUid}` returns `productAttributes[].values` as an array for most attributes, **except** `ProductModel`, which is an object map `{ [key]: { productAttributeValueUid, title } }` — normalize both shapes in `GelatoCatalogMapper`.

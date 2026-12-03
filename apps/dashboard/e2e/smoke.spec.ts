@@ -15,5 +15,7 @@ test('redirects unauthenticated / to /login and renders POD & Merchandising Cont
   await expect(
     page.getByRole('heading', { name: 'POD & Merchandising Control Plane' }),
   ).toBeVisible();
-  await expect(page.getByText('Classic 11oz White Ceramic Mug')).toBeVisible();
+  await expect(page.getByText('Raw POD Products')).toBeVisible();
+  await expect(page.getByRole('link', { name: /Creative Studio/i }).first()).toBeVisible();
+  await expect(page.getByText('Gelato Catalog v3 + Orders v4 Ready')).toBeVisible();
 });

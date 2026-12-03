@@ -17,26 +17,26 @@ import type {
   ProviderCatalogSummaryDto,
 } from '@cilqe/generated-types';
 import { resolveProviderConfig, type ProviderMode } from '@cilqe/observability';
-import type { ProviderCatalogAdapter } from '../../../domain/ports/provider-catalog.adapter.js';
-import { ProviderAdapterError } from '../../../domain/ports/provider-template.adapter.js';
+import {
+  ProviderAdapterError,
+  type ProviderCatalogAdapter,
+} from '../../../domain/ports/provider-catalog.adapter.js';
 import {
   computeFilteredTotalEstimated,
   mapGelatoCatalogDetailResponse,
   mapGelatoCatalogsResponse,
   mapGelatoFamilyVariantsResponse,
+  mapGelatoPricesResponse,
   mapHydratedFamilySummary,
   materializeFamilyPreview,
   mergeGelatoProductsIntoFamilyIndex,
   type GelatoCatalogDetailPayload,
   type GelatoCatalogListEnvelope,
+  type GelatoProductPriceEntryPayload,
   type GelatoRawProductPayload,
   type GelatoSearchProductsResponsePayload,
   type MutableFamilyGroup,
 } from './gelato-catalog.mapper.js';
-import {
-  mapGelatoPricesResponse,
-  type GelatoProductPriceEntryPayload,
-} from './gelato-template.mapper.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURES_DIR = path.resolve(__dirname, '../../../../fixtures');

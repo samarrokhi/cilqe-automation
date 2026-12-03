@@ -2,24 +2,25 @@
 
 All specs, contracts, database schemas, and TypeScript symbols across `cilqe-automation` MUST use these terms consistently.
 
-## Core Supply Concepts (Pipeline A)
+## Core Supply & Creative Concepts (Pipeline A)
 
-- **Blank Template (`BlankTemplate`):** A provider-agnostic physical POD product definition (e.g., 11oz ceramic mug, unisex t-shirt) identified by `(provider, externalTemplateId)`, holding `version`, canonical `contentHash`, lifecycle `status` (`DRAFT` | `ACTIVE` | `NEEDS_REVIEW` | `ARCHIVED`), mirrored `PreviewAsset` imagery, **Template Variants**, and **Print Areas**.
-- **Blank Template Revision (`BlankTemplateRevision`):** An immutable append-only snapshot and structured diff (`priceChanges`, `variantsAdded`/`Removed`, `printAreaChanges`, `breakingPrintChange`) recorded whenever a `BlankTemplate`'s `contentHash` changes.
-- **Provider ID (`ProviderId`):** Canonical identifier of an integrated POD supplier (`gelato` as the first provider), resolved behind a `ProviderTemplateAdapter` port.
-- **Provider Template Adapter (`ProviderTemplateAdapter`):** Clean Architecture domain port for fetching external blank templates and unit base costs without leaking vendor DTOs into `domain/`.
+- **Provider ID (`ProviderId`):** Canonical identifier of an integrated POD supplier (`gelato` as the first provider), resolved behind a `ProviderCatalogAdapter` port.
 - **Provider Catalog Adapter (`ProviderCatalogAdapter`):** Clean Architecture domain port for browsing external supplier catalogs, family-paginated product search (`CatalogSearchResponseDto`), cached family hydration (`HydrateCatalogFamiliesResponseDto`), live full-family variant retrieval (`CatalogFamilyVariantsResponseDto`), and chunked per-SKU base price lookups (`CatalogVariantPricesResponseDto`) without leaking vendor DTOs into `domain/`.
-- **Template Variant (`TemplateVariant`):** A purchasable configuration (e.g., `White - M`, lifecycle `ACTIVE` | `DISCONTINUED`) belonging to a `BlankTemplate`, binding `externalVariantId`, `externalProductUid` (`GelatoProductUid` for Gelato), options, per-market **Market Prices**, and variant-specific **Print Areas**.
-- **Market Price (`MarketPrice`):** A `(country, currency, unitCostCents)` cost entry attached to a `TemplateVariant`, enabling multi-region pricing without overwriting other markets.
 - **Gelato Product UID (`GelatoProductUid`):** The canonical external product identifier in Gelato's catalog API mapped via an Anti-Corruption Layer.
-- **Preview Asset (`PreviewAsset`):** A mirrored copy of a vendor blank preview image stored in MinIO/S3 by content hash (`storageKey`, `contentHash`, `mimeType`) so expiring vendor URLs never break Dashboard previews.
-- **Ingestion Run (`IngestionRun`):** A tracked batch execution (`TemplateIngestionWorkflow`) importing one or more external templates, reporting `RUNNING`, `COMPLETED`, `PARTIAL_SUCCESS`, or `FAILED` with per-template results.
 - **Catalog Family Detail (`CatalogFamilyDetail`):** Ephemeral, read-only supplier product line grouped deterministically by `(provider, externalFamilyKey)` with fixed `familyAttributes`, `variantAxes`, studio preview metadata, and paginated active `CatalogVariantDetail` items loaded on demand without database persistence.
 - **Catalog Variant Detail (`CatalogVariantDetail`):** Ephemeral, read-only supplier SKU (`externalProductUid`) inside a `CatalogFamilyDetail`, holding variant axis options, swatch `colorHex`, physical `dimensions`, `weightGrams`, `isPrintable`/`isStockable`, and fulfillment country availability (`supportedCountries`/`notSupportedCountries`).
 - **Catalog Variant Price Quote (`CatalogVariantPriceQuote`):** Ephemeral, TTL-cached base manufacturing cost quote (`externalProductUid`, `country`, `currency`, `unitCostCents`, `fetchedAt`) fetched synchronously in bounded chunks via `ProviderCatalogAdapter` (never persisted until committed into a `ProductOffer` or `ProductBundleItem`).
-- **Print Area (`PrintArea`):** A named printable surface (`front`, `back`, `wraparound`) with `placeholderName` (e.g., `ImageFront`), physical dimensions, minimum required DPI (`>= 300`), bleed margin, and safe-zone coordinates.
-- **Artwork Package (`ArtworkPackage`):** A versioned bundle of generated or batch-processed print files validated against a target `PrintArea` (DPI, color profile, aspect ratio, transparency/bleed).
-- **Product Draft (`ProductDraft`):** A candidate product combining a `BlankTemplate`, an `ArtworkPackage`, rendered multi-angle mockups, and SEO copy, awaiting HITL approval before Shopify sync.
+- **Print Placement (`PrintPlacement`):** Canonical print-area key (`default` | `back`) matching Gelato Orders API v4 `files[].type`.
+- **Print Profile (`PrintProfile`):** Internal, provider-agnostic print-surface specification owned by `services/creative-studio` (keyed by `(id, category, placement)`), defining `widthInches`, `heightInches`, `minDpi` (`>= 300`), `bleedMarginPx`, `safeMarginPx`, `requireAlpha`, and `defaultFileType` without relying on Gelato Templates.
+- **Print Area (`PrintArea`):** A named printable surface (`default`, `back`, `wraparound`) defined by a `PrintProfile` with physical dimensions, minimum required DPI (`>= 300`), bleed margin, and safe-zone coordinates.
+- **Artwork Package (`ArtworkPackage`):** A validated, content-addressed bundle of uploaded print artwork owned by `services/creative-studio`, verified via pre-flight checks against compatible `PrintProfile`s (DPI, color space, alpha transparency, bleed/safe-zone bounds) and stored immutably in MinIO/S3 by SHA-256 `contentHash`.
+- **Studio Blank Base (`StudioBlankBase`):** A curated blank studio base asset (`baseImageKey`, `tintMaskKey`, calibrated `printZone`) per `(category, view)` used by deterministic 2D mockup compositing.
+- **Mockup Asset (`MockupAsset`):** A content-addressed rendered product preview (`kind`: `STUDIO_2D` | `AI_LIFESTYLE`, `scenePreset`, `colorHex`, `view`, `contentHash`, `storageKey`, `mimeType`, `widthPx`, `heightPx`) stored in MinIO/S3.
+- **Mockup Render Job (`MockupRenderJob`):** A tracked Temporal-orchestrated rendering run (`PENDING` | `RUNNING` | `COMPLETED` | `PARTIAL_SUCCESS` | `FAILED`) producing deterministic `STUDIO_2D` composites and optional `AI_LIFESTYLE` scenes for a `ProductOffer` or `ProductBundleItem`.
+- **Product Draft (`ProductDraft`):** A candidate product combining a `READY_FOR_REVIEW` `ProductOffer` or `ProductBundle`, validated `ArtworkPackage` placement(s), rendered `MockupAsset`s, and SEO copy, awaiting HITL approval before Shopify Admin GraphQL publish and Gelato Orders v4 fulfillment.
+
+### Retired Legacy Supply Terms (Superseded by ADR 0006 / Spec 005)
+- `BlankTemplate`, `BlankTemplateRevision`, `ProviderTemplateAdapter`, `TemplateVariant`, `MarketPrice`, `PreviewAsset`, and `IngestionRun` were retired when Gelato Ecommerce Templates ingestion was replaced by direct Product Catalog v3 sourcing (`services/catalog-templates`), `services/creative-studio`, and `services/merchandising`.
 
 ## Governance, Identity & HITL Concepts
 
@@ -35,6 +36,10 @@ All specs, contracts, database schemas, and TypeScript symbols across `cilqe-aut
 - **Product Bundle (`ProductBundle`):** A persisted merchandising collection owned by `services/merchandising`, holding `title`, locked target market (`country`, `currency`), and an ordered list of `ProductBundleItem` entries sharing the same `(country, currency)`.
 - **Product Bundle Item (`ProductBundleItem`):** A line item inside a `ProductBundle`, carrying its own `id`, optional `label` (defaulting to the family title), `quantity` (`>= 1`), product family snapshot, and one or more selected `OfferVariantSnapshot` items. The same supplier product family MAY appear multiple times in a bundle as separate items (e.g., distinct color subsets).
 - **Offer Variant Snapshot (`OfferVariantSnapshot`):** A self-contained snapshot of a curated supplier SKU (`externalProductUid`, `title`, `options`, `colorHex`, `weightGrams`, `dimensions`, `supportedCountries`, `notSupportedCountries`, `unitCostCents`, `currency`, `priceFetchedAt`) stored inside a `ProductOffer` or `ProductBundleItem` without cross-service foreign keys.
+- **Offer Status (`OfferStatus`):** Lifecycle state (`DRAFT` | `READY_FOR_REVIEW`) on `ProductOffer` and `ProductBundle` governing readiness for Stage 3 HITL submission.
+- **Offer Pricing Config (`OfferPricingConfig`) / Bundle Pricing Config (`BundlePricingConfig`):** Commercial pricing configuration storing retail price strategy (`UNIFORM` | `PER_VARIANT` for offers; `bundleRetailPriceCents` for bundles), `estimatedShippingCents`, `channelFeeBps`, `fixedChannelFeeCents`, and `targetMinMarginBps`.
+- **Margin Summary (`MarginSummary`):** Server-computed profitability report on `ProductOffer` and `ProductBundle` calculating `channelFeeCents`, `netProfitCents`, `grossMarginBps`, and `allVariantsMeetFloor` against `INV-MERCH-02`.
+- **Offer Creative Binding (`OfferCreativeBinding`):** Merchandising snapshot referencing `placements[]` (`placement`, `printProfileId`, `artworkPackageId`, `artworkContentHash`, offsets/scale), `mockupAssetIds[]`, and `primaryMockupAssetId`.
 - **Merchandising Event (`MerchandisingEvent`):** A calendar milestone, seasonal holiday, or corporate date evaluated alongside POD production + shipping lead times to trigger bundle planning.
 - **Bundle Proposal (`BundleProposal`):** A curated grouping of approved Shopify products with target audience, pricing/margin guardrails, and campaign rationale.
 - **Campaign Package (`CampaignPackage`):** A multi-channel marketing bundle (landing page payload, ad copy, video scripts, channel-sized promo images) staged for final HITL approval.

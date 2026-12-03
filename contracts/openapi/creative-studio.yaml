@@ -1,0 +1,776 @@
+openapi: 3.1.0
+info:
+  title: Creative Studio Service API
+  version: 0.2.0
+  description: Print-profile registry, artwork 300+ DPI pre-flight, content-addressed MinIO/S3 storage, and hybrid 2D + Gemini lifestyle mockup generation.
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Service health check
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, service]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  service:
+                    type: string
+  /v1/print-profiles:
+    get:
+      operationId: listPrintProfiles
+      summary: List internal print-area profiles mapped to Gelato Orders v4 file types
+      parameters:
+        - name: category
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/BlankCategory'
+      responses:
+        '200':
+          description: Print profiles
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PrintProfileDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/print-profiles/resolve:
+    post:
+      operationId: resolvePrintProfiles
+      summary: Dynamically derive per-Offer or per-Bundle-Item print profiles from Gelato variant dimensions and placement codes
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolvePrintProfilesRequest'
+      responses:
+        '200':
+          description: Resolved print profiles
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResolvePrintProfilesResponseDto'
+        '400':
+          description: Invalid resolution payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/studio-bases:
+    get:
+      operationId: listStudioBlankBases
+      summary: List curated studio blank bases used for deterministic 2D mockup compositing
+      parameters:
+        - name: category
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/BlankCategory'
+      responses:
+        '200':
+          description: Studio blank bases
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/StudioBlankBaseDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/artwork-packages:
+    get:
+      operationId: listArtworkPackages
+      summary: List validated artwork packages
+      parameters:
+        - name: search
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: profileId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 24
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Paginated artwork packages
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedArtworkPackagesResponseDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      operationId: uploadArtworkPackage
+      summary: Upload and pre-flight validate artwork (PNG/JPEG/WebP) with 300+ DPI and DTG alpha checks
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                title:
+                  type: string
+                targetProfileId:
+                  type: string
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: Validated and persisted artwork package
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtworkPackageDto'
+        '200':
+          description: Idempotent replay of existing artwork package
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtworkPackageDto'
+        '400':
+          description: Invalid multipart payload or corrupt image
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Idempotency-Key conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Artwork failed pre-flight validation (DPI/alpha/bounds)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/artwork-packages/{id}:
+    get:
+      operationId: getArtworkPackage
+      summary: Get an artwork package by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Artwork package metadata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ArtworkPackageDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      operationId: deleteArtworkPackage
+      summary: Delete an artwork package metadata record
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/artwork-packages/{id}/file:
+    get:
+      operationId: getArtworkPackageFile
+      summary: Stream original validated artwork binary
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Original artwork image bytes
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/artwork-packages/{id}/thumbnail:
+    get:
+      operationId: getArtworkPackageThumbnail
+      summary: Stream WebP thumbnail for an artwork package
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: WebP thumbnail bytes
+          content:
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/mockup-jobs:
+    post:
+      operationId: createMockupRenderJob
+      summary: Start a hybrid 2D studio + optional Gemini AI lifestyle mockup render job
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMockupRenderJobRequest'
+      responses:
+        '202':
+          description: Render job accepted or idempotent replay returned
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MockupRenderJobDto'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Artwork package or print profile not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Idempotency-Key conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Artwork incompatible with target print profile or bounds invalid
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/mockup-jobs/{jobId}:
+    get:
+      operationId: getMockupRenderJob
+      summary: Get mockup render job status and per-item outcomes
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Mockup render job
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MockupRenderJobDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Job not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/mockups:
+    get:
+      operationId: listMockups
+      summary: List rendered mockup assets filtered by offerId, bundleItemId, or artworkPackageId
+      parameters:
+        - name: offerId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: bundleItemId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: artworkPackageId
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Mockup assets
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MockupAssetDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/mockups/{id}/image:
+    get:
+      operationId: getMockupImage
+      summary: Stream rendered WebP mockup image
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Mockup image bytes
+          content:
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/mockups/{id}:
+    delete:
+      operationId: deleteMockup
+      summary: Delete a rendered mockup asset record
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+components:
+  schemas:
+    BlankCategory:
+      type: string
+      enum: [mug, t-shirt, hoodie, poster, tote, phone-case, pillow, uncategorized]
+    PrintPlacement:
+      type: string
+      enum: [default, back, sleeve_left, sleeve_right, neck_outer, neck_inner]
+    PrintProfileSource:
+      type: string
+      enum: [DYNAMIC_VARIANT, CATEGORY_FALLBACK]
+    PrintProfileDto:
+      type: object
+      additionalProperties: false
+      required: [id, category, placement, name, widthInches, heightInches, minDpi, bleedMarginPx, safeMarginPx, requireAlpha, defaultFileType]
+      properties:
+        id: { type: string }
+        category: { $ref: '#/components/schemas/BlankCategory' }
+        placement: { $ref: '#/components/schemas/PrintPlacement' }
+        name: { type: string }
+        widthInches: { type: number }
+        heightInches: { type: number }
+        minDpi: { type: integer }
+        bleedMarginPx: { type: integer }
+        safeMarginPx: { type: integer }
+        requireAlpha: { type: boolean }
+        defaultFileType: { $ref: '#/components/schemas/PrintPlacement' }
+        source: { $ref: '#/components/schemas/PrintProfileSource' }
+        derivationNote: { type: string }
+    CatalogProductDimensionDto:
+      type: object
+      additionalProperties: false
+      required: [key, value, measureUnit]
+      properties:
+        key: { type: string }
+        value: { type: string }
+        measureUnit: { type: string }
+    ResolvePrintProfileVariantDto:
+      type: object
+      additionalProperties: false
+      required: [externalProductUid, dimensions]
+      properties:
+        externalProductUid: { type: string }
+        title: { type: string }
+        options:
+          type: object
+          additionalProperties: { type: string }
+        dimensions:
+          type: array
+          items: { $ref: '#/components/schemas/CatalogProductDimensionDto' }
+    ResolvePrintProfilesRequest:
+      type: object
+      additionalProperties: false
+      required: [variants]
+      properties:
+        targetId: { type: string }
+        category: { $ref: '#/components/schemas/BlankCategory' }
+        catalogUid: { type: string }
+        familyName: { type: string }
+        printPlacementLabel: { type: [string, 'null'] }
+        familyAttributes:
+          type: object
+          additionalProperties: { type: string }
+        variants:
+          type: array
+          items: { $ref: '#/components/schemas/ResolvePrintProfileVariantDto' }
+    ResolvePrintProfilesResponseDto:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/PrintProfileDto' }
+    ArtworkPreflightCheckDto:
+      type: object
+      additionalProperties: false
+      required: [profileId, passed, requiredWidthPx, requiredHeightPx, reasons]
+      properties:
+        profileId: { type: string }
+        passed: { type: boolean }
+        requiredWidthPx: { type: integer }
+        requiredHeightPx: { type: integer }
+        reasons:
+          type: array
+          items: { type: string }
+    ArtworkPackageDto:
+      type: object
+      additionalProperties: false
+      required: [id, title, contentHash, storageKey, thumbnailKey, mimeType, widthPx, heightPx, hasAlpha, colorSpace, fileSizeBytes, compatibleProfileIds, preflightChecks, uploadedBy, createdAt]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        contentHash: { type: string }
+        storageKey: { type: string }
+        thumbnailKey: { type: string }
+        mimeType: { type: string }
+        widthPx: { type: integer }
+        heightPx: { type: integer }
+        hasAlpha: { type: boolean }
+        colorSpace: { type: string }
+        fileSizeBytes: { type: integer }
+        compatibleProfileIds:
+          type: array
+          items: { type: string }
+        preflightChecks:
+          type: array
+          items: { $ref: '#/components/schemas/ArtworkPreflightCheckDto' }
+        uploadedBy: { type: string }
+        createdAt: { type: string, format: date-time }
+    PaginatedArtworkPackagesResponseDto:
+      type: object
+      additionalProperties: false
+      required: [items, total, limit, offset, hasMore]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/ArtworkPackageDto' }
+        total: { type: integer }
+        limit: { type: integer }
+        offset: { type: integer }
+        hasMore: { type: boolean }
+    StudioPrintZoneDto:
+      type: object
+      additionalProperties: false
+      required: [xPx, yPx, widthPx, heightPx, rotationDeg]
+      properties:
+        xPx: { type: integer }
+        yPx: { type: integer }
+        widthPx: { type: integer }
+        heightPx: { type: integer }
+        rotationDeg: { type: number }
+    StudioBlankBaseDto:
+      type: object
+      additionalProperties: false
+      required: [id, category, view, title, printZone, outputSizePx]
+      properties:
+        id: { type: string }
+        category: { $ref: '#/components/schemas/BlankCategory' }
+        view: { type: string }
+        title: { type: string }
+        printZone: { $ref: '#/components/schemas/StudioPrintZoneDto' }
+        outputSizePx: { type: integer }
+    MockupKind:
+      type: string
+      enum: [STUDIO_2D, AI_LIFESTYLE]
+    MockupScenePreset:
+      type: string
+      enum: [minimal-studio-model, cafe-tabletop, gallery-wall-frame, urban-streetwear]
+    MockupAssetDto:
+      type: object
+      additionalProperties: false
+      required: [id, jobId, kind, scenePreset, colorHex, view, contentHash, storageKey, mimeType, widthPx, heightPx, offerId, bundleItemId, artworkPackageId, createdAt]
+      properties:
+        id: { type: string }
+        jobId: { type: string }
+        kind: { $ref: '#/components/schemas/MockupKind' }
+        scenePreset:
+          oneOf:
+            - $ref: '#/components/schemas/MockupScenePreset'
+            - type: 'null'
+        colorHex: { type: string }
+        view: { type: string }
+        contentHash: { type: string }
+        storageKey: { type: string }
+        mimeType: { type: string }
+        widthPx: { type: integer }
+        heightPx: { type: integer }
+        offerId: { type: [string, 'null'] }
+        bundleItemId: { type: [string, 'null'] }
+        artworkPackageId: { type: string }
+        createdAt: { type: string, format: date-time }
+    MockupRenderJobStatus:
+      type: string
+      enum: [PENDING, RUNNING, COMPLETED, PARTIAL_SUCCESS, FAILED]
+    MockupRenderTargetType:
+      type: string
+      enum: [OFFER, BUNDLE_ITEM]
+    MockupRenderItemResultDto:
+      type: object
+      additionalProperties: false
+      required: [kind, colorHex, view, scenePreset, outcome, mockupAssetId, errorCode, errorMessage]
+      properties:
+        kind: { $ref: '#/components/schemas/MockupKind' }
+        colorHex: { type: string }
+        view: { type: string }
+        scenePreset:
+          oneOf:
+            - $ref: '#/components/schemas/MockupScenePreset'
+            - type: 'null'
+        outcome: { type: string, enum: [CREATED, FAILED] }
+        mockupAssetId: { type: [string, 'null'] }
+        errorCode: { type: [string, 'null'] }
+        errorMessage: { type: [string, 'null'] }
+    CreateMockupRenderJobColorDto:
+      type: object
+      additionalProperties: false
+      required: [colorHex]
+      properties:
+        colorHex: { type: string }
+        label: { type: string }
+    CreateMockupRenderJobRequest:
+      type: object
+      additionalProperties: false
+      required: [targetType, targetId, category, artworkPackageId, printProfileId, placement, colors]
+      properties:
+        targetType: { $ref: '#/components/schemas/MockupRenderTargetType' }
+        targetId: { type: string }
+        category: { $ref: '#/components/schemas/BlankCategory' }
+        artworkPackageId: { type: string }
+        printProfileId: { type: string }
+        placement: { $ref: '#/components/schemas/PrintPlacement' }
+        colors:
+          type: array
+          items: { $ref: '#/components/schemas/CreateMockupRenderJobColorDto' }
+        views:
+          type: array
+          items: { type: string }
+        xOffsetPx: { type: integer }
+        yOffsetPx: { type: integer }
+        scale: { type: number }
+        aiScenePresets:
+          type: array
+          items: { $ref: '#/components/schemas/MockupScenePreset' }
+        printProfile: { $ref: '#/components/schemas/PrintProfileDto' }
+    MockupRenderJobDto:
+      type: object
+      additionalProperties: false
+      required: [jobId, workflowId, idempotencyKey, targetType, targetId, status, requestedBy, items, createdAt, updatedAt]
+      properties:
+        jobId: { type: string }
+        workflowId: { type: string }
+        idempotencyKey: { type: string }
+        targetType: { $ref: '#/components/schemas/MockupRenderTargetType' }
+        targetId: { type: string }
+        status: { $ref: '#/components/schemas/MockupRenderJobStatus' }
+        requestedBy: { type: string }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/MockupRenderItemResultDto' }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    ErrorResponse:
+      type: object
+      required: [code, message]
+      properties:
+        code: { type: string }
+        message: { type: string }

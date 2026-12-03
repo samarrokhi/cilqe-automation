@@ -34,19 +34,20 @@ test.describe('Dashboard Authentication, BFF Internal JWT & RBAC', () => {
     expect(sessionCookie).toBeDefined();
     expect(sessionCookie?.httpOnly).toBe(true);
 
-    // BFF forwards short-lived EdDSA JWT to catalog-templates
-    const postRes = await page.request.post('/api/catalog/providers/gelato/ingest-templates', {
-      headers: { 'idempotency-key': `e2e-auth-${Date.now()}` },
+    // BFF forwards short-lived EdDSA JWT to catalog-templates and creative-studio
+    const getRes = await page.request.get('/api/catalog/providers/gelato/catalogs');
+    expect(getRes.status()).toBe(200);
+
+    const postRes = await page.request.post('/api/catalog/providers/gelato/prices', {
       data: {
-        templateIds: ['gelato-tpl-mug-11oz'],
-        country: 'US',
-        currency: 'USD',
+        productUids: [
+          'apparel_product_gca_t-shirt_gsc_longsleeve-crew_gcu_unisex_gqa_organic_gsi_xxs_gco_black_gpr_4-0_stanley-stella_sttu200',
+        ],
+        country: 'DE',
+        currency: 'EUR',
       },
     });
-    expect(postRes.status()).toBe(202);
-
-    const getRes = await page.request.get('/api/catalog/blank-templates');
-    expect(getRes.status()).toBe(200);
+    expect(postRes.status()).toBe(200);
 
     // Operator cannot access /admin/users
     await page.goto('/admin/users');
@@ -60,19 +61,21 @@ test.describe('Dashboard Authentication, BFF Internal JWT & RBAC', () => {
     await expect(page).toHaveURL(/\/login\?next=%2F/);
   });
 
-  test('AC-06: viewer can GET /api/catalog/blank-templates (200) and receives 403 on ingest POST', async ({
+  test('AC-06: viewer can GET /api/creative/print-profiles (200) and receives 403 on live prices POST', async ({
     page,
   }) => {
     await signIn(page, 'viewer@cilqe.local', 'cilqe-viewer-dev');
     await expect(page).toHaveURL(/\/$/);
     await expect(page.getByTestId('header-user-roles')).toContainText('viewer');
 
-    const getRes = await page.request.get('/api/catalog/blank-templates');
+    const getRes = await page.request.get('/api/creative/print-profiles');
     expect(getRes.status()).toBe(200);
 
-    const postRes = await page.request.post('/api/catalog/providers/gelato/ingest-templates', {
+    const postRes = await page.request.post('/api/catalog/providers/gelato/prices', {
       data: {
-        templateIds: ['gelato-tpl-mug-11oz'],
+        productUids: ['sku-1'],
+        country: 'DE',
+        currency: 'EUR',
       },
     });
     expect(postRes.status()).toBe(403);

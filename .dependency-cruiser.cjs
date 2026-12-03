@@ -29,7 +29,7 @@ module.exports = {
         path: '(?:^|/)services/[^/]+/src/domain/',
       },
       to: {
-        path: '(?:^node:(fs|http|https|net|tls|dns|child_process|dgram)|node_modules/(?:fastify|drizzle-orm|pg|@temporalio|@shopify|@slack|@aws-sdk))',
+        path: '(?:^node:(fs|http|https|net|tls|dns|child_process|dgram)|node_modules/(?:fastify|drizzle-orm|pg|@temporalio|@shopify|@slack|@aws-sdk|@google/genai|sharp))',
       },
     },
     {
@@ -40,7 +40,7 @@ module.exports = {
         path: '(?:^|/)services/[^/]+/src/application/',
       },
       to: {
-        path: '(?:(?:^|/)services/[^/]+/src/(infrastructure|interfaces)/|node_modules/(?:fastify|drizzle-orm|pg|@shopify|@slack|@aws-sdk))',
+        path: '(?:(?:^|/)services/[^/]+/src/(infrastructure|interfaces)/|node_modules/(?:fastify|drizzle-orm|pg|@shopify|@slack|@aws-sdk|@google/genai|sharp))',
       },
     },
     {
@@ -74,7 +74,7 @@ module.exports = {
         pathNot: '(?:^|/)services/[^/]+/src/infrastructure/adapters/',
       },
       to: {
-        path: '(?:node_modules/(?:@shopify|@slack|@aws-sdk)|^(?:@shopify|@slack|@aws-sdk)/)',
+        path: '(?:node_modules/(?:@shopify|@slack|@aws-sdk|@google/genai|sharp)|^(?:@shopify|@slack|@aws-sdk|@google/genai|sharp)(?:/|$))',
       },
     },
   ],

@@ -4,26 +4,26 @@ info:
   version: 0.1.0
   description: Cross-bounded-context domain integration events for Pipeline A and Pipeline B.
 channels:
-  catalogBlankTemplateCreated:
-    address: catalog.blank-template.created
+  creativeArtworkPackageValidated:
+    address: creative.artwork-package.validated
     messages:
-      BlankTemplateCreated:
-        $ref: '#/components/messages/BlankTemplateCreated'
-  catalogBlankTemplateIngested:
-    address: catalog.blank-template.ingested
+      ArtworkPackageValidated:
+        $ref: '#/components/messages/ArtworkPackageValidated'
+  creativeMockupJobCompleted:
+    address: creative.mockup-job.completed
     messages:
-      BlankTemplateIngested:
-        $ref: '#/components/messages/BlankTemplateIngested'
-  catalogBlankTemplateRevisionRecorded:
-    address: catalog.blank-template.revision-recorded
+      MockupJobCompleted:
+        $ref: '#/components/messages/MockupJobCompleted'
+  merchandisingOfferReadyForReview:
+    address: merchandising.offer.ready-for-review
     messages:
-      BlankTemplateRevisionRecorded:
-        $ref: '#/components/messages/BlankTemplateRevisionRecorded'
-  catalogTemplateIngestionCompleted:
-    address: catalog.template-ingestion.completed
+      OfferReadyForReview:
+        $ref: '#/components/messages/OfferReadyForReview'
+  merchandisingBundleReadyForReview:
+    address: merchandising.bundle.ready-for-review
     messages:
-      TemplateIngestionCompleted:
-        $ref: '#/components/messages/TemplateIngestionCompleted'
+      BundleReadyForReview:
+        $ref: '#/components/messages/BundleReadyForReview'
   hitlProductDraftStaged:
     address: hitl.product-draft.staged
     messages:
@@ -51,117 +51,47 @@ channels:
         $ref: '#/components/messages/OperatorSessionRevoked'
 components:
   messages:
-    BlankTemplateCreated:
-      name: BlankTemplateCreated
+    ArtworkPackageValidated:
+      name: ArtworkPackageValidated
       payload:
         type: object
         additionalProperties: false
         required:
           - eventId
           - occurredAt
-          - templateId
-          - gelatoProductUid
-          - category
-        properties:
-          eventId:
-            type: string
-          occurredAt:
-            type: string
-            format: date-time
-          templateId:
-            type: string
-          gelatoProductUid:
-            type: string
-          category:
-            type: string
-    BlankTemplateIngested:
-      name: BlankTemplateIngested
-      payload:
-        type: object
-        additionalProperties: false
-        required:
-          - eventId
-          - occurredAt
-          - templateId
-          - provider
-          - externalTemplateId
-          - version
-          - variantCount
-          - isNew
-          - idempotencyKey
-        properties:
-          eventId:
-            type: string
-          occurredAt:
-            type: string
-            format: date-time
-          templateId:
-            type: string
-          provider:
-            type: string
-          externalTemplateId:
-            type: string
-          version:
-            type: integer
-          variantCount:
-            type: integer
-          isNew:
-            type: boolean
-          idempotencyKey:
-            type: string
-    BlankTemplateRevisionRecorded:
-      name: BlankTemplateRevisionRecorded
-      payload:
-        type: object
-        additionalProperties: false
-        required:
-          - eventId
-          - occurredAt
-          - templateId
-          - provider
-          - version
-          - changeSource
-          - breakingPrintChange
-          - demotedToNeedsReview
+          - artworkPackageId
           - contentHash
-          - idempotencyKey
+          - compatibleProfileIds
+          - uploadedBy
         properties:
           eventId:
             type: string
           occurredAt:
             type: string
             format: date-time
-          templateId:
+          artworkPackageId:
             type: string
-          provider:
-            type: string
-          version:
-            type: integer
-          changeSource:
-            type: string
-            enum: [INGESTION, OPERATOR_EDIT, STATUS_CHANGE]
-          breakingPrintChange:
-            type: boolean
-          demotedToNeedsReview:
-            type: boolean
           contentHash:
             type: string
-          idempotencyKey:
+          compatibleProfileIds:
+            type: array
+            items:
+              type: string
+          uploadedBy:
             type: string
-    TemplateIngestionCompleted:
-      name: TemplateIngestionCompleted
+    MockupJobCompleted:
+      name: MockupJobCompleted
       payload:
         type: object
         additionalProperties: false
         required:
           - eventId
           - occurredAt
-          - runId
-          - provider
+          - jobId
+          - targetType
+          - targetId
           - status
           - createdCount
-          - updatedCount
-          - unchangedCount
           - failedCount
           - idempotencyKey
         properties:
@@ -170,23 +100,80 @@ components:
           occurredAt:
             type: string
             format: date-time
-          runId:
+          jobId:
             type: string
-          provider:
+          targetType:
+            type: string
+            enum: [OFFER, BUNDLE_ITEM]
+          targetId:
             type: string
           status:
             type: string
             enum: [COMPLETED, PARTIAL_SUCCESS, FAILED]
           createdCount:
             type: integer
-          updatedCount:
-            type: integer
-          unchangedCount:
-            type: integer
           failedCount:
             type: integer
           idempotencyKey:
             type: string
+    OfferReadyForReview:
+      name: OfferReadyForReview
+      payload:
+        type: object
+        additionalProperties: false
+        required:
+          - eventId
+          - occurredAt
+          - offerId
+          - country
+          - currency
+          - minMarginBps
+          - primaryMockupAssetId
+        properties:
+          eventId:
+            type: string
+          occurredAt:
+            type: string
+            format: date-time
+          offerId:
+            type: string
+          country:
+            type: string
+          currency:
+            type: string
+          minMarginBps:
+            type: integer
+          primaryMockupAssetId:
+            type: string
+    BundleReadyForReview:
+      name: BundleReadyForReview
+      payload:
+        type: object
+        additionalProperties: false
+        required:
+          - eventId
+          - occurredAt
+          - bundleId
+          - country
+          - currency
+          - worstCaseGrossMarginBps
+          - itemCount
+        properties:
+          eventId:
+            type: string
+          occurredAt:
+            type: string
+            format: date-time
+          bundleId:
+            type: string
+          country:
+            type: string
+          currency:
+            type: string
+          worstCaseGrossMarginBps:
+            type: integer
+          itemCount:
+            type: integer
     ProductDraftStaged:
       name: ProductDraftStaged
       payload:

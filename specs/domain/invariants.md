@@ -7,14 +7,14 @@ These non-negotiable business laws apply across all services, Temporal workflows
 - **INV-HITL-02:** Editing copy, artwork, or placement on a `ReviewItem` increments `ReviewVersion` and invalidates any prior approval.
 - **INV-HITL-03:** Slack interactive payloads must verify the Slack signing secret, acknowledge within 3 seconds, enforce reviewer RBAC, and ignore stale `version` clicks idempotently.
 
-## 2. Print Production & Catalog Revision Law
-- **INV-PRINT-01:** Print-ready artwork MUST meet or exceed **300 DPI** at the physical dimensions of its target `PrintArea` (`requiredWidthPx = widthInches * dpi`).
-- **INV-PRINT-02:** Print placement coordinates (`x`, `y`, `width`, `height`) must stay within declared trim/bleed bounds and respect safe-zone margins.
-- **INV-CAT-01:** Every material change to a `BlankTemplate` (via provider ingestion, operator edit, or status transition) MUST verify canonical `contentHash`, increment `version`, and record an immutable `BlankTemplateRevision` snapshot + diff (no-op syncs leave `version` unchanged).
+## 2. Print Production & Creative Asset Law
+- **INV-PRINT-01:** Print-ready artwork MUST meet or exceed **300 DPI** at the physical dimensions of its target `PrintProfile` / `PrintArea` (`requiredWidthPx = widthInches * dpi`).
+- **INV-PRINT-02:** Print placement coordinates (`x`, `y`, `width`, `height`, `scale`) must stay within declared trim/bleed bounds and respect safe-zone margins, and DTG apparel placements MUST carry an alpha channel.
+- **INV-CREATIVE-01:** `ArtworkPackage` and `MockupAsset` objects stored in MinIO/S3 MUST be content-addressed by SHA-256 `contentHash` and treated as immutable; editing variants, supplier base costs, retail pricing, or creative bindings on a `READY_FOR_REVIEW` `ProductOffer` or `ProductBundle` MUST reset its status back to `DRAFT`.
 
 ## 3. Merchandising Lead-Time & Margin Law
 - **INV-MERCH-01:** Calendar-driven `CampaignPackage` schedules must account for **POD production + carrier transit lead time** before the target `MerchandisingEvent` date so customers receive orders on time.
-- **INV-MERCH-02:** Promotional `BundleProposal` pricing must respect minimum gross-margin floors defined in `brand-playbook.md` (accounting for Gelato base cost + shipping + channel fees).
+- **INV-MERCH-02:** `ProductOffer`, `ProductBundle`, and promotional `BundleProposal` retail pricing MUST satisfy minimum gross-margin floors defined in `brand-playbook.md` (default `3500` bps / `35%`, accounting for Gelato base cost + estimated shipping + channel fees) before transitioning to `READY_FOR_REVIEW` or bundle approval.
 
 ## 4. External Provider Safety & Idempotency Law
 - **INV-SAFE-01:** All external provider adapters (Shopify, Gelato, Slack, LinkedIn, Instagram) MUST read `PROVIDER_MODE` (`mock` | `sandbox` | `live`, default `mock`) and `DRY_RUN_PUBLISH` (`true` by default outside explicit live confirmation).

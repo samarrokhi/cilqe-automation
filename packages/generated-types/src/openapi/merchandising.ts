@@ -72,6 +72,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/offers/{id}/pricing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set uniform or per-variant retail pricing and compute gross margin summary */
+        put: operations["updateProductOfferPricing"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/offers/{id}/creative": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Bind validated artwork placements and rendered mockup asset IDs to an offer */
+        put: operations["updateProductOfferCreative"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/offers/{id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Transition offer status between DRAFT and READY_FOR_REVIEW (enforcing margin floor and creative completeness) */
+        post: operations["transitionProductOfferStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/bundles": {
         parameters: {
             query?: never;
@@ -161,6 +212,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/bundles/{id}/pricing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set bundle retail pricing and compute worst-case gross margin summary */
+        put: operations["updateProductBundlePricing"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/bundles/{id}/items/{itemId}/creative": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Bind validated artwork placements and rendered mockup asset IDs to a bundle line item */
+        put: operations["updateProductBundleItemCreative"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/bundles/{id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Transition bundle status between DRAFT and READY_FOR_REVIEW (enforcing margin floor and per-item creative completeness) */
+        post: operations["transitionProductBundleStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -196,9 +298,82 @@ export interface components {
             /** Format: date-time */
             priceFetchedAt: string;
         };
+        /** @enum {string} */
+        OfferStatus: "DRAFT" | "READY_FOR_REVIEW";
+        /** @enum {string} */
+        OfferPricingStrategy: "UNIFORM" | "PER_VARIANT";
+        /** @enum {string} */
+        PrintPlacement: "default" | "back" | "sleeve_left" | "sleeve_right" | "neck_outer" | "neck_inner";
+        OfferPricingConfigDto: {
+            strategy: components["schemas"]["OfferPricingStrategy"];
+            uniformRetailPriceCents: number | null;
+            variantRetailPrices: {
+                [key: string]: number;
+            };
+            estimatedShippingCents: number;
+            channelFeeBps: number;
+            fixedChannelFeeCents: number;
+            targetMinMarginBps: number;
+        };
+        VariantMarginDto: {
+            externalProductUid: string;
+            retailPriceCents: number;
+            unitCostCents: number;
+            estimatedShippingCents: number;
+            channelFeeCents: number;
+            netProfitCents: number;
+            grossMarginBps: number;
+            meetsFloor: boolean;
+        };
+        MarginSummaryDto: {
+            currency: string;
+            targetMinMarginBps: number;
+            minMarginBps: number;
+            maxMarginBps: number;
+            minNetProfitCents: number;
+            maxNetProfitCents: number;
+            allVariantsMeetFloor: boolean;
+            variants: components["schemas"]["VariantMarginDto"][];
+        };
+        OfferPlacementBindingDto: {
+            placement: components["schemas"]["PrintPlacement"];
+            printProfileId: string;
+            artworkPackageId: string;
+            artworkContentHash: string;
+            xOffsetPx: number;
+            yOffsetPx: number;
+            scale: number;
+        };
+        OfferCreativeBindingDto: {
+            placements: components["schemas"]["OfferPlacementBindingDto"][];
+            mockupAssetIds: string[];
+            primaryMockupAssetId: string | null;
+        };
+        BundlePricingConfigDto: {
+            bundleRetailPriceCents: number;
+            estimatedShippingCents: number;
+            channelFeeBps: number;
+            fixedChannelFeeCents: number;
+            targetMinMarginBps: number;
+        };
+        BundleMarginSummaryDto: {
+            currency: string;
+            targetMinMarginBps: number;
+            bundleRetailPriceCents: number;
+            worstCaseUnitCostCents: number;
+            estimatedShippingCents: number;
+            channelFeeCents: number;
+            worstCaseNetProfitCents: number;
+            worstCaseGrossMarginBps: number;
+            meetsFloor: boolean;
+        };
+        TransitionOfferStatusRequest: {
+            status: components["schemas"]["OfferStatus"];
+        };
         ProductOfferDto: {
             id: string;
             title: string;
+            status: components["schemas"]["OfferStatus"];
             provider: components["schemas"]["ProviderId"];
             catalogUid: string;
             externalFamilyKey: string;
@@ -213,6 +388,9 @@ export interface components {
             };
             variantAxes: string[];
             variants: components["schemas"]["OfferVariantSnapshotDto"][];
+            pricing: components["schemas"]["OfferPricingConfigDto"] | null;
+            marginSummary: components["schemas"]["MarginSummaryDto"] | null;
+            creativeBinding: components["schemas"]["OfferCreativeBindingDto"] | null;
             createdBy: string;
             /** Format: date-time */
             createdAt: string;
@@ -270,6 +448,7 @@ export interface components {
             };
             variantAxes: string[];
             variants: components["schemas"]["OfferVariantSnapshotDto"][];
+            creativeBinding: components["schemas"]["OfferCreativeBindingDto"] | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -278,9 +457,12 @@ export interface components {
         ProductBundleDto: {
             id: string;
             title: string;
+            status: components["schemas"]["OfferStatus"];
             country: string;
             currency: string;
             items: components["schemas"]["ProductBundleItemDto"][];
+            pricing: components["schemas"]["BundlePricingConfigDto"] | null;
+            marginSummary: components["schemas"]["BundleMarginSummaryDto"] | null;
             createdBy: string;
             /** Format: date-time */
             createdAt: string;
@@ -656,6 +838,201 @@ export interface operations {
             };
             /** @description Offer not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateProductOfferPricing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfferPricingConfigDto"];
+            };
+        };
+        responses: {
+            /** @description Updated offer with computed marginSummary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductOfferDto"];
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Offer not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateProductOfferCreative: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfferCreativeBindingDto"];
+            };
+        };
+        responses: {
+            /** @description Updated offer with creativeBinding */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductOfferDto"];
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Offer not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    transitionProductOfferStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransitionOfferStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated offer status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductOfferDto"];
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Offer not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Margin floor or creative binding requirement not met */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1128,6 +1505,202 @@ export interface operations {
             };
             /** @description Bundle not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateProductBundlePricing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BundlePricingConfigDto"];
+            };
+        };
+        responses: {
+            /** @description Updated bundle with computed marginSummary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductBundleDto"];
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Bundle not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateProductBundleItemCreative: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OfferCreativeBindingDto"];
+            };
+        };
+        responses: {
+            /** @description Updated bundle */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductBundleDto"];
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Bundle or item not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    transitionProductBundleStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransitionOfferStatusRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated bundle status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductBundleDto"];
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Bundle not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Margin floor, empty bundle, or creative binding requirement not met */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

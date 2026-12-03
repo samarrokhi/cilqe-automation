@@ -43,10 +43,10 @@ export default async function RawProductsPage({
             </Link>{' '}
             and{' '}
             <Link
-              href="/templates"
+              href="/studio"
               className="text-emerald-400 underline hover:text-emerald-300"
             >
-              Defined Blank Templates
+              Creative Studio
             </Link>
             .
           </p>

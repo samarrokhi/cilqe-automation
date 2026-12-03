@@ -7,167 +7,280 @@ export type ProviderId = "gelato";
 export type BlankCategory =
   "mug" | "t-shirt" | "hoodie" | "poster" | "tote" | "phone-case" | "pillow" | "uncategorized";
 
-export type BlankTemplateStatus = "DRAFT" | "ACTIVE" | "NEEDS_REVIEW" | "ARCHIVED";
-
-export type TemplateVariantStatus = "ACTIVE" | "DISCONTINUED";
-
-export type IngestionRunStatus = "PENDING" | "RUNNING" | "COMPLETED" | "PARTIAL_SUCCESS" | "FAILED";
-
-export type IngestionItemOutcome = "CREATED" | "UPDATED" | "UNCHANGED" | "FAILED";
-
-export type RevisionChangeSource = "INGESTION" | "OPERATOR_EDIT" | "STATUS_CHANGE";
-
 export type ReviewDecision = "APPROVE" | "REJECT" | "REQUEST_CHANGES";
 
-export interface PrintArea {
-  placeholderName: string;
+export type PrintPlacement = "default" | "back" | "sleeve_left" | "sleeve_right" | "neck_outer" | "neck_inner";
+
+export type PrintProfileSource = "DYNAMIC_VARIANT" | "CATEGORY_FALLBACK";
+
+export interface PrintProfileDto {
+  id: string;
+  category: BlankCategory;
+  placement: PrintPlacement;
   name: string;
   widthInches: number;
   heightInches: number;
   minDpi: number;
-  xOffsetPx: number;
-  yOffsetPx: number;
   bleedMarginPx: number;
   safeMarginPx: number;
+  requireAlpha: boolean;
+  defaultFileType: PrintPlacement;
+  source?: PrintProfileSource;
+  derivationNote?: string;
 }
 
-export interface MarketPriceDto {
-  country: string;
-  currency: string;
-  unitCostCents: number;
-}
-
-export interface PreviewAssetDto {
-  sourceUrl: string;
-  storageKey: string;
-  contentHash: string;
-  mimeType: string;
-}
-
-export interface TemplateVariantDto {
-  id: string;
-  externalVariantId: string;
+export interface ResolvePrintProfileVariantDto {
   externalProductUid: string;
-  status: TemplateVariantStatus;
-  title: string;
-  options: {
+  title?: string;
+  options?: {
     [k: string]: string;
   };
-  /**
-   * @minItems 1
-   */
-  prices: [MarketPriceDto, ...MarketPriceDto[]];
-  /**
-   * @minItems 1
-   */
-  printAreas: [PrintArea, ...PrintArea[]];
+  dimensions: CatalogProductDimensionDto[];
 }
 
-export interface BlankTemplateDto {
+export interface ResolvePrintProfilesRequest {
+  targetId?: string;
+  category?: BlankCategory;
+  catalogUid?: string;
+  familyName?: string;
+  printPlacementLabel?: string | null;
+  familyAttributes?: {
+    [k: string]: string;
+  };
+  variants: ResolvePrintProfileVariantDto[];
+}
+
+export interface ResolvePrintProfilesResponseDto {
+  items: PrintProfileDto[];
+}
+
+export interface ArtworkPreflightCheckDto {
+  profileId: string;
+  passed: boolean;
+  requiredWidthPx: number;
+  requiredHeightPx: number;
+  reasons: string[];
+}
+
+export interface ArtworkPackageDto {
   id: string;
-  provider: ProviderId;
-  externalTemplateId: string;
-  version: number;
+  title: string;
   contentHash: string;
-  name: string;
+  storageKey: string;
+  thumbnailKey: string;
+  mimeType: "image/png" | "image/jpeg" | "image/webp";
+  widthPx: number;
+  heightPx: number;
+  hasAlpha: boolean;
+  colorSpace: string;
+  fileSizeBytes: number;
+  compatibleProfileIds: string[];
+  preflightChecks: ArtworkPreflightCheckDto[];
+  uploadedBy: string;
+  createdAt: string;
+}
+
+export interface PaginatedArtworkPackagesResponseDto {
+  items: ArtworkPackageDto[];
+  total: number;
+  limit: number;
+  offset: number;
+  hasMore: boolean;
+}
+
+export interface StudioPrintZoneDto {
+  xPx: number;
+  yPx: number;
+  widthPx: number;
+  heightPx: number;
+  rotationDeg: number;
+}
+
+export interface StudioBlankBaseDto {
+  id: string;
   category: BlankCategory;
-  status: BlankTemplateStatus;
-  previewAsset: PreviewAssetDto | null;
-  /**
-   * @minItems 1
-   */
-  variants: [TemplateVariantDto, ...TemplateVariantDto[]];
-  lastSyncedAt: string;
-  createdAt: string;
-  updatedAt: string;
+  view: string;
+  title: string;
+  printZone: StudioPrintZoneDto;
+  outputSizePx: number;
 }
 
-export interface TemplateDiffSummaryDto {
-  priceChanges: {
-    externalVariantId: string;
-    country: string;
-    currency: string;
-    previousUnitCostCents: number | null;
-    nextUnitCostCents: number;
-  }[];
-  variantsAdded: string[];
-  variantsRemoved: string[];
-  printAreaChanges: {
-    externalVariantId: string;
-    placeholderName: string;
-    reason: string;
-    breaking: boolean;
-  }[];
-  placementOverrideChanges: {
-    externalVariantId: string;
-    placeholderName: string;
-  }[];
-  statusChange: {
-    from: BlankTemplateStatus;
-    to: BlankTemplateStatus;
-  } | null;
-}
+export type MockupKind = "STUDIO_2D" | "AI_LIFESTYLE";
 
-export interface BlankTemplateRevisionDto {
+export type MockupScenePreset = "minimal-studio-model" | "cafe-tabletop" | "gallery-wall-frame" | "urban-streetwear";
+
+export interface MockupAssetDto {
   id: string;
-  templateId: string;
-  version: number;
-  changeSource: RevisionChangeSource;
-  actorId: string | null;
-  runId: string | null;
+  jobId: string;
+  kind: MockupKind;
+  scenePreset: MockupScenePreset | null;
+  colorHex: string;
+  view: string;
   contentHash: string;
-  breakingPrintChange: boolean;
-  diffSummary: TemplateDiffSummaryDto;
-  snapshot: BlankTemplateDto;
+  storageKey: string;
+  mimeType: "image/webp" | "image/png" | "image/jpeg";
+  widthPx: number;
+  heightPx: number;
+  offerId: string | null;
+  bundleItemId: string | null;
+  artworkPackageId: string;
   createdAt: string;
 }
 
-export interface IngestTemplatesRequest {
-  /**
-   * @minItems 1
-   * @maxItems 50
-   */
-  templateIds: [string, ...string[]];
-  country?: string;
-  currency?: string;
-  overwritePlacementOverrides?: boolean;
+export type MockupRenderJobStatus = "PENDING" | "RUNNING" | "COMPLETED" | "PARTIAL_SUCCESS" | "FAILED";
+
+export type MockupRenderTargetType = "OFFER" | "BUNDLE_ITEM";
+
+export interface MockupRenderItemResultDto {
+  kind: MockupKind;
+  colorHex: string;
+  view: string;
+  scenePreset: MockupScenePreset | null;
+  outcome: "CREATED" | "FAILED";
+  mockupAssetId: string | null;
+  errorCode: string | null;
+  errorMessage: string | null;
 }
 
-export interface PlacementOverridePatch {
-  externalVariantId: string;
-  placeholderName: string;
+export interface CreateMockupRenderJobColorDto {
+  colorHex: string;
+  label?: string;
+}
+
+export interface CreateMockupRenderJobRequest {
+  targetType: MockupRenderTargetType;
+  targetId: string;
+  category: BlankCategory;
+  artworkPackageId: string;
+  printProfileId: string;
+  placement: PrintPlacement;
+  /**
+   * @minItems 1
+   * @maxItems 12
+   */
+  colors:
+    | [CreateMockupRenderJobColorDto]
+    | [CreateMockupRenderJobColorDto, CreateMockupRenderJobColorDto]
+    | [CreateMockupRenderJobColorDto, CreateMockupRenderJobColorDto, CreateMockupRenderJobColorDto]
+    | [
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto
+      ]
+    | [
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto
+      ]
+    | [
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto
+      ]
+    | [
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto
+      ]
+    | [
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto
+      ]
+    | [
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto
+      ]
+    | [
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto
+      ]
+    | [
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto
+      ]
+    | [
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto,
+        CreateMockupRenderJobColorDto
+      ];
+  /**
+   * @minItems 1
+   * @maxItems 4
+   */
+  views?: [string] | [string, string] | [string, string, string] | [string, string, string, string];
   xOffsetPx?: number;
   yOffsetPx?: number;
-  bleedMarginPx?: number;
-  safeMarginPx?: number;
+  scale?: number;
+  /**
+   * @maxItems 4
+   */
+  aiScenePresets?:
+    | []
+    | [MockupScenePreset]
+    | [MockupScenePreset, MockupScenePreset]
+    | [MockupScenePreset, MockupScenePreset, MockupScenePreset]
+    | [MockupScenePreset, MockupScenePreset, MockupScenePreset, MockupScenePreset];
+  printProfile?: PrintProfileDto;
 }
 
-export interface UpdateBlankTemplateRequest {
-  name?: string;
-  category?: BlankCategory;
-  status?: BlankTemplateStatus;
-  placementOverrides?: PlacementOverridePatch[];
-}
-
-export interface IngestionItemResultDto {
-  externalTemplateId: string;
-  outcome: IngestionItemOutcome;
-  templateId?: string | null;
-  version?: number | null;
-  errorCode?: string | null;
-  errorMessage?: string | null;
-}
-
-export interface IngestionRunDto {
-  runId: string;
+export interface MockupRenderJobDto {
+  jobId: string;
   workflowId: string;
-  provider: ProviderId;
   idempotencyKey: string;
+  targetType: MockupRenderTargetType;
+  targetId: string;
+  status: MockupRenderJobStatus;
   requestedBy: string;
-  country: string;
-  currency: string;
-  status: IngestionRunStatus;
-  items: IngestionItemResultDto[];
+  items: MockupRenderItemResultDto[];
   createdAt: string;
   updatedAt: string;
 }
@@ -422,9 +535,129 @@ export interface OfferVariantSnapshotDto {
   priceFetchedAt: string;
 }
 
+export type OfferStatus = "DRAFT" | "READY_FOR_REVIEW";
+
+export type OfferPricingStrategy = "UNIFORM" | "PER_VARIANT";
+
+export interface OfferPricingConfigDto {
+  strategy: OfferPricingStrategy;
+  uniformRetailPriceCents: number | null;
+  variantRetailPrices: {
+    [k: string]: number;
+  };
+  estimatedShippingCents: number;
+  channelFeeBps: number;
+  fixedChannelFeeCents: number;
+  targetMinMarginBps: number;
+}
+
+export interface VariantMarginDto {
+  externalProductUid: string;
+  retailPriceCents: number;
+  unitCostCents: number;
+  estimatedShippingCents: number;
+  channelFeeCents: number;
+  netProfitCents: number;
+  grossMarginBps: number;
+  meetsFloor: boolean;
+}
+
+export interface MarginSummaryDto {
+  currency: string;
+  targetMinMarginBps: number;
+  minMarginBps: number;
+  maxMarginBps: number;
+  minNetProfitCents: number;
+  maxNetProfitCents: number;
+  allVariantsMeetFloor: boolean;
+  variants: VariantMarginDto[];
+}
+
+export interface OfferPlacementBindingDto {
+  placement: PrintPlacement;
+  printProfileId: string;
+  artworkPackageId: string;
+  artworkContentHash: string;
+  xOffsetPx: number;
+  yOffsetPx: number;
+  scale: number;
+}
+
+export interface OfferCreativeBindingDto {
+  /**
+   * @minItems 1
+   */
+  placements: [OfferPlacementBindingDto, ...OfferPlacementBindingDto[]];
+  mockupAssetIds: string[];
+  primaryMockupAssetId: string | null;
+}
+
+export interface BundlePricingConfigDto {
+  bundleRetailPriceCents: number;
+  estimatedShippingCents: number;
+  channelFeeBps: number;
+  fixedChannelFeeCents: number;
+  targetMinMarginBps: number;
+}
+
+export interface BundleMarginSummaryDto {
+  currency: string;
+  targetMinMarginBps: number;
+  bundleRetailPriceCents: number;
+  worstCaseUnitCostCents: number;
+  estimatedShippingCents: number;
+  channelFeeCents: number;
+  worstCaseNetProfitCents: number;
+  worstCaseGrossMarginBps: number;
+  meetsFloor: boolean;
+}
+
+export interface UpdateOfferPricingRequest {
+  strategy: OfferPricingStrategy;
+  uniformRetailPriceCents: number | null;
+  variantRetailPrices: {
+    [k: string]: number;
+  };
+  estimatedShippingCents: number;
+  channelFeeBps: number;
+  fixedChannelFeeCents: number;
+  targetMinMarginBps: number;
+}
+
+export interface UpdateOfferCreativeRequest {
+  /**
+   * @minItems 1
+   */
+  placements: [OfferPlacementBindingDto, ...OfferPlacementBindingDto[]];
+  mockupAssetIds: string[];
+  primaryMockupAssetId: string | null;
+}
+
+export interface UpdateBundlePricingRequest {
+  bundleRetailPriceCents: number;
+  estimatedShippingCents: number;
+  channelFeeBps: number;
+  fixedChannelFeeCents: number;
+  targetMinMarginBps: number;
+}
+
+export interface UpdateBundleItemCreativeRequest {
+  /**
+   * @minItems 1
+   */
+  placements: [OfferPlacementBindingDto, ...OfferPlacementBindingDto[]];
+  mockupAssetIds: string[];
+  primaryMockupAssetId: string | null;
+}
+
+export interface TransitionOfferStatusRequest {
+  status: OfferStatus;
+}
+
 export interface ProductOfferDto {
   id: string;
   title: string;
+  status: OfferStatus;
   provider: ProviderId;
   catalogUid: string;
   externalFamilyKey: string;
@@ -442,6 +675,9 @@ export interface ProductOfferDto {
    * @minItems 1
    */
   variants: [OfferVariantSnapshotDto, ...OfferVariantSnapshotDto[]];
+  pricing: OfferPricingConfigDto | null;
+  marginSummary: MarginSummaryDto | null;
+  creativeBinding: OfferCreativeBindingDto | null;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
@@ -514,6 +750,7 @@ export interface ProductBundleItemDto {
    * @minItems 1
    */
   variants: [OfferVariantSnapshotDto, ...OfferVariantSnapshotDto[]];
+  creativeBinding: OfferCreativeBindingDto | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -521,9 +758,12 @@ export interface ProductBundleItemDto {
 export interface ProductBundleDto {
   id: string;
   title: string;
+  status: OfferStatus;
   country: string;
   currency: string;
   items: ProductBundleItemDto[];
+  pricing: BundlePricingConfigDto | null;
+  marginSummary: BundleMarginSummaryDto | null;
   createdBy: string;
   createdAt: string;
   updatedAt: string;

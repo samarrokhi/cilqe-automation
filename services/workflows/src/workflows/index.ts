@@ -1,2 +1,1 @@
-export * from './catalog-readiness.workflow.js';
-export * from './template-ingestion.workflow.js';
+export * from './mockup-render.workflow.js';

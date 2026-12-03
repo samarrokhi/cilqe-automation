@@ -1,6 +1,9 @@
 import { DomainError, err, ok, type Result } from '@cilqe/domain-primitives';
 import type {
   CreateProductOfferRequest,
+  OfferCreativeBindingDto,
+  OfferPricingConfigDto,
+  OfferStatus,
   PaginatedProductOffersResponseDto,
   ProductOfferDto,
   RefreshOfferPricesRequest,
@@ -108,6 +111,60 @@ export class RefreshProductOfferPricesUseCase {
 
     const refreshed = offer.refreshPrices(input);
     if (!refreshed.ok) return refreshed;
+
+    await this.repository.save(offer);
+    return ok(offer.toDto());
+  }
+}
+
+export class UpdateProductOfferPricingUseCase {
+  public constructor(private readonly repository: ProductOfferRepository) {}
+
+  public async execute(
+    id: string,
+    pricing: OfferPricingConfigDto,
+  ): Promise<Result<ProductOfferDto>> {
+    const offer = await this.repository.findById(id);
+    if (!offer) {
+      return err(new DomainError('OFFER_NOT_FOUND', `ProductOffer ${id} was not found.`));
+    }
+    const updated = offer.setPricing(pricing);
+    if (!updated.ok) return updated;
+
+    await this.repository.save(offer);
+    return ok(offer.toDto());
+  }
+}
+
+export class UpdateProductOfferCreativeUseCase {
+  public constructor(private readonly repository: ProductOfferRepository) {}
+
+  public async execute(
+    id: string,
+    binding: OfferCreativeBindingDto,
+  ): Promise<Result<ProductOfferDto>> {
+    const offer = await this.repository.findById(id);
+    if (!offer) {
+      return err(new DomainError('OFFER_NOT_FOUND', `ProductOffer ${id} was not found.`));
+    }
+    const updated = offer.setCreativeBinding(binding);
+    if (!updated.ok) return updated;
+
+    await this.repository.save(offer);
+    return ok(offer.toDto());
+  }
+}
+
+export class TransitionProductOfferStatusUseCase {
+  public constructor(private readonly repository: ProductOfferRepository) {}
+
+  public async execute(id: string, status: OfferStatus): Promise<Result<ProductOfferDto>> {
+    const offer = await this.repository.findById(id);
+    if (!offer) {
+      return err(new DomainError('OFFER_NOT_FOUND', `ProductOffer ${id} was not found.`));
+    }
+    const transitioned = offer.transitionStatus(status);
+    if (!transitioned.ok) return transitioned;
 
     await this.repository.save(offer);
     return ok(offer.toDto());

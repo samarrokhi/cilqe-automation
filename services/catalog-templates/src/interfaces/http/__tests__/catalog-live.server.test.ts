@@ -6,51 +6,29 @@ import type {
 } from '@cilqe/generated-types';
 import { describe, expect, it } from 'vitest';
 import type { ProviderCatalogAdapter } from '../../../domain/ports/provider-catalog.adapter.js';
-import type { ProviderTemplateAdapter } from '../../../domain/ports/provider-template.adapter.js';
 import { GelatoCatalogAdapter } from '../../../infrastructure/adapters/gelato/gelato-catalog.adapter.js';
-import { GelatoTemplateAdapter } from '../../../infrastructure/adapters/gelato/gelato-template.adapter.js';
-import { MockAssetMirrorAdapter } from '../../../infrastructure/adapters/storage/mock-asset-mirror.adapter.js';
-import {
-  InMemoryBlankTemplateRepository,
-  InMemoryIngestionRunRepository,
-} from '../../../infrastructure/persistence/in-memory-blank-template.repository.js';
-import { createCatalogTemplateIngestionActivities } from '../../temporal/catalog-ingestion.activities.js';
-import { InProcessIngestionDispatcher } from '../../temporal/in-process-ingestion.dispatcher.js';
 import { buildServer } from '../server.js';
 
 function setupCatalogServer() {
-  const repository = new InMemoryBlankTemplateRepository();
-  const runRepository = new InMemoryIngestionRunRepository();
-  const dispatcher = new InProcessIngestionDispatcher(
-    createCatalogTemplateIngestionActivities({
-      adapters: new Map<ProviderId, ProviderTemplateAdapter>([
-        ['gelato', new GelatoTemplateAdapter({ mode: 'mock' })],
-      ]),
-      assetMirror: new MockAssetMirrorAdapter(),
-      templateRepository: repository,
-      runRepository,
-    }),
-  );
-
   const catalogAdapters = new Map<ProviderId, ProviderCatalogAdapter>([
     ['gelato', new GelatoCatalogAdapter({ mode: 'mock' })],
   ]);
 
   return buildServer({
-    repository,
-    runRepository,
-    dispatcher,
     catalogAdapters,
     auth: { allowMockKey: true },
   });
 }
 
 describe('catalog-templates Live Discovery, Family Variants & Pricing HTTP API', () => {
-  it('supports live catalog search, hydration, family variants, chunked prices, RBAC, and legacy raw-product removal', async () => {
+  it('supports live catalog search, hydration, family variants, chunked prices, RBAC, and retired BlankTemplate removal', async () => {
     const app = setupCatalogServer();
 
     const viewer = await issueMockInternalJwt({ roles: ['viewer'], sub: 'viewer-1' });
     const operator = await issueMockInternalJwt({ roles: ['operator'], sub: 'op-1' });
+
+    const healthRes = await app.inject({ method: 'GET', url: '/health' });
+    expect(healthRes.statusCode).toBe(200);
 
     const catalogsRes = await app.inject({
       method: 'GET',
@@ -138,12 +116,22 @@ describe('catalog-templates Live Discovery, Family Variants & Pricing HTTP API',
     });
     expect(tooManyRes.statusCode).toBe(400);
 
-    // Legacy raw-product persistence endpoints are removed
-    const legacyRes = await app.inject({
-      method: 'GET',
-      url: '/v1/raw-product-families',
-      headers: { authorization: `Bearer ${viewer.token}` },
+    // Retired legacy BlankTemplate & raw-product endpoints return 404
+    for (const url of ['/v1/blank-templates', '/v1/raw-product-families']) {
+      const legacyRes = await app.inject({
+        method: 'GET',
+        url,
+        headers: { authorization: `Bearer ${viewer.token}` },
+      });
+      expect(legacyRes.statusCode).toBe(404);
+    }
+
+    const legacyIngestRes = await app.inject({
+      method: 'POST',
+      url: '/v1/providers/gelato/ingest-templates',
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: { templateIds: ['gelato-tpl-mug-11oz'] },
     });
-    expect(legacyRes.statusCode).toBe(404);
+    expect(legacyIngestRes.statusCode).toBe(404);
   });
 });

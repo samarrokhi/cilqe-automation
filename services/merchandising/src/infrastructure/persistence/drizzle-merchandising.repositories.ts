@@ -70,6 +70,7 @@ export class DrizzleProductOfferRepository implements ProductOfferRepository {
       const res = ProductOffer.rehydrate({
         id: r.id,
         title: r.title,
+        status: r.status ?? 'DRAFT',
         provider: r.provider,
         catalogUid: r.catalogUid,
         externalFamilyKey: r.externalFamilyKey,
@@ -82,6 +83,9 @@ export class DrizzleProductOfferRepository implements ProductOfferRepository {
         familyAttributes: r.familyAttributes,
         variantAxes: r.variantAxes,
         variants: r.variants,
+        pricing: r.pricing ?? null,
+        marginSummary: null,
+        creativeBinding: r.creativeBinding ?? null,
         createdBy: r.createdBy,
         createdAt: toIso(r.createdAt),
         updatedAt: toIso(r.updatedAt),
@@ -110,6 +114,7 @@ export class DrizzleProductOfferRepository implements ProductOfferRepository {
     const res = ProductOffer.rehydrate({
       id: row.id,
       title: row.title,
+      status: row.status ?? 'DRAFT',
       provider: row.provider,
       catalogUid: row.catalogUid,
       externalFamilyKey: row.externalFamilyKey,
@@ -122,6 +127,9 @@ export class DrizzleProductOfferRepository implements ProductOfferRepository {
       familyAttributes: row.familyAttributes,
       variantAxes: row.variantAxes,
       variants: row.variants,
+      pricing: row.pricing ?? null,
+      marginSummary: null,
+      creativeBinding: row.creativeBinding ?? null,
       createdBy: row.createdBy,
       createdAt: toIso(row.createdAt),
       updatedAt: toIso(row.updatedAt),
@@ -137,6 +145,7 @@ export class DrizzleProductOfferRepository implements ProductOfferRepository {
       .values({
         id: dto.id,
         title: dto.title,
+        status: dto.status,
         provider: dto.provider,
         catalogUid: dto.catalogUid,
         externalFamilyKey: dto.externalFamilyKey,
@@ -149,6 +158,8 @@ export class DrizzleProductOfferRepository implements ProductOfferRepository {
         familyAttributes: dto.familyAttributes,
         variantAxes: dto.variantAxes,
         variants: dto.variants,
+        pricing: dto.pricing,
+        creativeBinding: dto.creativeBinding,
         createdBy: dto.createdBy,
         createdAt: dto.createdAt,
         updatedAt: dto.updatedAt,
@@ -157,7 +168,10 @@ export class DrizzleProductOfferRepository implements ProductOfferRepository {
         target: productOffersTable.id,
         set: {
           title: dto.title,
+          status: dto.status,
           variants: dto.variants,
+          pricing: dto.pricing,
+          creativeBinding: dto.creativeBinding,
           updatedAt: dto.updatedAt,
         },
       });
@@ -236,6 +250,7 @@ export class DrizzleProductBundleRepository implements ProductBundleRepository {
         familyAttributes: row.familyAttributes,
         variantAxes: row.variantAxes,
         variants: row.variants,
+        creativeBinding: row.creativeBinding ?? null,
         createdAt: toIso(row.createdAt),
         updatedAt: toIso(row.updatedAt),
       });
@@ -246,9 +261,12 @@ export class DrizzleProductBundleRepository implements ProductBundleRepository {
       const res = ProductBundle.rehydrate({
         id: b.id,
         title: b.title,
+        status: b.status ?? 'DRAFT',
         country: b.country,
         currency: b.currency,
         items: itemsByBundle.get(b.id) ?? [],
+        pricing: b.pricing ?? null,
+        marginSummary: null,
         createdBy: b.createdBy,
         createdAt: toIso(b.createdAt),
         updatedAt: toIso(b.updatedAt),
@@ -283,6 +301,7 @@ export class DrizzleProductBundleRepository implements ProductBundleRepository {
     const res = ProductBundle.rehydrate({
       id: bundleRow.id,
       title: bundleRow.title,
+      status: bundleRow.status ?? 'DRAFT',
       country: bundleRow.country,
       currency: bundleRow.currency,
       items: itemRows.map((row) => ({
@@ -301,9 +320,12 @@ export class DrizzleProductBundleRepository implements ProductBundleRepository {
         familyAttributes: row.familyAttributes,
         variantAxes: row.variantAxes,
         variants: row.variants,
+        creativeBinding: row.creativeBinding ?? null,
         createdAt: toIso(row.createdAt),
         updatedAt: toIso(row.updatedAt),
       })),
+      pricing: bundleRow.pricing ?? null,
+      marginSummary: null,
       createdBy: bundleRow.createdBy,
       createdAt: toIso(bundleRow.createdAt),
       updatedAt: toIso(bundleRow.updatedAt),
@@ -320,8 +342,10 @@ export class DrizzleProductBundleRepository implements ProductBundleRepository {
         .values({
           id: dto.id,
           title: dto.title,
+          status: dto.status,
           country: dto.country,
           currency: dto.currency,
+          pricing: dto.pricing,
           createdBy: dto.createdBy,
           createdAt: dto.createdAt,
           updatedAt: dto.updatedAt,
@@ -330,6 +354,8 @@ export class DrizzleProductBundleRepository implements ProductBundleRepository {
           target: productBundlesTable.id,
           set: {
             title: dto.title,
+            status: dto.status,
+            pricing: dto.pricing,
             updatedAt: dto.updatedAt,
           },
         });
@@ -356,6 +382,7 @@ export class DrizzleProductBundleRepository implements ProductBundleRepository {
             familyAttributes: item.familyAttributes,
             variantAxes: item.variantAxes,
             variants: item.variants,
+            creativeBinding: item.creativeBinding,
             createdAt: item.createdAt,
             updatedAt: item.updatedAt,
           })),
