@@ -16,5 +16,5 @@
 - **Handle / Slug:** Lowercase kebab-case, no stop-word clutter.
 
 ## 3. Commercial & IP Guardrails
-- **Minimum Gross Margin:** Define target floor per product category (e.g., `>= 35%` after Gelato production + estimated shipping) prior to Pipeline B bundle approval.
+- **Minimum Gross Margin (`INV-MERCH-02`):** Default minimum gross margin floor is **`3500` bps (`35%`)** across `ProductOffer`, `ProductBundle` (worst-case variant cost), and `BundleProposal`, with default channel fee estimates of **`290` bps + `30` cents (`2.9% + \$0.30`)** applied alongside Gelato production cost and estimated shipping prior to `READY_FOR_REVIEW` or bundle approval.
 - **IP / Trademark Safety:** Reject prompts or uploaded photos containing protected third-party logos, copyrighted characters, or unauthorized brand marks before staging.

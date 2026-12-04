@@ -32,4 +32,5 @@
 ## Consequences & Guardrails
 
 - `.dependency-cruiser.cjs` keeps Drizzle/Postgres and Better Auth confined to `services/identity/src/infrastructure/`, preserving `apps/dashboard` isolation.
+- `apps/dashboard/src/middleware.ts` excludes `/api/*` from `config.matcher` (`'/((?!api/|_next/static|_next/image|favicon.ico).*)'`) because Next.js BFF Route Handlers enforce session cookie -> EdDSA JWT exchange and CSRF `Origin` parity directly (`proxyAuthenticatedUpstream`); combined with `experimental.proxyClientMaxBodySize: '30mb'` in `apps/dashboard/next.config.ts`, this prevents Next.js middleware body cloning from truncating multipart artwork uploads `>10 MB`.
 - `PROVIDER_MODE=mock` seeds deterministic local `admin`/`operator`/`viewer` test accounts and fixture Ed25519 keys so `pnpm verify` and Playwright E2E run 100% offline.

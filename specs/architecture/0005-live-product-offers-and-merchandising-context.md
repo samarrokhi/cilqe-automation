@@ -4,6 +4,7 @@
 - **Date:** 2026-12-03
 - **Related Spec:** [004-live-product-offers-and-bundles](../features/004-live-product-offers-and-bundles/spec.md)
 - **Amends / Supersedes in part:** [ADR 0004: Raw Product Catalog Ingestion, Grouped Product Families & On-Demand Pricing](./0004-raw-product-catalog-families.md)
+- **Extended by:** [ADR 0006: Template-Less Creative Studio, Hybrid Mockup Generation & Retail Pricing Guardrails](./0006-template-less-creative-studio-and-retail-pricing.md)
 
 ## Context
 
@@ -40,7 +41,7 @@ Operational review of that workflow revealed four structural friction points:
 
 5. **Clean Removal of `RawProductFamily` Persistence & Raw Temporal Workflows:**
    - Remove `raw_product_families`, `raw_product_variants`, and `raw_product_ingestion_runs` tables (via Drizzle migration), endpoints, domain entities, use cases, and `rawProductIngestionWorkflow` / `rawProductPriceEnrichmentWorkflow` from `services/catalog-templates`, `services/workflows`, `contracts/`, and `packages/temporal-contracts`.
-   - Retain `BlankTemplate` (`/v1/blank-templates*`, `/templates`) and live supplier catalog browsing (`catalogs`, `search`, `hydrate-families`, `family-variants`, `prices`) inside `services/catalog-templates`.
+   - Retain `BlankTemplate` (`/v1/blank-templates*`, `/templates`) and live supplier catalog browsing (`catalogs`, `search`, `hydrate-families`, `family-variants`, `prices`) inside `services/catalog-templates`. *(Historical note: `BlankTemplate`, `/v1/blank-templates*`, and `/templates` were subsequently retired in Stage 2 by [ADR 0006](./0006-template-less-creative-studio-and-retail-pricing.md).)*
 
 ## Alternatives Considered
 

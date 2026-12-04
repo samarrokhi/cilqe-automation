@@ -1,6 +1,6 @@
 # Feature Spec 001: Gelato Template Ingestion (Provider-Agnostic Supply Foundation)
 
-- **Status:** Approved
+- **Status:** Superseded by [Spec 005](../005-template-less-artwork-mockups-and-pricing/spec.md) / [ADR 0006](../../architecture/0006-template-less-creative-studio-and-retail-pricing.md)
 - **Owner:** Catalog / Platform
 - **Affected Bounded Contexts:** `catalog-templates`, `workflows`, `dashboard`
 - **Related ADRs:** [0002-provider-agnostic-template-ingestion](../../architecture/0002-provider-agnostic-template-ingestion.md), [0003-dashboard-auth-and-internal-jwt](../../architecture/0003-dashboard-auth-and-internal-jwt.md)

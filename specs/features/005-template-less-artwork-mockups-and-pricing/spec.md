@@ -18,7 +18,7 @@ Stage 1 ([Spec 004](../004-live-product-offers-and-bundles/spec.md)) established
 ### Goal
 1. **Retire the Legacy Gelato Templates Layer:** Remove `BlankTemplate`, `BlankTemplateRevision`, `TemplateIngestionRun`, `ProviderTemplateAdapter`, `GelatoTemplateAdapter`, `/v1/blank-templates*`, `/v1/providers/{provider}/ingest-templates`, `/v1/ingestion-runs/{runId}`, `TemplateIngestionWorkflow`, `CatalogReadinessWorkflow`, `catalog-templates-worker`, and `/templates` UI routes, leaving `services/catalog-templates` purely as the stateless/TTL-cached live supplier catalog and pricing service.
 2. **Scaffold `services/creative-studio` (`creative` Postgres schema, port `3004`) + `creative-studio-worker`:**
-   - Expose an internal **`PrintProfile`** registry (DTG apparel front/back, 11oz ceramic mug wraparound, poster trim+bleed, tote bag) mapped to Gelato Orders API v4 `files[].type` (`'default' | 'back'`).
+   - Expose 9 baseline category **`PrintProfile`** presets (`t-shirt` front/back, `hoodie` front/back, `mug`, `poster`, `tote`, `phone-case`, `pillow`) plus dynamic per-Offer/Bundle-Item profile resolution (`POST /v1/print-profiles/resolve`) mapped to Gelato Orders API v4 `files[].type` (`'default' | 'back' | 'sleeve_left' | 'sleeve_right' | 'neck_outer' | 'neck_inner'`).
    - Accept artwork uploads (`POST /v1/artwork-packages`) with `sharp` pre-flight validation (`INV-PRINT-01` >= 300 DPI, `INV-PRINT-02` bleed/safe-zone bounds and DTG alpha-channel requirement, sRGB normalization) and immutable content-addressed storage in MinIO/S3 (`INV-CREATIVE-01`).
    - Run **Hybrid Mockup Generation** (`POST /v1/mockup-jobs`) orchestrated by Temporal (`mockupRenderWorkflow`):
      - **Deterministic 2D Studio Compositing** (`SharpMockupCompositorAdapter`): Always generates `1200×1200` WebP mockups (`STUDIO_2D`) for each unique selected `colorHex` onto curated `StudioBlankBase` assets.
@@ -42,8 +42,8 @@ Stage 1 ([Spec 004](../004-live-product-offers-and-bundles/spec.md)) established
 
 Terms follow [glossary.md](../../domain/glossary.md) and invariants in [invariants.md](../../domain/invariants.md).
 
-- **`PrintPlacement`:** `'default' | 'back'` — canonical print placement key matching Gelato Orders API v4 `files[].type`.
-- **`PrintProfile`:** Internal immutable print-surface specification keyed by `(id, category, placement)` containing `name`, `widthInches`, `heightInches`, `minDpi` (`>= 300`), `bleedMarginPx`, `safeMarginPx`, `requireAlpha` (boolean), and `defaultFileType`.
+- **`PrintPlacement`:** `'default' | 'back' | 'sleeve_left' | 'sleeve_right' | 'neck_outer' | 'neck_inner'` — canonical print placement key matching Gelato Orders API v4 `files[].type`.
+- **`PrintProfile`:** Internal print-surface specification keyed by `(id, category, placement)` containing `name`, `widthInches`, `heightInches`, `minDpi` (`>= 300`), `bleedMarginPx`, `safeMarginPx`, `requireAlpha` (boolean), `defaultFileType`, `source` (`'DYNAMIC_VARIANT' | 'CATEGORY_FALLBACK'`), and optional `derivationNote`. Baseline presets cover 9 category defaults; dynamic per-Offer/Bundle-Item profiles are derived on demand via `POST /v1/print-profiles/resolve` from live Gelato variant `dimensions`, format tokens, and `GarmentPrint` modifiers.
 - **`ArtworkPackage`:** Validated, content-addressed source artwork record owned by `services/creative-studio`, holding `id`, `title`, `contentHash` (SHA-256), `storageKey`, `thumbnailKey`, `mimeType` (`image/png | image/jpeg | image/webp`), `widthPx`, `heightPx`, `hasAlpha`, `colorSpace`, `fileSizeBytes`, `compatibleProfileIds[]`, `preflightChecks[]`, `uploadedBy`, `createdAt`.
 - **`StudioBlankBase`:** Curated studio blank base definition keyed by `(id, category, view)` holding `title`, `baseImageKey`, `tintMaskKey`, `printZone` (`{ xPx, yPx, widthPx, heightPx, rotationDeg }`), and `outputSizePx` (`1200`).
 - **`MockupAsset`:** Rendered product preview (`kind`: `'STUDIO_2D' | 'AI_LIFESTYLE'`, `scenePreset`, `colorHex`, `view`, `contentHash`, `storageKey`, `mimeType: 'image/webp'`, `widthPx`, `heightPx`, `offerId` | `bundleItemId`, `artworkPackageId`, `jobId`, `createdAt`).
@@ -57,7 +57,7 @@ Terms follow [glossary.md](../../domain/glossary.md) and invariants in [invarian
 1. **Print Readiness (`INV-PRINT-01` & `INV-PRINT-02`):**
    - `ArtworkPackage` pre-flight computes `requiredWidthPx = ceil(widthInches * minDpi)` and `requiredHeightPx = ceil(heightInches * minDpi)` (`minDpi >= 300`) against each `PrintProfile`.
    - Uploads failing **all** print profiles (e.g., too small for even the smallest profile or missing alpha channel when only DTG profiles match) are rejected with `422 ARTWORK_PREFLIGHT_FAILED` and structured `preflightChecks[]`.
-   - Binding an `ArtworkPackage` to a `ProductOffer` or `ProductBundleItem` validates that its `compatibleProfileIds` include the selected `printProfileId`, and that `(xOffsetPx, yOffsetPx, scale)` keep artwork within safe/bleed bounds (`INV-PRINT-02`).
+   - Binding an `ArtworkPackage` to a `ProductOffer` or `ProductBundleItem` validates against the target `PrintProfile`: when `CreateMockupRenderJobRequest.printProfile` is provided (for dynamically derived per-Offer/Bundle-Item profiles), `StartMockupRenderJobUseCase` runs `evaluateArtworkPreflight(..., [printProfile])` live (rejecting undersized or non-alpha artwork with `422 ARTWORK_INCOMPATIBLE_WITH_PROFILE` and returning `400 PRINT_PROFILE_MISMATCH` if `printProfile.id !== printProfileId`); otherwise it verifies `compatibleProfileIds` contains the baseline `printProfileId`. Placement coordinates `(xOffsetPx, yOffsetPx, scale)` must stay within safe/bleed bounds (`INV-PRINT-02`).
 2. **Content-Addressed Creative Immutability (`INV-CREATIVE-01`):**
    - `ArtworkPackage` files (`artwork/${contentHash}.${ext}`) and `MockupAsset` files (`mockups/${contentHash}.webp`) are stored immutably in MinIO/S3 by SHA-256 `contentHash`. Re-uploading identical bytes with the same idempotency semantics never overwrites an existing object.
    - `DELETE /v1/artwork-packages/{id}` checks `Offer`/`Bundle` references (or BFF blocks deletion if referenced by a `READY_FOR_REVIEW` offer/bundle) and never mutates historical `contentHash` snapshots.
@@ -91,18 +91,19 @@ Terms follow [glossary.md](../../domain/glossary.md) and invariants in [invarian
 - **Remove Legacy Template Types & Validators:**
   - `BlankTemplateStatus`, `TemplateVariantStatus`, `IngestionRunStatus`, `IngestionItemOutcome`, `RevisionChangeSource`, `MarketPriceDto`, `PreviewAssetDto`, `PrintArea`, `TemplateVariantDto`, `BlankTemplateDto`, `TemplateDiffSummaryDto`, `BlankTemplateRevisionDto`, `IngestTemplatesRequest`, `IngestionItemResultDto`, `IngestionRunDto`, `UpdateBlankTemplateRequest`, and their AJV validators (`validateBlankTemplate`, `validateIngestTemplatesRequest`, `validateUpdateBlankTemplateRequest`).
 - **Add Creative Studio & Pricing DTOs:**
-  - `PrintPlacement` (`['default', 'back']`), `PrintProfileDto`, `ArtworkPreflightCheckDto`, `ArtworkPackageDto`, `StudioBlankBaseDto`.
-  - `MockupKind` (`['STUDIO_2D', 'AI_LIFESTYLE']`), `MockupScenePreset` (`['minimal-studio-model', 'cafe-tabletop', 'gallery-wall-frame', 'urban-streetwear']`), `MockupAssetDto`, `MockupRenderJobStatus` (`['PENDING', 'RUNNING', 'COMPLETED', 'PARTIAL_SUCCESS', 'FAILED']`), `MockupRenderItemResultDto`, `CreateMockupRenderJobRequest`, `MockupRenderJobDto`.
+  - `PrintPlacement` (`['default', 'back', 'sleeve_left', 'sleeve_right', 'neck_outer', 'neck_inner']`), `PrintProfileSource` (`['DYNAMIC_VARIANT', 'CATEGORY_FALLBACK']`), `PrintProfileDto` (with optional `source` & `derivationNote`), `ResolvePrintProfileVariantDto`, `ResolvePrintProfilesRequest`, `ResolvePrintProfilesResponseDto`, `ArtworkPreflightCheckDto`, `ArtworkPackageDto`, `StudioBlankBaseDto`.
+  - `MockupKind` (`['STUDIO_2D', 'AI_LIFESTYLE']`), `MockupScenePreset` (`['minimal-studio-model', 'cafe-tabletop', 'gallery-wall-frame', 'urban-streetwear']`), `MockupAssetDto`, `MockupRenderJobStatus` (`['PENDING', 'RUNNING', 'COMPLETED', 'PARTIAL_SUCCESS', 'FAILED']`), `MockupRenderItemResultDto`, `CreateMockupRenderJobRequest` (with optional `printProfile?: PrintProfileDto`), `MockupRenderJobDto`.
   - `OfferStatus` (`['DRAFT', 'READY_FOR_REVIEW']`), `OfferPricingStrategy` (`['UNIFORM', 'PER_VARIANT']`), `OfferPricingConfigDto`, `VariantMarginDto`, `MarginSummaryDto`, `OfferPlacementBindingDto`, `OfferCreativeBindingDto`, `BundlePricingConfigDto`.
-  - Request DTOs & AJV validators: `CreateMockupRenderJobRequest`, `UpdateOfferPricingRequest`, `UpdateOfferCreativeRequest`, `UpdateBundlePricingRequest`, `UpdateBundleItemCreativeRequest`, `TransitionOfferStatusRequest`.
+  - Request DTOs & AJV validators: `ResolvePrintProfilesRequest` (`validateResolvePrintProfilesRequest`), `CreateMockupRenderJobRequest`, `UpdateOfferPricingRequest`, `UpdateOfferCreativeRequest`, `UpdateBundlePricingRequest`, `UpdateBundleItemCreativeRequest`, `TransitionOfferStatusRequest`.
 
 ### 3.2 OpenAPI
 - **`contracts/openapi/catalog-templates.yaml` (v0.5.0):**
   - **Remove:** `/v1/providers/{provider}/ingest-templates`, `/v1/ingestion-runs/{runId}`, `/v1/blank-templates`, `/v1/blank-templates/{id}`, `/v1/blank-templates/{id}/revisions`.
   - **Keep:** `/health`, `GET /v1/providers/{provider}/catalogs`, `GET /v1/providers/{provider}/catalogs/{catalogUid}`, `POST /v1/providers/{provider}/catalogs/{catalogUid}/search`, `POST /v1/providers/{provider}/catalogs/{catalogUid}/hydrate-families`, `POST /v1/providers/{provider}/catalogs/{catalogUid}/family-variants`, `POST /v1/providers/{provider}/prices`.
-- **`contracts/openapi/creative-studio.yaml` (v0.1.0, NEW):**
+- **`contracts/openapi/creative-studio.yaml` (v0.2.0, NEW):**
   - `GET /health`
   - `GET /v1/print-profiles` (`viewer`+, optional `?category=`)
+  - `POST /v1/print-profiles/resolve` (`viewer`+, `ResolvePrintProfilesRequest` -> `200 ResolvePrintProfilesResponseDto`)
   - `GET /v1/studio-bases` (`viewer`+, optional `?category=`)
   - `POST /v1/artwork-packages` (`operator`+, `multipart/form-data`, `Idempotency-Key` header -> `201 Created` / `200` idempotent replay / `409` conflict / `422 ARTWORK_PREFLIGHT_FAILED`)
   - `GET /v1/artwork-packages` (`viewer`+, paginated `limit`, `offset`, `search`, `profileId`)
@@ -138,7 +139,7 @@ Terms follow [glossary.md](../../domain/glossary.md) and invariants in [invarian
   - `TASK_QUEUES.CREATIVE_RENDERING = 'cilqe-creative-rendering'`
   - `TASK_QUEUES.CREATIVE_ACTIVITIES = 'cilqe-creative-activities'`
   - `QUERIES.GET_MOCKUP_JOB_STATUS = 'getMockupJobStatus'`
-  - `MockupRenderWorkflowInput`, `MockupRenderJobProgress`, and `CreativeStudioActivities` (`renderStudioComposite`, `generateAiLifestyleScene`, `recordMockupJobState`).
+  - `MockupRenderWorkflowInput`, `MockupRenderJobProgress`, and `CreativeStudioActivities` (`renderStudioComposite`, `generateAiLifestyleScene`, `recordMockupJobState`), with `MockupRenderWorkflowInput.placement` and `CreativeStudioActivities.renderStudioComposite.placement` typed to the 6-value `PrintPlacement` union.
 
 ### 3.5 Database Schema & Migrations
 - **`infra/postgres/init-schemas.sql`:** Add `CREATE SCHEMA IF NOT EXISTS creative;`.
@@ -159,6 +160,8 @@ Terms follow [glossary.md](../../domain/glossary.md) and invariants in [invarian
   - Add `CREATIVE_SERVICE_URL: http://creative-studio:3004` + `depends_on: creative-studio` to `dashboard`.
 - **`.dependency-cruiser.cjs` & `tests/architecture/architecture.test.ts`:**
   - Add `@google/genai` and `sharp` to `domain-no-io-or-frameworks`, `application-no-infra-or-interfaces`, and `acl-isolation` rules, with negative fixture coverage in `tests/architecture/negative-fixtures/`.
+- **`apps/dashboard` Next.js BFF Multipart Guardrail:**
+  - `apps/dashboard/src/middleware.ts` `config.matcher` excludes `api/` (`'/((?!api/|_next/static|_next/image|favicon.ico).*)'`) and `apps/dashboard/next.config.ts` sets `experimental.proxyClientMaxBodySize: '30mb'` so multipart artwork uploads `>10 MB` (up to `25 MB` `MAX_ARTWORK_BYTES` + multipart framing) are not buffered and truncated at Next.js's default 10 MB middleware limit before reaching `services/creative-studio`.
 
 ---
 
@@ -178,8 +181,9 @@ Terms follow [glossary.md](../../domain/glossary.md) and invariants in [invarian
    - **`sandbox` / `live`:** Requires `GEMINI_API_KEY` (fails fast at adapter invocation if missing) and calls `@google/genai` `ai.interactions.create({ model: 'gemini-nano-banana-2.1', response_modalities: ['image'], input: [...] })`.
 5. **Margin Drift on Base Cost Refresh (`INV-MERCH-02`):**
    - When `POST /v1/offers/{id}/refresh-prices` or `POST /v1/bundles/{id}/refresh-prices` updates variant `unitCostCents` on a `READY_FOR_REVIEW` record, `services/merchandising` recomputes `marginSummary` and automatically resets `status` to `'DRAFT'` so operators re-verify margins before Stage 3 HITL.
-6. **Authenticated Asset Proxy (No Public Bucket Exposure):**
-   - Browser clients never talk to MinIO directly. All artwork and mockup images stream through authenticated Next.js BFF `/api/creative/*` routes (validating session + `@cilqe/auth` JWT exchange with `services/creative-studio`).
+6. **Authenticated Asset Proxy & >10 MB Upload Integrity (No Public Bucket Exposure):**
+   - Browser clients never talk to MinIO directly. All artwork and mockup images stream through authenticated Next.js BFF `/api/creative/*` routes (validating session + `@cilqe/auth` JWT exchange with `services/creative-studio` plus CSRF `Origin` checks in `proxyAuthenticatedUpstream`).
+   - Because Next.js 16 clones & truncates request bodies exceeding `10 MB` when Middleware matches a route, `/api/*` is excluded from `middleware.ts` `config.matcher` (`'/((?!api/|_next/static|_next/image|favicon.ico).*)'`) and `next.config.ts` sets `experimental.proxyClientMaxBodySize: '30mb'`, preventing `Part terminated early due to unexpected end of multipart data` on high-resolution uploads up to `25 MB`.
 
 ---
 
@@ -187,7 +191,7 @@ Terms follow [glossary.md](../../domain/glossary.md) and invariants in [invarian
 
 - **AC-01 (Legacy Gelato Template Removal):** All `BlankTemplate*`, `TemplateIngestionWorkflow`, `CatalogReadinessWorkflow`, `catalog-templates-worker`, `/v1/blank-templates*`, `/v1/providers/{provider}/ingest-templates`, and `/templates` UI routes are cleanly removed; `catalog.blank_template*` tables are dropped via Drizzle migration; live catalog browsing (`catalogs`, `search`, `hydrate-families`, `family-variants`, `prices`) remains fully functional.
 - **AC-02 (Tier-1 Clean Architecture & ACL Guardrails):** `pnpm contracts:lint`, `pnpm contracts:check`, `pnpm arch:check`, and `tests/architecture/architecture.test.ts` pass with zero violations, including new `.dependency-cruiser.cjs` isolation checks proving `@google/genai` and `sharp` cannot be imported outside `infrastructure/adapters/`.
-- **AC-03 (`creative-studio` Scaffold & Print Profiles):** `services/creative-studio` passes structural Clean Architecture checks (`AGENTS.md`, `Dockerfile`, 4 layers, `creative` Postgres schema) and `GET /v1/print-profiles` returns deterministic category profiles (`t-shirt`, `hoodie`, `mug`, `poster`, `tote`) mapped to Gelato Orders v4 `files[].type` (`'default' | 'back'`).
+- **AC-03 (`creative-studio` Scaffold & Print Profiles):** `services/creative-studio` passes structural Clean Architecture checks (`AGENTS.md`, `Dockerfile`, 4 layers, `creative` Postgres schema), `GET /v1/print-profiles` returns the 9 baseline category profiles (`t-shirt` front/back, `hoodie` front/back, `mug`, `poster`, `tote`, `phone-case`, `pillow`) mapped to Gelato Orders v4 `files[].type`, and `POST /v1/print-profiles/resolve` derives dynamic per-Offer/Bundle-Item profiles.
 - **AC-04 (300-DPI & Alpha Pre-Flight Validation):** Given a `4000×5000` transparent PNG, `POST /v1/artwork-packages` stores the original + thumbnail in MinIO by SHA-256 `contentHash` (`201`) and flags compatible profiles; given a `600×600` low-DPI image or an opaque JPEG evaluated solely against DTG apparel profiles, pre-flight fails with `422 ARTWORK_PREFLIGHT_FAILED` (`INV-PRINT-01` / `INV-PRINT-02`).
 - **AC-05 (Idempotent Artwork & Job Submission):** Replaying `POST /v1/artwork-packages` or `POST /v1/mockup-jobs` with the same `Idempotency-Key` and payload returns the existing record; reusing the key with a different payload returns `409 IDEMPOTENCY_KEY_CONFLICT`.
 - **AC-06 (Deterministic 2D Studio Compositing):** Given an Offer/Bundle Item with 3 unique `colorHex` swatches and a valid `ArtworkPackage`, `mockupRenderWorkflow` renders 3 color-tinted `STUDIO_2D` `1200×1200` WebP mockups via `sharp`, persists `MockupAsset` records, and streams them via `GET /v1/mockups/{id}/image`.
@@ -196,8 +200,10 @@ Terms follow [glossary.md](../../domain/glossary.md) and invariants in [invarian
 - **AC-09 (Merchandising Retail Pricing & `INV-MERCH-02` Floor):** Given `PUT /v1/offers/{id}/pricing` (`UNIFORM` or `PER_VARIANT`) or `PUT /v1/bundles/{id}/pricing`, `services/merchandising` computes `channelFeeCents`, `netProfitCents`, and `grossMarginBps`; transitioning to `READY_FOR_REVIEW` with any variant/bundle margin below `targetMinMarginBps` fails with `422 MARGIN_BELOW_FLOOR`.
 - **AC-10 (`READY_FOR_REVIEW` Completeness & Auto-Demote):** Transitioning to `READY_FOR_REVIEW` without a `'default'` `ArtworkPackage` placement or `primaryMockupAssetId` fails with `422 CREATIVE_BINDING_INCOMPLETE`; editing variants, refreshing prices, updating retail pricing, or changing creative bindings on a `READY_FOR_REVIEW` record resets `status` to `'DRAFT'`.
 - **AC-11 (RBAC Enforcement):** `viewer` receives `403` on artwork upload, mockup job creation, pricing/creative updates, and `status` transitions; `operator`+ succeeds across all Stage 2 workflows.
-- **AC-12 (Dashboard Studio & Offer/Bundle Workbench):** Top navigation removes `/templates` and adds **Studio** (`/studio` Artwork Library); `/offers/[id]` and `/bundles/[id]` provide Artwork Placement, 2D + AI Mockup Generation & Gallery, Retail Pricing & live Margin table, and **Mark Ready for Review**; Playwright E2E tests pass.
+- **AC-12 (Dashboard Studio & Offer/Bundle Workbench):** Top navigation removes `/templates` and adds **Creative Studio** (`/studio` Artwork Library & baseline category profiles); `/offers/[id]` and `/bundles/[id]` resolve dynamic per-Offer/Bundle-Item profiles (`dynamic-print-profile-card` showing source badge & live artwork compatibility), provide Artwork Placement, 2D + AI Mockup Generation & Gallery, Retail Pricing & live Margin table, and **Mark Ready for Review**; Playwright E2E tests pass.
 - **AC-13 (Full Monorepo Verification):** `pnpm verify` exits `0` across contracts, lint, architecture, typecheck, build, and all unit/integration/harness/E2E suites.
+- **AC-14 (Dynamic Per-Offer Profile Derivation & Live Job Validation):** Given multi-variant Gelato `dimensions` (e.g. `500×700 mm + 3 mm bleed` poster, `80×96 mm` mug, `4-4_lslv_inlbl` DTG tee) or format tokens (`PaperFormat: 'a3'`), `POST /v1/print-profiles/resolve` returns `DYNAMIC_VARIANT` profiles with placement modifiers; submitting `POST /v1/mockup-jobs` with `printProfile` validates live against those dimensions (`422 ARTWORK_INCOMPATIBLE_WITH_PROFILE` for undersized artwork).
+- **AC-15 (Large Multipart Artwork Uploads >10 MB):** Uploading a valid PNG/JPEG between `10 MB` and `25 MB` through `/api/creative/artwork-packages` succeeds end-to-end without Next.js middleware request-body truncation.
 
 ---
 
