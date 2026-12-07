@@ -27,7 +27,8 @@ In Spec 007, Step 4 ("Images & Print Zones") of the Cilqe Product Template Wizar
    - Extend `ProductTemplatePrintZoneDto` and `CilqeProductTemplateDto` with `referencePhotoIds[]`, `printSpecIds[]`, and `placementNotes`.
    - Allow publishing `ACTIVE` when every declared `printZone` has `>= 1` `referencePhotoIds` **or** `>= 1` `studioBlankBaseIds` (at `>= 300 DPI` positive dimensions).
 4. **Streamlined 3-Part Step 4 Studio & Offer/Bundle Propagation (`apps/dashboard` & `services/workflows`):**
-   - Replace Wizard Step 4 with: (1) Multi-photo Front/Back/side gallery, (2) Multi-file PDF/image print guides + print size & placement notes, (3) Artwork selector / inline uploader & Guided AI Mockup generator + gallery.
+   - Auto-discover all available supplier print zones (`POST /v1/providers/{provider}/catalogs/{catalogUid}/print-zones` + `POST /v1/print-profiles/resolve`) and render them in a sticky `Print Sides` switcher (`Front`, `Back`, `Left Sleeve`, `Right Sleeve`, `Neck Inner`, etc.) with readiness badges.
+   - Replace Wizard Step 4 with: (1) Multi-photo Front/Back/side gallery, (2) Multi-file PDF/image print guides (auto-syncing multi-side detections) + print size & placement notes (with collapsible advanced DPI/px specs), (3) Optional `Preview Mockups` section with artwork selector/inline uploader, ready-side multi-select, curated colorway multi-select (recoloring the product to each selected `colorHex`), and Remove/Clear-all controls on generated previews.
    - Propagate `referencePhotoIds`, `printSpecIds`, `placementNotes`, `widthInches`, `heightInches`, and `useGuidedAi` through `CreateMockupRenderJobRequest`, `MockupRenderWorkflowInput`, `CreativeStudioActivities`, and Offer/Bundle detail pages.
 
 ### Explicit Non-Goals
@@ -49,8 +50,8 @@ All terms follow [glossary.md](../../domain/glossary.md) and invariants in [inva
 2. **Print Readiness (`INV-PRINT-01`):** Every declared `ProductTemplatePrintZone` must still declare positive `widthInches > 0`, `heightInches > 0`, and `minDpi >= 300`, plus at least one `referencePhotoIds` or `studioBlankBaseIds` entry before `CilqeProductTemplate` can transition to `ACTIVE`.
 3. **Content-Addressed Storage (`INV-CREATIVE-01`):** Reference photos are stored once under `reference-photos/${contentHash}.${ext}` using `putObjectIfAbsent`.
 4. **Provider Safety (`INV-SAFE-01`):**
-   - `PROVIDER_MODE=mock` performs deterministic local `sharp` compositing of the artwork onto the primary reference photo (proportional to `widthInches`/`heightInches`) with zero outbound API calls (`engine: 'GEMINI_MOCK'`).
-   - `PROVIDER_MODE=sandbox|live` requires `GEMINI_API_KEY` and calls `gemini-nano-banana-2.1` via `@google/genai` `ai.interactions.create` with reference photos, PDF/image print guides, placement notes, and artwork (`engine: 'GEMINI_MULTIMODAL'`).
+   - `PROVIDER_MODE=mock` performs deterministic local `sharp` compositing of the artwork onto the primary reference photo (proportional to `widthInches`/`heightInches`) and applies luminance-preserving foreground pixel recoloring when `colorHex` is supplied, with zero outbound API calls (`engine: 'GEMINI_MOCK'`).
+   - `PROVIDER_MODE=sandbox|live` requires `GEMINI_API_KEY` and calls `gemini-nano-banana-2.1` via `@google/genai` `ai.interactions.create` with reference photos, PDF/image print guides, placement notes, artwork, and (when `colorHex` is supplied) an attached `128x128` solid color swatch PNG + explicit `COLOR RECOLORING REQUIREMENT` prompt (`engine: 'GEMINI_MULTIMODAL'`).
 5. **Idempotency (`INV-SAFE-02`):** `POST /v1/reference-photos` honors `Idempotency-Key` + SHA-256 `request_hash` (`201` created, `200` replay, `409` conflict).
 6. **RBAC (`INV-AUTH-01`):** `viewer` can `GET /v1/reference-photos*` and `GET /v1/print-specs*`; `operator`+ can upload/delete reference photos, parse print specs, run `POST /v1/mockups/guided-preview`, and submit mockup jobs.
 
@@ -86,9 +87,9 @@ All terms follow [glossary.md](../../domain/glossary.md) and invariants in [inva
 - **AC-01 (Contracts & Codegen Sync):** `pnpm contracts:lint` and `pnpm contracts:check` pass with zero drift after regenerating `@cilqe/generated-types`.
 - **AC-02 (Any-Background Reference Photo Upload):** Given an `operator`, `POST /v1/reference-photos` accepts a dark/textured lifestyle or studio photo (`>= 200x200` px) without `INVALID_BLANK_BACKGROUND`, persists it in `creative.product_reference_photos`, serves it at `GET /v1/reference-photos/{id}/image`, honors `Idempotency-Key` (`200` replay / `409` conflict), and rejects `viewer` with `403`.
 - **AC-03 (Multi-Guide Print Spec Retrieval):** Uploading multiple PDF/image guides via `POST /v1/print-specs/parse` and querying `GET /v1/print-specs?ids=...` returns all matching `PrintSpecDocumentDto` records.
-- **AC-04 (Guided Multimodal Mockup Preview):** Calling `POST /v1/mockups/guided-preview` with `referencePhotoIds[]`, `printSpecIds[]`, `placementNotes`, and `artworkPackageId` returns `200 GenerateGuidedMockupPreviewResponseDto` with `engine: 'GEMINI_MOCK'` (offline in `PROVIDER_MODE=mock`) or `'GEMINI_MULTIMODAL'` (`sandbox|live`), `referencePhotoCount`, and `printGuideCount`.
+- **AC-04 (Guided Multimodal Mockup Preview & Colorway Recoloring):** Calling `POST /v1/mockups/guided-preview` with `referencePhotoIds[]`, `printSpecIds[]`, `placementNotes`, `artworkPackageId`, and optional `colorHex`/`colorName` returns `200 GenerateGuidedMockupPreviewResponseDto` with `engine: 'GEMINI_MOCK'` (offline in `PROVIDER_MODE=mock`) or `'GEMINI_MULTIMODAL'` (`sandbox|live`), `referencePhotoCount`, `printGuideCount`, and product pixels recolored toward `colorHex` when provided.
 - **AC-05 (`CilqeProductTemplate` Publish with Reference Photos):** `CilqeProductTemplate` transitions to `ACTIVE` when every declared `printZone` has `>= 1` `referencePhotoIds` (even with `studioBlankBaseIds: []`) and `minDpi >= 300`, persisting `referencePhotoIds`, `printSpecIds`, and `placementNotes`.
-- **AC-06 (Streamlined Wizard Step 4 UX):** Step 4 displays side tabs (`Front`, `Back`, `+ Add Side`), a multi-photo reference gallery (`reference-photo-file-input`), a multi-guide PDF/image uploader & list (`print-spec-file-input`), print size + placement notes inputs, and an artwork selector + inline artwork uploader + guided mockup generator (`generate-guided-mockup-btn`) showing generated mockups (`guided-mockup-preview-img`).
+- **AC-06 (Streamlined Wizard Step 4 UX):** Step 4 automatically loads supplier print zones into a sticky `Print Sides` bar (`supplier-print-zone-tabs` with `placement-tab-default`, `placement-tab-back`, `placement-tab-sleeve_left`, etc.), a multi-photo reference gallery (`reference-photo-file-input`), a multi-guide PDF/image uploader & list (`print-spec-file-input`, auto-syncing multi-side guides), print size + placement notes inputs (with collapsible advanced DPI/px specs), and an optional `Preview Mockups` studio with artwork selector + inline uploader, ready-side chips (`mockup-side-selector`), colorway chips (`mockup-color-selector`), guided mockup generator (`generate-guided-mockup-btn`), and per-card Remove / Clear-all buttons (`remove-guided-mockup-btn`, `clear-guided-mockups-btn`) on generated mockups (`guided-mockup-preview-img`).
 - **AC-07 (Offer & Bundle Propagation):** `mockupRenderWorkflow` and Offer/Bundle mockup job creation propagate `referencePhotoIds`, `printSpecIds`, `placementNotes`, `widthInches`, `heightInches`, and `useGuidedAi`, using `generateGuidedMockup` when reference photos are supplied.
 - **AC-08 (Architecture & Clean DDD):** `pnpm arch:check` passes with `sharp` and `@google/genai` confined to `services/creative-studio/src/infrastructure/adapters/`.
 - **AC-09 (Full Verification & E2E):** Updated unit/server/workflow tests, Playwright E2E (`product-template-wizard.spec.ts`), and `pnpm verify` all exit `0`.
@@ -97,9 +98,9 @@ All terms follow [glossary.md](../../domain/glossary.md) and invariants in [inva
 
 ## 6. Beads Decomposition Checklist
 
-- [ ] Spec approved and linked to Beads Epic
-- [ ] Contracts & `@cilqe/temporal-contracts` updated and regenerated
-- [ ] `services/creative-studio` reference photos, guided preview, and worker activities implemented
-- [ ] `services/merchandising` and `services/workflows` updated
-- [ ] `apps/dashboard` Step 4 redesign and Offer/Bundle wiring implemented
-- [ ] Tests and `pnpm verify` passing
+- [x] Spec approved and linked to Beads Epic
+- [x] Contracts & `@cilqe/temporal-contracts` updated and regenerated
+- [x] `services/creative-studio` reference photos, guided preview, and worker activities implemented
+- [x] `services/merchandising` and `services/workflows` updated
+- [x] `apps/dashboard` Step 4 redesign and Offer/Bundle wiring implemented
+- [x] Tests and `pnpm verify` passing
