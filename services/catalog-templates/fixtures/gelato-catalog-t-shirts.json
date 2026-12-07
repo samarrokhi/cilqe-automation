@@ -61,6 +61,17 @@
       ]
     },
     {
+      "productAttributeUid": "GarmentPrint",
+      "title": "GarmentPrint",
+      "values": [
+        { "productAttributeValueUid": "4-0", "title": "Front Print" },
+        { "productAttributeValueUid": "4-4", "title": "Front & Back" },
+        { "productAttributeValueUid": "4-0_lslv", "title": "Front + Left Sleeve" },
+        { "productAttributeValueUid": "4-0_rslv", "title": "Front + Right Sleeve" },
+        { "productAttributeValueUid": "4-4_inlbl", "title": "Front & Back + Inner Label" }
+      ]
+    },
+    {
       "productAttributeUid": "ProductStatus",
       "title": "ProductStatus",
       "values": [

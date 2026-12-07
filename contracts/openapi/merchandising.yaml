@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: Merchandising Service API
-  version: 0.2.0
-  description: Curated Single Product Offers and market-locked Product Bundles with self-contained variant snapshots, retail pricing, margin guardrails, and creative bindings.
+  version: 0.4.0
+  description: Curated Single Product Offers, Product Bundles, and Cilqe Product Templates with self-contained variant snapshots, retail pricing, margin guardrails, and creative bindings.
 paths:
   /health:
     get:
@@ -927,6 +927,324 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /v1/product-templates:
+    get:
+      operationId: listProductTemplates
+      summary: List Cilqe Product Templates (DRAFT, ACTIVE, ARCHIVED) with pagination and search
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/CilqeProductTemplateStatus'
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 24
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Paginated Cilqe Product Templates
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedProductTemplatesResponseDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      operationId: createProductTemplate
+      summary: Create a market-agnostic Cilqe Product Template (DRAFT by default or ACTIVE if complete)
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProductTemplateRequest'
+      responses:
+        '201':
+          description: Created Cilqe Product Template
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CilqeProductTemplateDto'
+        '200':
+          description: Idempotent replay of existing Cilqe Product Template
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CilqeProductTemplateDto'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Idempotency-Key conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Template incomplete for ACTIVE publish
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/product-templates/{id}:
+    get:
+      operationId: getProductTemplate
+      summary: Get a Cilqe Product Template by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Cilqe Product Template
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CilqeProductTemplateDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Template not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    patch:
+      operationId: updateProductTemplate
+      summary: Save wizard progress on a Cilqe Product Template or transition status (DRAFT/ACTIVE/ARCHIVED)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProductTemplateRequest'
+      responses:
+        '200':
+          description: Updated Cilqe Product Template
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CilqeProductTemplateDto'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Template not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Template incomplete for ACTIVE publish
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      operationId: deleteProductTemplate
+      summary: Delete a Cilqe Product Template (admin only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Template not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/product-templates/{id}/create-offer:
+    post:
+      operationId: createOfferFromProductTemplate
+      summary: Stamp a new ProductOffer snapshot for a target market from an ACTIVE Cilqe Product Template
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateOfferFromTemplateRequest'
+      responses:
+        '201':
+          description: Created ProductOffer from template
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductOfferDto'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Template not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Template is not ACTIVE
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/product-templates/{id}/add-to-bundle:
+    post:
+      operationId: addProductTemplateToBundle
+      summary: Stamp a ProductBundleItem into an existing or new ProductBundle from an ACTIVE Cilqe Product Template
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddTemplateToBundleRequest'
+      responses:
+        '201':
+          description: Created or updated ProductBundle with stamped item
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductBundleDto'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Template or bundle not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Template is not ACTIVE or market mismatch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 components:
   schemas:
     ProviderId:
@@ -1229,6 +1547,8 @@ components:
           oneOf:
             - $ref: '#/components/schemas/OfferCreativeBindingDto'
             - type: 'null'
+        productTemplateId:
+          type: [string, 'null']
         createdBy:
           type: string
         createdAt:
@@ -1387,6 +1707,8 @@ components:
           oneOf:
             - $ref: '#/components/schemas/OfferCreativeBindingDto'
             - type: 'null'
+        productTemplateId:
+          type: [string, 'null']
         createdAt:
           type: string
           format: date-time
@@ -1546,3 +1868,395 @@ components:
           type: string
         message:
           type: string
+    BlankCategory:
+      type: string
+      enum: [mug, t-shirt, hoodie, poster, tote, phone-case, pillow, uncategorized]
+    CilqeProductTemplateStatus:
+      type: string
+      enum: [DRAFT, ACTIVE, ARCHIVED]
+    SizeGuideUnit:
+      type: string
+      enum: [cm, in]
+    TemplateVariantSnapshotDto:
+      type: object
+      additionalProperties: false
+      required:
+        - externalProductUid
+        - title
+        - options
+        - colorHex
+        - weightGrams
+        - dimensions
+        - supportedCountries
+        - notSupportedCountries
+      properties:
+        externalProductUid:
+          type: string
+        title:
+          type: string
+        options:
+          type: object
+          additionalProperties:
+            type: string
+        colorHex:
+          type: [string, 'null']
+        weightGrams:
+          type: [number, 'null']
+        dimensions:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogProductDimensionDto'
+        supportedCountries:
+          type: array
+          items:
+            type: string
+        notSupportedCountries:
+          type: array
+          items:
+            type: string
+    ProductTemplateDetailsDto:
+      type: object
+      additionalProperties: false
+      properties:
+        description:
+          type: string
+        bulletHighlights:
+          type: array
+          items:
+            type: string
+        fitSummary:
+          type: string
+        careInstructions:
+          type: array
+          items:
+            type: string
+        tags:
+          type: array
+          items:
+            type: string
+        skuPrefix:
+          type: string
+    ProductSizeGuideRowDto:
+      type: object
+      additionalProperties: false
+      required: [label, values]
+      properties:
+        label:
+          type: string
+        values:
+          type: object
+          additionalProperties:
+            type: string
+    ProductSizeGuideDto:
+      type: object
+      additionalProperties: false
+      required: [unit, columns, rows]
+      properties:
+        unit:
+          $ref: '#/components/schemas/SizeGuideUnit'
+        columns:
+          type: array
+          items:
+            type: string
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductSizeGuideRowDto'
+        diagramDataUrl:
+          type: [string, 'null']
+        notes:
+          type: [string, 'null']
+    ProductTemplatePrintZoneDto:
+      type: object
+      additionalProperties: false
+      required: [placement, view, widthInches, heightInches, minDpi, studioBlankBaseIds]
+      properties:
+        placement:
+          $ref: '#/components/schemas/PrintPlacement'
+        view:
+          type: string
+        widthInches:
+          type: number
+        heightInches:
+          type: number
+        minDpi:
+          type: integer
+        printSpecId:
+          type: [string, 'null']
+        printSpecPreviewUrl:
+          type: [string, 'null']
+        printSpecIds:
+          type: array
+          items:
+            type: string
+        referencePhotoIds:
+          type: array
+          items:
+            type: string
+        placementNotes:
+          type: [string, 'null']
+        studioBlankBaseIds:
+          type: array
+          items:
+            type: string
+    CilqeProductTemplateDto:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - title
+        - status
+        - wizardStep
+        - category
+        - provider
+        - catalogUid
+        - externalFamilyKey
+        - familyName
+        - brand
+        - printPlacementLabel
+        - fabricSummary
+        - familyAttributes
+        - variantAxes
+        - variants
+        - details
+        - sizeGuide
+        - printZones
+        - studioBlankBaseIds
+        - createdBy
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+        title:
+          type: string
+        slug:
+          type: [string, 'null']
+        status:
+          $ref: '#/components/schemas/CilqeProductTemplateStatus'
+        wizardStep:
+          type: integer
+        category:
+          $ref: '#/components/schemas/BlankCategory'
+        provider:
+          $ref: '#/components/schemas/ProviderId'
+        catalogUid:
+          type: string
+        externalFamilyKey:
+          type: string
+        familyName:
+          type: string
+        brand:
+          type: [string, 'null']
+        printPlacementLabel:
+          type: [string, 'null']
+        fabricSummary:
+          type: [string, 'null']
+        familyAttributes:
+          type: object
+          additionalProperties:
+            type: string
+        variantAxes:
+          type: array
+          items:
+            type: string
+        variants:
+          type: array
+          items:
+            $ref: '#/components/schemas/TemplateVariantSnapshotDto'
+        details:
+          $ref: '#/components/schemas/ProductTemplateDetailsDto'
+        sizeGuide:
+          $ref: '#/components/schemas/ProductSizeGuideDto'
+        printZones:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductTemplatePrintZoneDto'
+        studioBlankBaseIds:
+          type: array
+          items:
+            type: string
+        referencePhotoIds:
+          type: array
+          items:
+            type: string
+        printSpecIds:
+          type: array
+          items:
+            type: string
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    PaginatedProductTemplatesResponseDto:
+      type: object
+      additionalProperties: false
+      required: [items, total, limit, offset, hasMore]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/CilqeProductTemplateDto'
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+        hasMore:
+          type: boolean
+    CreateProductTemplateRequest:
+      type: object
+      additionalProperties: false
+      required: [title, provider, catalogUid, externalFamilyKey, familyName]
+      properties:
+        title:
+          type: string
+        slug:
+          type: [string, 'null']
+        status:
+          $ref: '#/components/schemas/CilqeProductTemplateStatus'
+        wizardStep:
+          type: integer
+        category:
+          $ref: '#/components/schemas/BlankCategory'
+        provider:
+          $ref: '#/components/schemas/ProviderId'
+        catalogUid:
+          type: string
+        externalFamilyKey:
+          type: string
+        familyName:
+          type: string
+        brand:
+          type: [string, 'null']
+        printPlacementLabel:
+          type: [string, 'null']
+        fabricSummary:
+          type: [string, 'null']
+        familyAttributes:
+          type: object
+          additionalProperties:
+            type: string
+        variantAxes:
+          type: array
+          items:
+            type: string
+        variants:
+          type: array
+          items:
+            $ref: '#/components/schemas/TemplateVariantSnapshotDto'
+        details:
+          $ref: '#/components/schemas/ProductTemplateDetailsDto'
+        sizeGuide:
+          $ref: '#/components/schemas/ProductSizeGuideDto'
+        printZones:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductTemplatePrintZoneDto'
+        studioBlankBaseIds:
+          type: array
+          items:
+            type: string
+        referencePhotoIds:
+          type: array
+          items:
+            type: string
+        printSpecIds:
+          type: array
+          items:
+            type: string
+    UpdateProductTemplateRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: string
+        slug:
+          type: [string, 'null']
+        status:
+          $ref: '#/components/schemas/CilqeProductTemplateStatus'
+        wizardStep:
+          type: integer
+        category:
+          $ref: '#/components/schemas/BlankCategory'
+        familyName:
+          type: string
+        brand:
+          type: [string, 'null']
+        printPlacementLabel:
+          type: [string, 'null']
+        fabricSummary:
+          type: [string, 'null']
+        familyAttributes:
+          type: object
+          additionalProperties:
+            type: string
+        variantAxes:
+          type: array
+          items:
+            type: string
+        variants:
+          type: array
+          items:
+            $ref: '#/components/schemas/TemplateVariantSnapshotDto'
+        details:
+          $ref: '#/components/schemas/ProductTemplateDetailsDto'
+        sizeGuide:
+          $ref: '#/components/schemas/ProductSizeGuideDto'
+        printZones:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductTemplatePrintZoneDto'
+        studioBlankBaseIds:
+          type: array
+          items:
+            type: string
+        referencePhotoIds:
+          type: array
+          items:
+            type: string
+        printSpecIds:
+          type: array
+          items:
+            type: string
+    CreateOfferFromTemplateRequest:
+      type: object
+      additionalProperties: false
+      required: [country, currency, variants]
+      properties:
+        title:
+          type: string
+        country:
+          type: string
+        currency:
+          type: string
+        variants:
+          type: array
+          items:
+            $ref: '#/components/schemas/OfferVariantSnapshotDto'
+    AddTemplateToBundleRequest:
+      type: object
+      additionalProperties: false
+      required: [country, currency, variants]
+      properties:
+        bundleId:
+          type: string
+        newBundleTitle:
+          type: string
+        label:
+          type: string
+        quantity:
+          type: integer
+        country:
+          type: string
+        currency:
+          type: string
+        variants:
+          type: array
+          items:
+            $ref: '#/components/schemas/OfferVariantSnapshotDto'

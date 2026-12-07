@@ -1,9 +1,15 @@
 import { issueMockInternalJwt } from '@cilqe/auth';
 import type {
   ArtworkPackageDto,
+  BlankFamilyReadinessResponseDto,
+  GenerateGuidedMockupPreviewResponseDto,
   MockupAssetDto,
   MockupRenderJobDto,
+  PreviewStudioBlankResponseDto,
   PrintProfileDto,
+  PrintSpecDocumentDto,
+  ProductReferencePhotoDto,
+  StudioBlankBaseDto,
 } from '@cilqe/generated-types';
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
@@ -257,6 +263,9 @@ describe('creative-studio HTTP API', () => {
       async generateLifestyleScene() {
         throw new Error('Upstream Gemini quota exhausted');
       },
+      async generateGuidedMockup() {
+        throw new Error('Upstream Gemini quota exhausted');
+      },
     };
     const app = buildServer({ aiGenerator: failingAi, auth: { allowMockKey: true } });
     const operator = await issueMockInternalJwt({ roles: ['operator'], sub: 'op-1' });
@@ -420,5 +429,650 @@ describe('creative-studio HTTP API', () => {
     });
     expect(okJob.statusCode).toBe(202);
     expect((okJob.json() as MockupRenderJobDto).status).toBe('COMPLETED');
+  });
+
+  it('calibrates BlankAssetPacks on #FFFFFF, previews swatches, computes readiness, warns on opaque DTG, and enforces admin delete RBAC', async () => {
+    const app = buildServer({ auth: { allowMockKey: true } });
+    const viewer = await issueMockInternalJwt({ roles: ['viewer'], sub: 'viewer-1' });
+    const operator = await issueMockInternalJwt({ roles: ['operator'], sub: 'op-1' });
+    const admin = await issueMockInternalJwt({ roles: ['admin'], sub: 'admin-1' });
+
+    // Create a clean 1000x1000 white-studio blank with a dark grey torso silhouette in center
+    const torsoSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000" viewBox="0 0 1000 1000">
+      <rect width="1000" height="1000" fill="#ffffff"/>
+      <path d="M310,160 L430,130 Q500,190 570,130 L690,160 L840,290 L750,400 L690,350 L690,900 L310,900 L310,350 L250,400 L160,290 Z" fill="#8d9089"/>
+    </svg>`;
+    const whiteBgBlank = await sharp(Buffer.from(torsoSvg)).png().toBuffer();
+
+    // Non-white dark background blank must fail with 422 INVALID_BLANK_BACKGROUND
+    const darkBgBlank = await sharp({
+      create: {
+        width: 900,
+        height: 900,
+        channels: 3,
+        background: { r: 40, g: 40, b: 40 },
+      },
+    })
+      .png()
+      .toBuffer();
+
+    const darkMp = buildMultipartBody(
+      {
+        category: 't-shirt',
+        view: 'front',
+        title: 'Bad Dark BG',
+        blankFamilyKey: 'fam-1',
+        textilePattern: 'SOLID',
+        tintMode: 'RECOLOR',
+      },
+      { name: 'file', filename: 'dark.png', contentType: 'image/png', bytes: darkBgBlank },
+    );
+    const darkRes = await app.inject({
+      method: 'POST',
+      url: '/v1/studio-bases',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'content-type': darkMp.contentType,
+      },
+      payload: darkMp.body,
+    });
+    expect(darkRes.statusCode).toBe(422);
+    expect((darkRes.json() as { code: string }).code).toBe('INVALID_BLANK_BACKGROUND');
+
+    // Valid upload + idempotent replay + conflict
+    const validMp = buildMultipartBody(
+      {
+        category: 't-shirt',
+        view: 'front',
+        title: 'Classic Tee Heather Grey',
+        blankFamilyKey: 'fam-tee-1',
+        textilePattern: 'HEATHER',
+        tintMode: 'RECOLOR',
+      },
+      { name: 'file', filename: 'heather.png', contentType: 'image/png', bytes: whiteBgBlank },
+    );
+
+    const viewerCreate = await app.inject({
+      method: 'POST',
+      url: '/v1/studio-bases',
+      headers: {
+        authorization: `Bearer ${viewer.token}`,
+        'content-type': validMp.contentType,
+      },
+      payload: validMp.body,
+    });
+    expect(viewerCreate.statusCode).toBe(403);
+
+    const createdRes = await app.inject({
+      method: 'POST',
+      url: '/v1/studio-bases',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'content-type': validMp.contentType,
+        'idempotency-key': 'idem-blank-1',
+      },
+      payload: validMp.body,
+    });
+    expect(createdRes.statusCode).toBe(201);
+    const createdBase = createdRes.json() as StudioBlankBaseDto;
+    expect(createdBase.blankFamilyKey).toBe('fam-tee-1');
+    expect(createdBase.textilePattern).toBe('HEATHER');
+    expect(createdBase.tintMode).toBe('RECOLOR');
+    expect(createdBase.calibrationVersion).toBe(1);
+    expect(createdBase.assetPackKeys?.baseImageKey).toContain('blanks/');
+    expect(createdBase.geometryCalibration?.refWidthPx).toBeGreaterThan(200);
+
+    const replayRes = await app.inject({
+      method: 'POST',
+      url: '/v1/studio-bases',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'content-type': validMp.contentType,
+        'idempotency-key': 'idem-blank-1',
+      },
+      payload: validMp.body,
+    });
+    expect(replayRes.statusCode).toBe(200);
+    expect((replayRes.json() as StudioBlankBaseDto).id).toBe(createdBase.id);
+
+    // Fetch layer images (base & mask)
+    const baseImgRes = await app.inject({
+      method: 'GET',
+      url: `/v1/studio-bases/${createdBase.id}/image?layer=base`,
+      headers: { authorization: `Bearer ${viewer.token}` },
+    });
+    expect(baseImgRes.statusCode).toBe(200);
+    expect(baseImgRes.headers['content-type']).toBe('image/png');
+
+    // Update calibration increments calibrationVersion
+    const patchRes = await app.inject({
+      method: 'PATCH',
+      url: `/v1/studio-bases/${createdBase.id}/calibration`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        printZone: { xPx: 330, yPx: 235, widthPx: 340, heightPx: 454, rotationDeg: 0 },
+      },
+    });
+    expect(patchRes.statusCode).toBe(200);
+    expect((patchRes.json() as StudioBlankBaseDto).calibrationVersion).toBe(2);
+
+    // Ephemeral preview renders without creating a persisted MockupAsset
+    const previewRes = await app.inject({
+      method: 'POST',
+      url: `/v1/studio-bases/${createdBase.id}/preview`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: { colorHex: '#25282A' },
+    });
+    expect(previewRes.statusCode).toBe(200);
+    const previewDto = previewRes.json() as PreviewStudioBlankResponseDto;
+    expect(previewDto.previewBase64.length).toBeGreaterThan(100);
+    expect(previewDto.resolvedTintMode).toBe('RECOLOR');
+
+    // Readiness check
+    const readinessRes = await app.inject({
+      method: 'POST',
+      url: '/v1/studio-bases/readiness',
+      headers: { authorization: `Bearer ${viewer.token}` },
+      payload: {
+        families: [
+          {
+            blankFamilyKey: 'fam-tee-1',
+            category: 't-shirt',
+            views: ['front'],
+            colors: [
+              { colorHex: '#8D9089', colorName: 'Heather Grey' },
+              { colorHex: '#4A5D3F', colorName: 'Woodland Camo' },
+            ],
+          },
+        ],
+      },
+    });
+    expect(readinessRes.statusCode).toBe(200);
+    const readiness = readinessRes.json() as BlankFamilyReadinessResponseDto;
+    expect(readiness.items[0]!.status).toBe('PARTIAL');
+    expect(readiness.items[0]!.missingPatternColorSlugs).toEqual(['woodland-camo']);
+
+    // Fully opaque RGBA PNG (alpha=255 everywhere) triggers opaqueBackgroundWarning: true
+    const opaqueRgbaPng = await sharp({
+      create: {
+        width: 3600,
+        height: 4800,
+        channels: 4,
+        background: { r: 20, g: 20, b: 20, alpha: 1 },
+      },
+    })
+      .png()
+      .toBuffer();
+    const opaqueBoxMp = buildMultipartBody(
+      { title: 'Opaque Cat Box', targetProfileId: 't-shirt-front' },
+      { name: 'file', filename: 'cat.png', contentType: 'image/png', bytes: opaqueRgbaPng },
+    );
+    const opaqueBoxRes = await app.inject({
+      method: 'POST',
+      url: '/v1/artwork-packages',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'content-type': opaqueBoxMp.contentType,
+      },
+      payload: opaqueBoxMp.body,
+    });
+    expect(opaqueBoxRes.statusCode).toBe(201);
+    expect((opaqueBoxRes.json() as ArtworkPackageDto).opaqueBackgroundWarning).toBe(true);
+
+    // Delete RBAC: operator -> 403, admin -> 204
+    const opDel = await app.inject({
+      method: 'DELETE',
+      url: `/v1/studio-bases/${createdBase.id}`,
+      headers: { authorization: `Bearer ${operator.token}` },
+    });
+    expect(opDel.statusCode).toBe(403);
+
+    const adminDel = await app.inject({
+      method: 'DELETE',
+      url: `/v1/studio-bases/${createdBase.id}`,
+      headers: { authorization: `Bearer ${admin.token}` },
+    });
+    expect(adminDel.statusCode).toBe(204);
+  });
+
+  it('parses PDF/image print-spec guides, enforces idempotency, streams PNG preview, and checks RBAC (AC-02, AC-03)', async () => {
+    const app = buildServer({ auth: { allowMockKey: true } });
+    const viewer = await issueMockInternalJwt({ roles: ['viewer'], sub: 'viewer-1' });
+    const operator = await issueMockInternalJwt({ roles: ['operator'], sub: 'op-1' });
+
+    const samplePdf = Buffer.from(
+      `%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0.0 0.0 864.0 1152.0] >> endobj\n% Front Back 12 x 16 inches\n%%EOF\n`,
+      'latin1',
+    );
+    const pdfMp = buildMultipartBody(
+      { category: 't-shirt' },
+      { name: 'file', filename: 'gelato-tee.pdf', contentType: 'application/pdf', bytes: samplePdf },
+    );
+
+    const viewerRes = await app.inject({
+      method: 'POST',
+      url: '/v1/print-specs/parse',
+      headers: {
+        authorization: `Bearer ${viewer.token}`,
+        'content-type': pdfMp.contentType,
+      },
+      payload: pdfMp.body,
+    });
+    expect(viewerRes.statusCode).toBe(403);
+
+    const parseRes = await app.inject({
+      method: 'POST',
+      url: '/v1/print-specs/parse',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'content-type': pdfMp.contentType,
+        'idempotency-key': 'spec-idem-1',
+      },
+      payload: pdfMp.body,
+    });
+    expect(parseRes.statusCode).toBe(201);
+    const parsedDoc = parseRes.json() as PrintSpecDocumentDto;
+    expect(parsedDoc.detectedAreas[0]?.widthInches).toBe(12);
+    expect(parsedDoc.detectedAreas[0]?.heightInches).toBe(16);
+    expect(parsedDoc.detectedAreas[0]?.requiredWidthPx).toBe(3600);
+    expect(parsedDoc.detectedAreas[0]?.requiredHeightPx).toBe(4800);
+    expect(parsedDoc.detectedAreas[0]?.minDpi).toBe(300);
+
+    // Idempotent replay -> 200
+    const replayRes = await app.inject({
+      method: 'POST',
+      url: '/v1/print-specs/parse',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'content-type': pdfMp.contentType,
+        'idempotency-key': 'spec-idem-1',
+      },
+      payload: pdfMp.body,
+    });
+    expect(replayRes.statusCode).toBe(200);
+    expect((replayRes.json() as PrintSpecDocumentDto).id).toBe(parsedDoc.id);
+
+    // Mismatched payload on same key -> 409
+    const otherPdf = Buffer.from(
+      `%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0.0 0.0 720.0 720.0] >> endobj\n%%EOF\n`,
+      'latin1',
+    );
+    const conflictMp = buildMultipartBody(
+      { category: 't-shirt' },
+      { name: 'file', filename: 'other.pdf', contentType: 'application/pdf', bytes: otherPdf },
+    );
+    const conflictRes = await app.inject({
+      method: 'POST',
+      url: '/v1/print-specs/parse',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'content-type': conflictMp.contentType,
+        'idempotency-key': 'spec-idem-1',
+      },
+      payload: conflictMp.body,
+    });
+    expect(conflictRes.statusCode).toBe(409);
+
+    // Viewer can read metadata & PNG preview
+    const getRes = await app.inject({
+      method: 'GET',
+      url: `/v1/print-specs/${parsedDoc.id}`,
+      headers: { authorization: `Bearer ${viewer.token}` },
+    });
+    expect(getRes.statusCode).toBe(200);
+
+    const previewRes = await app.inject({
+      method: 'GET',
+      url: parsedDoc.previewUrl,
+      headers: { authorization: `Bearer ${viewer.token}` },
+    });
+    expect(previewRes.statusCode).toBe(200);
+    expect(previewRes.headers['content-type']).toBe('image/png');
+    expect(previewRes.rawPayload.subarray(0, 4)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+
+    // Encrypted PDF -> 422 INVALID_PRINT_SPEC
+    const encryptedPdf = Buffer.from(
+      `%PDF-1.4\n1 0 obj << /Encrypt 2 0 R /MediaBox [0 0 864 1152] >> endobj\n%%EOF`,
+      'latin1',
+    );
+    const encryptedMp = buildMultipartBody(
+      {},
+      { name: 'file', filename: 'locked.pdf', contentType: 'application/pdf', bytes: encryptedPdf },
+    );
+    const encryptedRes = await app.inject({
+      method: 'POST',
+      url: '/v1/print-specs/parse',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'content-type': encryptedMp.contentType,
+      },
+      payload: encryptedMp.body,
+    });
+    expect(encryptedRes.statusCode).toBe(422);
+    expect((encryptedRes.json() as { code: string }).code).toBe('INVALID_PRINT_SPEC');
+
+    // Corrupt image -> 422 INVALID_PRINT_SPEC
+    const corruptMp = buildMultipartBody(
+      {},
+      { name: 'file', filename: 'bad.png', contentType: 'image/png', bytes: Buffer.from('not-an-image') },
+    );
+    const corruptRes = await app.inject({
+      method: 'POST',
+      url: '/v1/print-specs/parse',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'content-type': corruptMp.contentType,
+      },
+      payload: corruptMp.body,
+    });
+    expect(corruptRes.statusCode).toBe(422);
+  });
+
+  it('uploads any-background reference photos, lists multi-guides, previews guided AI mockups, and runs guided mockup jobs (Spec 008)', async () => {
+    const app = buildServer({ auth: { allowMockKey: true } });
+    const operator = await issueMockInternalJwt({ roles: ['operator'], sub: 'op-1' });
+    const viewer = await issueMockInternalJwt({ roles: ['viewer'], sub: 'view-1' });
+
+    const darkFrontPng = await sharp({
+      create: {
+        width: 600,
+        height: 600,
+        channels: 3,
+        background: { r: 24, g: 24, b: 27 },
+      },
+    })
+      .png()
+      .toBuffer();
+
+    const darkBackPng = await sharp({
+      create: {
+        width: 600,
+        height: 600,
+        channels: 3,
+        background: { r: 39, g: 39, b: 42 },
+      },
+    })
+      .jpeg()
+      .toBuffer();
+
+    // Viewer cannot upload reference photos
+    const viewerMp = buildMultipartBody(
+      { blankFamilyKey: 'fam-guided-1', category: 't-shirt', view: 'front', label: 'Blocked' },
+      { name: 'file', filename: 'front.png', contentType: 'image/png', bytes: darkFrontPng },
+    );
+    const viewerRes = await app.inject({
+      method: 'POST',
+      url: '/v1/reference-photos',
+      headers: {
+        authorization: `Bearer ${viewer.token}`,
+        'content-type': viewerMp.contentType,
+      },
+      payload: viewerMp.body,
+    });
+    expect(viewerRes.statusCode).toBe(403);
+
+    // Operator uploads dark-background Front & Back photos (any background accepted)
+    const frontMp = buildMultipartBody(
+      {
+        blankFamilyKey: 'fam-guided-1',
+        category: 't-shirt',
+        view: 'front',
+        label: 'Model Front Dark',
+      },
+      { name: 'file', filename: 'front.png', contentType: 'image/png', bytes: darkFrontPng },
+    );
+    const frontRes = await app.inject({
+      method: 'POST',
+      url: '/v1/reference-photos',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'content-type': frontMp.contentType,
+        'idempotency-key': 'ref-front-1',
+      },
+      payload: frontMp.body,
+    });
+    expect(frontRes.statusCode).toBe(201);
+    const frontPhoto = frontRes.json() as ProductReferencePhotoDto;
+    expect(frontPhoto.view).toBe('front');
+
+    // Idempotent replay -> 200
+    const replayRes = await app.inject({
+      method: 'POST',
+      url: '/v1/reference-photos',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'content-type': frontMp.contentType,
+        'idempotency-key': 'ref-front-1',
+      },
+      payload: frontMp.body,
+    });
+    expect(replayRes.statusCode).toBe(200);
+    expect((replayRes.json() as ProductReferencePhotoDto).id).toBe(frontPhoto.id);
+
+    // Idempotency conflict -> 409
+    const conflictMp = buildMultipartBody(
+      {
+        blankFamilyKey: 'fam-guided-1',
+        category: 't-shirt',
+        view: 'back',
+        label: 'Different View',
+      },
+      { name: 'file', filename: 'back.jpg', contentType: 'image/jpeg', bytes: darkBackPng },
+    );
+    const conflictRes = await app.inject({
+      method: 'POST',
+      url: '/v1/reference-photos',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'content-type': conflictMp.contentType,
+        'idempotency-key': 'ref-front-1',
+      },
+      payload: conflictMp.body,
+    });
+    expect(conflictRes.statusCode).toBe(409);
+
+    // Upload second photo (Back)
+    const backMp = buildMultipartBody(
+      {
+        blankFamilyKey: 'fam-guided-1',
+        category: 't-shirt',
+        view: 'back',
+        label: 'Flatlay Back',
+      },
+      { name: 'file', filename: 'back.jpg', contentType: 'image/jpeg', bytes: darkBackPng },
+    );
+    const backRes = await app.inject({
+      method: 'POST',
+      url: '/v1/reference-photos',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'content-type': backMp.contentType,
+        'idempotency-key': 'ref-back-1',
+      },
+      payload: backMp.body,
+    });
+    expect(backRes.statusCode).toBe(201);
+    const backPhoto = backRes.json() as ProductReferencePhotoDto;
+
+    // Fetch image binary
+    const imgRes = await app.inject({
+      method: 'GET',
+      url: frontPhoto.imageUrl,
+      headers: { authorization: `Bearer ${viewer.token}` },
+    });
+    expect(imgRes.statusCode).toBe(200);
+    expect(imgRes.headers['content-type']).toBe('image/png');
+
+    // Upload two print guides (PDF + PNG) and query GET /v1/print-specs?ids=...
+    const pdfGuide = Buffer.from(
+      `%PDF-1.4\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0.0 0.0 864.0 1152.0] >> endobj\n%%EOF\n`,
+      'latin1',
+    );
+    const pdfMp = buildMultipartBody(
+      { category: 't-shirt', placement: 'default' },
+      { name: 'file', filename: 'front-spec.pdf', contentType: 'application/pdf', bytes: pdfGuide },
+    );
+    const spec1Res = await app.inject({
+      method: 'POST',
+      url: '/v1/print-specs/parse',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'content-type': pdfMp.contentType,
+      },
+      payload: pdfMp.body,
+    });
+    expect(spec1Res.statusCode).toBe(201);
+    const spec1 = spec1Res.json() as PrintSpecDocumentDto;
+
+    const pngGuideBytes = await sharp({
+      create: { width: 3000, height: 4200, channels: 4, background: { r: 255, g: 255, b: 255, alpha: 0 } },
+    })
+      .withMetadata({ density: 300 })
+      .png()
+      .toBuffer();
+    const pngMp = buildMultipartBody(
+      { category: 't-shirt', placement: 'back' },
+      { name: 'file', filename: 'back-spec.png', contentType: 'image/png', bytes: pngGuideBytes },
+    );
+    const spec2Res = await app.inject({
+      method: 'POST',
+      url: '/v1/print-specs/parse',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'content-type': pngMp.contentType,
+      },
+      payload: pngMp.body,
+    });
+    expect(spec2Res.statusCode).toBe(201);
+    const spec2 = spec2Res.json() as PrintSpecDocumentDto;
+
+    const listSpecsRes = await app.inject({
+      method: 'GET',
+      url: `/v1/print-specs?ids=${encodeURIComponent(`${spec1.id},${spec2.id}`)}`,
+      headers: { authorization: `Bearer ${viewer.token}` },
+    });
+    expect(listSpecsRes.statusCode).toBe(200);
+    expect((listSpecsRes.json() as { items: PrintSpecDocumentDto[] }).items).toHaveLength(2);
+
+    // Upload artwork
+    const artBytes = await sharp({
+      create: { width: 3600, height: 4800, channels: 4, background: { r: 16, g: 185, b: 129, alpha: 1 } },
+    })
+      .png()
+      .toBuffer();
+    const artMp = buildMultipartBody(
+      { title: 'Emerald Badge', targetProfileId: 't-shirt-front' },
+      { name: 'file', filename: 'badge.png', contentType: 'image/png', bytes: artBytes },
+    );
+    const artRes = await app.inject({
+      method: 'POST',
+      url: '/v1/artwork-packages',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'content-type': artMp.contentType,
+      },
+      payload: artMp.body,
+    });
+    expect(artRes.statusCode).toBe(201);
+    const artwork = artRes.json() as ArtworkPackageDto;
+
+    // Guided preview endpoint
+    const previewRes = await app.inject({
+      method: 'POST',
+      url: '/v1/mockups/guided-preview',
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        category: 't-shirt',
+        view: 'front',
+        placement: 'default',
+        artworkPackageId: artwork.id,
+        referencePhotoIds: [frontPhoto.id, backPhoto.id],
+        printSpecIds: [spec1.id, spec2.id],
+        widthInches: 12,
+        heightInches: 16,
+        placementNotes: '3 inches below collar seam',
+      },
+    });
+    expect(previewRes.statusCode).toBe(200);
+    const previewBody = previewRes.json() as GenerateGuidedMockupPreviewResponseDto;
+    expect(previewBody.engine).toBe('GEMINI_MOCK');
+    expect(previewBody.referencePhotoCount).toBe(2);
+    expect(previewBody.printGuideCount).toBe(2);
+    expect(previewBody.previewBase64.length).toBeGreaterThan(100);
+
+    // Guided mockup render job for Offer
+    const jobRes = await app.inject({
+      method: 'POST',
+      url: '/v1/mockup-jobs',
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        targetType: 'OFFER',
+        targetId: 'offer-guided-1',
+        category: 't-shirt',
+        blankFamilyKey: 'fam-guided-1',
+        artworkPackageId: artwork.id,
+        printProfileId: 't-shirt-front',
+        placement: 'default',
+        colors: [{ colorHex: '#18181B', colorName: 'Black' }],
+        referencePhotoIds: [frontPhoto.id],
+        printSpecIds: [spec1.id],
+        placementNotes: 'Center chest',
+        useGuidedAi: true,
+        aiScenePresets: ['minimal-studio-model'],
+      },
+    });
+    expect(jobRes.statusCode).toBe(202);
+    const jobDto = jobRes.json() as MockupRenderJobDto;
+    expect(jobDto.status).toBe('COMPLETED');
+    expect(jobDto.items.filter((i) => i.outcome === 'CREATED')).toHaveLength(2);
+
+    // Guided preview endpoint with explicit colorHex recoloring
+    const bluePreviewRes = await app.inject({
+      method: 'POST',
+      url: '/v1/mockups/guided-preview',
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        category: 't-shirt',
+        view: 'front',
+        placement: 'default',
+        colorHex: '#1D4ED8',
+        colorName: 'Cobalt Blue',
+        artworkPackageId: artwork.id,
+        referencePhotoIds: [frontPhoto.id],
+        printSpecIds: [spec1.id],
+      },
+    });
+    expect(bluePreviewRes.statusCode).toBe(200);
+    const bluePreviewBody = bluePreviewRes.json() as GenerateGuidedMockupPreviewResponseDto;
+    const blueStats = await sharp(Buffer.from(bluePreviewBody.previewBase64, 'base64')).stats();
+    expect(blueStats.channels[2]!.mean).toBeGreaterThan(blueStats.channels[0]!.mean);
+
+    const redPreviewRes = await app.inject({
+      method: 'POST',
+      url: '/v1/mockups/guided-preview',
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        category: 't-shirt',
+        view: 'front',
+        placement: 'default',
+        colorHex: '#DC2626',
+        colorName: 'Crimson Red',
+        artworkPackageId: artwork.id,
+        referencePhotoIds: [frontPhoto.id],
+        printSpecIds: [spec1.id],
+      },
+    });
+    expect(redPreviewRes.statusCode).toBe(200);
+    const redPreviewBody = redPreviewRes.json() as GenerateGuidedMockupPreviewResponseDto;
+    const redStats = await sharp(Buffer.from(redPreviewBody.previewBase64, 'base64')).stats();
+    expect(redStats.channels[0]!.mean).toBeGreaterThan(redStats.channels[2]!.mean);
+
+    // Delete reference photo
+    const delRes = await app.inject({
+      method: 'DELETE',
+      url: `/v1/reference-photos/${backPhoto.id}`,
+      headers: { authorization: `Bearer ${operator.token}` },
+    });
+    expect(delRes.statusCode).toBe(204);
   });
 });

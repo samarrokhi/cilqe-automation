@@ -20,7 +20,8 @@ async function proxyCatalog(
   const joinedPath = path.join('/');
   const targetUrl = `${getCatalogServiceUrl()}/v1/${joinedPath}${incomingUrl.search}`;
 
-  const policy = getCatalogBffCachePolicy(request.method, path);
+  const forceRefresh = request.headers.get('x-cilqe-refresh') === '1';
+  const policy = forceRefresh ? null : getCatalogBffCachePolicy(request.method, path);
   if (!policy) {
     const upstreamRes = await proxyAuthenticatedUpstream(request, targetUrl);
     upstreamRes.headers.set('x-cilqe-bff-cache', 'BYPASS');

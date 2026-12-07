@@ -1,4 +1,4 @@
-import type { ProductBundleDto } from '@cilqe/generated-types';
+import type { CilqeProductTemplateDto, ProductBundleDto } from '@cilqe/generated-types';
 import { cookies } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import { AppHeader } from '@/components/AppHeader';
@@ -46,12 +46,40 @@ export default async function BundleDetailPage({
 
   const bundle = (await res.json()) as ProductBundleDto;
 
+  const templateIds = [
+    ...new Set(
+      bundle.items
+        .map((item) => item.productTemplateId)
+        .filter((id): id is string => Boolean(id)),
+    ),
+  ];
+  const templatesById: Record<string, CilqeProductTemplateDto> = {};
+  if (templateIds.length > 0) {
+    const fetched = await Promise.all(
+      templateIds.map((tplId) =>
+        fetch(
+          `${getMerchandisingServiceUrl()}/v1/product-templates/${encodeURIComponent(tplId)}`,
+          {
+            headers: { authorization: `Bearer ${exchanged.token}` },
+            cache: 'no-store',
+          },
+        )
+          .then((r) => (r.ok ? (r.json() as Promise<CilqeProductTemplateDto>) : null))
+          .catch(() => null),
+      ),
+    );
+    for (const tpl of fetched) {
+      if (tpl) templatesById[tpl.id] = tpl;
+    }
+  }
+
   return (
     <>
       <AppHeader user={session.user} />
       <main className="mx-auto max-w-6xl px-6 py-10">
         <BundleDetailClient
           initialBundle={bundle}
+          templatesById={templatesById}
           userRoles={session.user.roles}
         />
       </main>

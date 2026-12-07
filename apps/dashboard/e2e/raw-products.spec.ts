@@ -10,8 +10,9 @@ test.describe('Live Raw Product Detail, Chunked Pricing & Offers/Bundles UI (Spe
     await page.getByRole('button', { name: 'Sign In' }).click();
     await expect(page).toHaveURL(/\/$/);
 
-    await page.getByRole('link', { name: 'Raw Products', exact: true }).click();
+    await page.goto('/raw-products');
     await expect(page).toHaveURL(/\/raw-products/);
+    await expect(page.getByTestId('legacy-wizard-banner')).toBeVisible();
     await expect(
       page.getByRole('heading', { name: 'Raw POD Products' }),
     ).toBeVisible();
@@ -144,8 +145,8 @@ test.describe('Live Raw Product Detail, Chunked Pricing & Offers/Bundles UI (Spe
       .click();
     await expect(page.getByText(`Deleted bundle "${bundleTitle}".`)).toBeVisible();
 
-    // Creative Studio remains separate and functional (retired /templates returns 404)
-    await page.getByRole('link', { name: 'Creative Studio', exact: true }).click();
+    // Artwork Library remains separate and functional
+    await page.getByRole('link', { name: 'Artwork Library', exact: true }).click();
     await expect(page).toHaveURL(/\/studio/);
     await expect(
       page.getByRole('heading', { name: /Creative Studio/i }),
@@ -161,7 +162,7 @@ test.describe('Live Raw Product Detail, Chunked Pricing & Offers/Bundles UI (Spe
     await page.getByRole('button', { name: 'Sign In' }).click();
     await expect(page).toHaveURL(/\/$/);
 
-    await page.getByRole('link', { name: 'Raw Products', exact: true }).click();
+    await page.goto('/raw-products');
     await expect(page.getByTestId('catalog-product-grid')).toBeVisible();
 
     const firstCard = page.getByTestId('catalog-family-card').first();

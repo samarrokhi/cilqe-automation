@@ -1,5 +1,6 @@
 import { ProductBundle } from '../../domain/entities/product-bundle.js';
 import { ProductOffer } from '../../domain/entities/product-offer.js';
+import { CilqeProductTemplate } from '../../domain/entities/product-template.js';
 import type {
   ProductBundleFilter,
   ProductBundlePage,
@@ -10,6 +11,12 @@ import type {
   ProductOfferPage,
   ProductOfferRepository,
 } from '../../domain/ports/product-offer.repository.js';
+import type {
+  ProductTemplateFilter,
+  ProductTemplatePage,
+  ProductTemplateRepository,
+  StoredProductTemplateRecord,
+} from '../../domain/ports/product-template.repository.js';
 
 function paginateList<T>(
   items: readonly T[],
@@ -126,5 +133,89 @@ export class InMemoryProductBundleRepository implements ProductBundleRepository 
 
   public async deleteById(id: string): Promise<boolean> {
     return this.bundles.delete(id);
+  }
+}
+
+export class InMemoryProductTemplateRepository implements ProductTemplateRepository {
+  private readonly templates = new Map<string, StoredProductTemplateRecord>();
+  private readonly byIdem = new Map<string, string>();
+
+  public async findPage(filter?: ProductTemplateFilter): Promise<ProductTemplatePage> {
+    const q = filter?.q?.trim().toLowerCase();
+    const status = filter?.status;
+
+    const filtered = [...this.templates.values()]
+      .map((rec) => rec.template)
+      .filter((tpl) => {
+        const dto = tpl.toDto();
+        if (status && dto.status !== status) return false;
+        if (q) {
+          const hay = `${dto.title} ${dto.slug ?? ''} ${dto.familyName} ${dto.brand ?? ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => b.toDto().updatedAt.localeCompare(a.toDto().updatedAt));
+
+    const page = paginateList(filtered, filter?.limit, filter?.offset);
+    return {
+      ...page,
+      items: page.items.map((t) => {
+        const res = CilqeProductTemplate.rehydrate(t.toDto());
+        if (!res.ok) throw res.error;
+        return res.value;
+      }),
+    };
+  }
+
+  public async findById(id: string): Promise<CilqeProductTemplate | null> {
+    const rec = this.templates.get(id);
+    if (!rec) return null;
+    const res = CilqeProductTemplate.rehydrate(rec.template.toDto());
+    return res.ok ? res.value : null;
+  }
+
+  public async findByIdempotencyKey(
+    idempotencyKey: string,
+  ): Promise<StoredProductTemplateRecord | null> {
+    const id = this.byIdem.get(idempotencyKey);
+    if (!id) return null;
+    const rec = this.templates.get(id);
+    if (!rec) return null;
+    const res = CilqeProductTemplate.rehydrate(rec.template.toDto());
+    if (!res.ok) return null;
+    return {
+      template: res.value,
+      idempotencyKey: rec.idempotencyKey,
+      requestHash: rec.requestHash,
+    };
+  }
+
+  public async save(
+    template: CilqeProductTemplate,
+    meta?: { idempotencyKey?: string | null; requestHash?: string | null },
+  ): Promise<void> {
+    const res = CilqeProductTemplate.rehydrate(template.toDto());
+    if (!res.ok) throw res.error;
+    const existing = this.templates.get(template.id);
+    const idempotencyKey = meta?.idempotencyKey ?? existing?.idempotencyKey ?? null;
+    const requestHash = meta?.requestHash ?? existing?.requestHash ?? null;
+    this.templates.set(template.id, {
+      template: res.value,
+      idempotencyKey,
+      requestHash,
+    });
+    if (idempotencyKey) {
+      this.byIdem.set(idempotencyKey, template.id);
+    }
+  }
+
+  public async deleteById(id: string): Promise<boolean> {
+    const existing = this.templates.get(id);
+    if (!existing) return false;
+    if (existing.idempotencyKey) {
+      this.byIdem.delete(existing.idempotencyKey);
+    }
+    return this.templates.delete(id);
   }
 }

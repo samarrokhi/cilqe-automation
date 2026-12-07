@@ -59,10 +59,97 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List curated studio blank bases used for deterministic 2D mockup compositing */
+        /** List studio blank bases (calibrated DB packs and baseline category fallbacks) */
         get: operations["listStudioBlankBases"];
         put?: never;
+        /** Upload and calibrate a photoreal studio blank base photo into a BlankAssetPack */
+        post: operations["createStudioBlankBase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/studio-bases/readiness": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Compute blank calibration readiness and per-colorway textile resolutions for product families */
+        post: operations["getStudioBlankReadiness"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/studio-bases/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a studio blank base by ID */
+        get: operations["getStudioBlankBase"];
+        put?: never;
         post?: never;
+        /** Delete or deactivate a calibrated studio blank base (admin only) */
+        delete: operations["deleteStudioBlankBase"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/studio-bases/{id}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream a layer PNG (base, mask, lighting, displacement) from a calibrated BlankAssetPack */
+        get: operations["getStudioBlankBaseImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/studio-bases/{id}/calibration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** Update printZone and geometryCalibration for a calibrated studio blank base */
+        patch: operations["updateStudioBlankCalibration"];
+        trace?: never;
+    };
+    "/v1/studio-bases/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Render an ephemeral swatch and optional artwork preview for calibration verification */
+        post: operations["previewStudioBlankBase"];
         delete?: never;
         options?: never;
         head?: never;
@@ -224,6 +311,144 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/print-specs/parse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Upload and automatically parse a supplier print-spec document (PDF/PNG/JPEG/WebP) into physical dimensions and alignment preview */
+        post: operations["parsePrintSpecDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/print-specs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get parsed PrintSpecDocument metadata and detected print areas */
+        get: operations["getPrintSpecDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/print-specs/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream normalized PNG alignment preview for an uploaded PrintSpecDocument */
+        get: operations["getPrintSpecPreview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/print-specs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List parsed PrintSpecDocuments optionally filtered by comma-separated IDs */
+        get: operations["listPrintSpecs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reference-photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List product reference photos on any background filtered by family, view, or IDs */
+        get: operations["listProductReferencePhotos"];
+        put?: never;
+        /** Upload a product reference photo (any background) for guided AI mockup generation */
+        post: operations["uploadProductReferencePhoto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reference-photos/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a product reference photo by ID */
+        get: operations["getProductReferencePhoto"];
+        put?: never;
+        post?: never;
+        /** Delete a product reference photo record */
+        delete: operations["deleteProductReferencePhoto"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/reference-photos/{id}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream original normalized product reference photo binary */
+        get: operations["getProductReferencePhotoImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/mockups/guided-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate an ephemeral multimodal mockup preview using reference photos, print guides, and artwork */
+        post: operations["generateGuidedMockupPreview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -300,6 +525,7 @@ export interface components {
             uploadedBy: string;
             /** Format: date-time */
             createdAt: string;
+            opaqueBackgroundWarning?: boolean;
         };
         PaginatedArtworkPackagesResponseDto: {
             items: components["schemas"]["ArtworkPackageDto"][];
@@ -307,6 +533,30 @@ export interface components {
             limit: number;
             offset: number;
             hasMore: boolean;
+        };
+        /** @enum {string} */
+        TextilePattern: "SOLID" | "HEATHER" | "GARMENT_DYED" | "PATTERNED" | "RIGID";
+        /** @enum {string} */
+        BlankTintMode: "NONE" | "RECOLOR" | "SVG";
+        /** @enum {string} */
+        BlankReadinessStatus: "PHOTOREAL_READY" | "PARTIAL" | "SVG_FALLBACK";
+        /** @enum {string} */
+        BlankInkProfile: "LIGHT" | "DARK" | "AUTO";
+        BlankAssetPackKeysDto: {
+            baseImageKey: string;
+            maskImageKey: string;
+            displacementMapKey: string;
+            lightingMapKey: string;
+        };
+        BlankGeometryCalibrationDto: {
+            centerXSlope: number;
+            centerXIntercept: number;
+            widthSlope: number;
+            widthIntercept: number;
+            refWidthPx: number;
+            drapeCurveFactor: number;
+            wrinkleScalePx: number;
+            inkProfile: components["schemas"]["BlankInkProfile"];
         };
         StudioPrintZoneDto: {
             xPx: number;
@@ -322,6 +572,81 @@ export interface components {
             title: string;
             printZone: components["schemas"]["StudioPrintZoneDto"];
             outputSizePx: number;
+            blankFamilyKey?: string | null;
+            textilePattern?: components["schemas"]["TextilePattern"];
+            colorSlug?: string | null;
+            tintMode?: components["schemas"]["BlankTintMode"];
+            assetPackKeys?: components["schemas"]["BlankAssetPackKeysDto"] | null;
+            geometryCalibration?: components["schemas"]["BlankGeometryCalibrationDto"] | null;
+            calibrationVersion?: number;
+            isActive?: boolean;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+        };
+        UpdateStudioBlankCalibrationRequest: {
+            title?: string;
+            textilePattern?: components["schemas"]["TextilePattern"];
+            colorSlug?: string | null;
+            tintMode?: components["schemas"]["BlankTintMode"];
+            printZone?: components["schemas"]["StudioPrintZoneDto"];
+            geometryCalibration?: components["schemas"]["BlankGeometryCalibrationDto"];
+        };
+        PreviewStudioBlankRequest: {
+            colorHex: string;
+            artworkPackageId?: string;
+            xOffsetPx?: number;
+            yOffsetPx?: number;
+            scale?: number;
+            printZone?: components["schemas"]["StudioPrintZoneDto"];
+            geometryCalibration?: components["schemas"]["BlankGeometryCalibrationDto"];
+        };
+        PreviewStudioBlankResponseDto: {
+            previewBase64: string;
+            /** @enum {string} */
+            mimeType: "image/webp" | "image/png";
+            widthPx: number;
+            heightPx: number;
+            resolvedTintMode: components["schemas"]["BlankTintMode"];
+            warning?: string | null;
+        };
+        BlankReadinessColorInputDto: {
+            colorHex: string;
+            colorName?: string;
+            colorSlug?: string;
+            fabricType?: string;
+            textilePattern?: components["schemas"]["TextilePattern"];
+        };
+        BlankFamilyReadinessInputDto: {
+            blankFamilyKey: string;
+            category: components["schemas"]["BlankCategory"];
+            views?: string[];
+            colors?: components["schemas"]["BlankReadinessColorInputDto"][];
+        };
+        BlankFamilyReadinessRequest: {
+            families: components["schemas"]["BlankFamilyReadinessInputDto"][];
+        };
+        BlankColorwayResolutionDto: {
+            colorHex: string;
+            colorName?: string;
+            colorSlug?: string;
+            inferredPattern: components["schemas"]["TextilePattern"];
+            resolvedTier: components["schemas"]["BlankTintMode"];
+            resolvedBaseId?: string | null;
+            missingPatternOverride: boolean;
+        };
+        BlankFamilyReadinessItemDto: {
+            blankFamilyKey: string;
+            category: components["schemas"]["BlankCategory"];
+            status: components["schemas"]["BlankReadinessStatus"];
+            calibratedViews: string[];
+            calibratedPatterns: components["schemas"]["TextilePattern"][];
+            missingPatternColorSlugs: string[];
+            colorResolutions: components["schemas"]["BlankColorwayResolutionDto"][];
+        };
+        BlankFamilyReadinessResponseDto: {
+            items: components["schemas"]["BlankFamilyReadinessItemDto"][];
         };
         /** @enum {string} */
         MockupKind: "STUDIO_2D" | "AI_LIFESTYLE";
@@ -363,11 +688,15 @@ export interface components {
         CreateMockupRenderJobColorDto: {
             colorHex: string;
             label?: string;
+            colorName?: string;
+            colorSlug?: string;
+            textilePattern?: components["schemas"]["TextilePattern"];
         };
         CreateMockupRenderJobRequest: {
             targetType: components["schemas"]["MockupRenderTargetType"];
             targetId: string;
             category: components["schemas"]["BlankCategory"];
+            blankFamilyKey?: string | null;
             artworkPackageId: string;
             printProfileId: string;
             placement: components["schemas"]["PrintPlacement"];
@@ -377,7 +706,12 @@ export interface components {
             yOffsetPx?: number;
             scale?: number;
             aiScenePresets?: components["schemas"]["MockupScenePreset"][];
+            aiHeroColors?: string[];
             printProfile?: components["schemas"]["PrintProfileDto"];
+            referencePhotoIds?: string[];
+            printSpecIds?: string[];
+            placementNotes?: string | null;
+            useGuidedAi?: boolean;
         };
         MockupRenderJobDto: {
             jobId: string;
@@ -396,6 +730,83 @@ export interface components {
         ErrorResponse: {
             code: string;
             message: string;
+        };
+        /** @enum {string} */
+        PrintSpecParseConfidence: "HIGH" | "MEDIUM" | "LOW";
+        PrintSpecExtractedAreaDto: {
+            placement: components["schemas"]["PrintPlacement"];
+            label?: string;
+            widthInches: number;
+            heightInches: number;
+            widthCm: number;
+            heightCm: number;
+            requiredWidthPx: number;
+            requiredHeightPx: number;
+            minDpi: number;
+            confidence: components["schemas"]["PrintSpecParseConfidence"];
+        };
+        PrintSpecDocumentDto: {
+            id: string;
+            contentHash: string;
+            sourceFilename: string;
+            sourceMimeType: string;
+            pageCount: number;
+            previewStorageKey: string;
+            previewUrl: string;
+            detectedAreas: components["schemas"]["PrintSpecExtractedAreaDto"][];
+            confidence: components["schemas"]["PrintSpecParseConfidence"];
+            parserNotes: string[];
+            createdBy: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        ProductReferencePhotoDto: {
+            id: string;
+            blankFamilyKey: string;
+            category: components["schemas"]["BlankCategory"];
+            view: string;
+            label: string;
+            notes?: string | null;
+            contentHash: string;
+            storageKey: string;
+            /** @enum {string} */
+            mimeType: "image/png" | "image/jpeg" | "image/webp";
+            widthPx: number;
+            heightPx: number;
+            imageUrl: string;
+            createdBy: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        GenerateGuidedMockupPreviewRequest: {
+            category: components["schemas"]["BlankCategory"];
+            view: string;
+            placement: components["schemas"]["PrintPlacement"];
+            artworkPackageId: string;
+            referencePhotoIds: string[];
+            printSpecIds?: string[];
+            widthInches?: number;
+            heightInches?: number;
+            placementNotes?: string | null;
+            colorHex?: string;
+            colorName?: string;
+            textilePattern?: components["schemas"]["TextilePattern"];
+            scenePreset?: components["schemas"]["MockupScenePreset"] | null;
+            customPrompt?: string;
+        };
+        GenerateGuidedMockupPreviewResponseDto: {
+            previewBase64: string;
+            /** @enum {string} */
+            mimeType: "image/webp" | "image/png";
+            widthPx: number;
+            heightPx: number;
+            view: string;
+            placement: components["schemas"]["PrintPlacement"];
+            referencePhotoCount: number;
+            printGuideCount: number;
+            /** @enum {string} */
+            engine: "GEMINI_MULTIMODAL" | "GEMINI_MOCK";
+            notes?: string | null;
         };
     };
     responses: never;
@@ -509,6 +920,9 @@ export interface operations {
         parameters: {
             query?: {
                 category?: components["schemas"]["BlankCategory"];
+                blankFamilyKey?: string;
+                view?: string;
+                textilePattern?: components["schemas"]["TextilePattern"];
             };
             header?: never;
             path?: never;
@@ -529,6 +943,393 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createStudioBlankBase: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                    category: components["schemas"]["BlankCategory"];
+                    view: string;
+                    title: string;
+                    blankFamilyKey: string;
+                    textilePattern: components["schemas"]["TextilePattern"];
+                    tintMode: components["schemas"]["BlankTintMode"];
+                    colorSlug?: string;
+                    /** @description Optional JSON-serialized StudioPrintZoneDto override */
+                    printZone?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Idempotent replay of existing calibrated studio blank base */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudioBlankBaseDto"];
+                };
+            };
+            /** @description Calibrated and persisted studio blank base */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudioBlankBaseDto"];
+                };
+            };
+            /** @description Invalid multipart payload or corrupt image */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Idempotency-Key conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid studio background or dimensions */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getStudioBlankReadiness: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BlankFamilyReadinessRequest"];
+            };
+        };
+        responses: {
+            /** @description Blank readiness summary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BlankFamilyReadinessResponseDto"];
+                };
+            };
+            /** @description Invalid readiness request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getStudioBlankBase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Studio blank base details */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudioBlankBaseDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteStudioBlankBase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getStudioBlankBaseImage: {
+        parameters: {
+            query?: {
+                layer?: "base" | "mask" | "lighting" | "displacement";
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description BlankAssetPack layer PNG binary */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateStudioBlankCalibration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateStudioBlankCalibrationRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated studio blank base */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StudioBlankBaseDto"];
+                };
+            };
+            /** @description Invalid calibration payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewStudioBlankBase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewStudioBlankRequest"];
+            };
+        };
+        responses: {
+            /** @description Rendered ephemeral preview image */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewStudioBlankResponseDto"];
+                };
+            };
+            /** @description Invalid preview payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -1057,6 +1858,525 @@ export interface operations {
             };
             /** @description Not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    parsePrintSpecDocument: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    category?: components["schemas"]["BlankCategory"];
+                    placement?: components["schemas"]["PrintPlacement"];
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Idempotent replay of existing PrintSpecDocument */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrintSpecDocumentDto"];
+                };
+            };
+            /** @description Parsed and persisted PrintSpecDocument */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrintSpecDocumentDto"];
+                };
+            };
+            /** @description Invalid multipart payload */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Idempotency-Key conflict with different file payload */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Corrupt, encrypted, or unsupported print-spec document */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPrintSpecDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description PrintSpecDocument metadata */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrintSpecDocumentDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Print spec document not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPrintSpecPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Alignment overlay PNG image */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Print spec preview not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listPrintSpecs: {
+        parameters: {
+            query?: {
+                ids?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description PrintSpecDocument list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["PrintSpecDocumentDto"][];
+                    };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listProductReferencePhotos: {
+        parameters: {
+            query?: {
+                blankFamilyKey?: string;
+                view?: string;
+                ids?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Product reference photos */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["ProductReferencePhotoDto"][];
+                    };
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    uploadProductReferencePhoto: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                    blankFamilyKey: string;
+                    category: components["schemas"]["BlankCategory"];
+                    view: string;
+                    label?: string;
+                    notes?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Idempotent replay of existing product reference photo */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductReferencePhotoDto"];
+                };
+            };
+            /** @description Stored product reference photo */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductReferencePhotoDto"];
+                };
+            };
+            /** @description Invalid multipart payload or image */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Idempotency-Key conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid image dimensions or unsupported format */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getProductReferencePhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Product reference photo metadata */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductReferencePhotoDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteProductReferencePhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getProductReferencePhotoImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Reference photo image bytes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                    "image/jpeg": string;
+                    "image/webp": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    generateGuidedMockupPreview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GenerateGuidedMockupPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description Generated guided mockup preview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GenerateGuidedMockupPreviewResponseDto"];
+                };
+            };
+            /** @description Invalid guided preview request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Artwork package or reference photo not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Guided mockup generation error */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

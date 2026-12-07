@@ -266,6 +266,11 @@ export function StudioClient({
                     {pkg.hasAlpha ? 'Transparent Alpha' : 'Opaque'} &bull;{' '}
                     {pkg.mimeType.replace('image/', '').toUpperCase()}
                   </p>
+                  {pkg.opaqueBackgroundWarning ? (
+                    <span className="mt-1.5 inline-block rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+                      Opaque Box (&gt;95% solid)
+                    </span>
+                  ) : null}
                   <div className="mt-2 flex flex-wrap gap-1">
                     {pkg.compatibleProfileIds.slice(0, 4).map((pid) => (
                       <span

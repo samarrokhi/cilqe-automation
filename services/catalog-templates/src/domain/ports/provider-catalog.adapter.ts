@@ -1,4 +1,6 @@
 import type {
+  CatalogFamilyPrintZonesRequest,
+  CatalogFamilyPrintZonesResponseDto,
   CatalogFamilyVariantsRequest,
   CatalogFamilyVariantsResponseDto,
   CatalogSearchRequest,
@@ -49,6 +51,10 @@ export interface ProviderCatalogAdapter {
     catalogUid: string,
     request: CatalogFamilyVariantsRequest,
   ): Promise<CatalogFamilyVariantsResponseDto>;
+  getFamilyPrintZones(
+    catalogUid: string,
+    request: CatalogFamilyPrintZonesRequest,
+  ): Promise<CatalogFamilyPrintZonesResponseDto>;
   fetchVariantPrices(
     request: CatalogVariantPricesRequest,
   ): Promise<CatalogVariantPricesResponseDto>;

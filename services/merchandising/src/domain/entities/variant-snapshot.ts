@@ -2,6 +2,7 @@ import { DomainError, err, ok, type Result } from '@cilqe/domain-primitives';
 import type {
   CatalogVariantPriceQuoteDto,
   OfferVariantSnapshotDto,
+  TemplateVariantSnapshotDto,
 } from '@cilqe/generated-types';
 
 export type NonEmptyVariantSnapshots = [
@@ -159,4 +160,28 @@ export function normalizeMarketCode(country: string, currency: string): Result<{
     );
   }
   return ok({ country: normCountry, currency: normCurrency });
+}
+
+/** Normalize market-agnostic TemplateVariantSnapshotDto[] (allows empty array for DRAFT templates). */
+export function normalizeTemplateVariantSnapshots(
+  variants: readonly TemplateVariantSnapshotDto[],
+): TemplateVariantSnapshotDto[] {
+  const seen = new Set<string>();
+  const normalized: TemplateVariantSnapshotDto[] = [];
+  for (const v of variants) {
+    const uid = v.externalProductUid.trim();
+    if (!uid || seen.has(uid)) continue;
+    seen.add(uid);
+    normalized.push({
+      externalProductUid: uid,
+      title: v.title.trim() || uid,
+      options: { ...v.options },
+      colorHex: v.colorHex ?? null,
+      weightGrams: v.weightGrams ?? null,
+      dimensions: v.dimensions.map((d) => ({ ...d })),
+      supportedCountries: [...v.supportedCountries],
+      notSupportedCountries: [...v.notSupportedCountries],
+    });
+  }
+  return normalized;
 }

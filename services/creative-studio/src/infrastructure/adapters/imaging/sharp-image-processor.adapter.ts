@@ -1,8 +1,11 @@
 import { createHash } from 'node:crypto';
+import { DomainError } from '@cilqe/domain-primitives';
 import sharp from 'sharp';
+import { MIN_REFERENCE_PHOTO_DIMENSION_PX } from '../../../domain/entities/product-reference-photo.js';
 import type {
   ImageProcessorPort,
   InspectedImageResult,
+  InspectedReferencePhotoResult,
 } from '../../../domain/ports/image-processor.port.js';
 
 function resolveMimeType(
@@ -53,6 +56,23 @@ export class SharpImageProcessorAdapter implements ImageProcessorPort {
     }
     const normalizedBytes = await pipeline.toBuffer();
 
+    let opaqueBackgroundWarning = false;
+    if (hasAlpha) {
+      const sample = await sharp(normalizedBytes)
+        .ensureAlpha()
+        .resize(128, 128, { fit: 'fill' })
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      const totalPixels = sample.info.width * sample.info.height;
+      let opaqueCount = 0;
+      for (let i = 3; i < sample.data.length; i += 4) {
+        if (sample.data[i] === 255) opaqueCount++;
+      }
+      if (totalPixels > 0 && opaqueCount / totalPixels > 0.95) {
+        opaqueBackgroundWarning = true;
+      }
+    }
+
     const thumbnailWebpBytes = await sharp(normalizedBytes)
       .resize(400, 400, {
         fit: 'contain',
@@ -67,11 +87,75 @@ export class SharpImageProcessorAdapter implements ImageProcessorPort {
       widthPx,
       heightPx,
       hasAlpha,
+      opaqueBackgroundWarning,
       colorSpace: 'srgb',
       mimeType,
       contentHash,
       normalizedBytes,
       thumbnailWebpBytes,
+    };
+  }
+
+  public async inspectReferencePhoto(
+    bytes: Uint8Array,
+    declaredMimeType?: string,
+  ): Promise<InspectedReferencePhotoResult> {
+    const inputBuffer = Buffer.from(bytes);
+    let meta;
+    try {
+      meta = await sharp(inputBuffer, { failOn: 'error' }).metadata();
+    } catch (cause) {
+      throw new DomainError(
+        'INVALID_IMAGE_FILE',
+        cause instanceof Error ? cause.message : 'Unable to decode product reference photo.',
+      );
+    }
+
+    let mimeType: 'image/png' | 'image/jpeg' | 'image/webp';
+    try {
+      mimeType = resolveMimeType(meta.format, declaredMimeType);
+    } catch {
+      throw new DomainError(
+        'UNSUPPORTED_IMAGE_MIME',
+        'Product reference photos must be PNG, JPEG, or WebP images.',
+      );
+    }
+
+    // Apply EXIF rotation and normalize to sRGB up to 2048px on any background
+    let pipeline = sharp(inputBuffer)
+      .rotate()
+      .toColorspace('srgb')
+      .resize({ width: 2048, height: 2048, fit: 'inside', withoutEnlargement: true });
+
+    if (mimeType === 'image/png') {
+      pipeline = pipeline.png();
+    } else if (mimeType === 'image/jpeg') {
+      pipeline = pipeline.jpeg({ quality: 90 });
+    } else {
+      pipeline = pipeline.webp({ quality: 90 });
+    }
+
+    const { data: normalizedBytes, info } = await pipeline.toBuffer({ resolveWithObject: true });
+    const widthPx = info.width;
+    const heightPx = info.height;
+    if (
+      widthPx < MIN_REFERENCE_PHOTO_DIMENSION_PX ||
+      heightPx < MIN_REFERENCE_PHOTO_DIMENSION_PX
+    ) {
+      throw new DomainError(
+        'INVALID_IMAGE_DIMENSIONS',
+        `Product reference photo (${widthPx}x${heightPx}px) must be at least ${MIN_REFERENCE_PHOTO_DIMENSION_PX}x${MIN_REFERENCE_PHOTO_DIMENSION_PX}px.`,
+      );
+    }
+
+    const contentHash = createHash('sha256').update(normalizedBytes).digest('hex');
+
+    return {
+      widthPx,
+      heightPx,
+      mimeType,
+      contentHash,
+      normalizedBytes: new Uint8Array(normalizedBytes),
     };
   }
 }

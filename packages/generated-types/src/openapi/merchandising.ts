@@ -263,6 +263,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/product-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Cilqe Product Templates (DRAFT, ACTIVE, ARCHIVED) with pagination and search */
+        get: operations["listProductTemplates"];
+        put?: never;
+        /** Create a market-agnostic Cilqe Product Template (DRAFT by default or ACTIVE if complete) */
+        post: operations["createProductTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/product-templates/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a Cilqe Product Template by ID */
+        get: operations["getProductTemplate"];
+        put?: never;
+        post?: never;
+        /** Delete a Cilqe Product Template (admin only) */
+        delete: operations["deleteProductTemplate"];
+        options?: never;
+        head?: never;
+        /** Save wizard progress on a Cilqe Product Template or transition status (DRAFT/ACTIVE/ARCHIVED) */
+        patch: operations["updateProductTemplate"];
+        trace?: never;
+    };
+    "/v1/product-templates/{id}/create-offer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stamp a new ProductOffer snapshot for a target market from an ACTIVE Cilqe Product Template */
+        post: operations["createOfferFromProductTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/product-templates/{id}/add-to-bundle": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stamp a ProductBundleItem into an existing or new ProductBundle from an ACTIVE Cilqe Product Template */
+        post: operations["addProductTemplateToBundle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -391,6 +462,7 @@ export interface components {
             pricing: components["schemas"]["OfferPricingConfigDto"] | null;
             marginSummary: components["schemas"]["MarginSummaryDto"] | null;
             creativeBinding: components["schemas"]["OfferCreativeBindingDto"] | null;
+            productTemplateId?: string | null;
             createdBy: string;
             /** Format: date-time */
             createdAt: string;
@@ -449,6 +521,7 @@ export interface components {
             variantAxes: string[];
             variants: components["schemas"]["OfferVariantSnapshotDto"][];
             creativeBinding: components["schemas"]["OfferCreativeBindingDto"] | null;
+            productTemplateId?: string | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -516,6 +589,158 @@ export interface components {
         ErrorResponse: {
             code: string;
             message: string;
+        };
+        /** @enum {string} */
+        BlankCategory: "mug" | "t-shirt" | "hoodie" | "poster" | "tote" | "phone-case" | "pillow" | "uncategorized";
+        /** @enum {string} */
+        CilqeProductTemplateStatus: "DRAFT" | "ACTIVE" | "ARCHIVED";
+        /** @enum {string} */
+        SizeGuideUnit: "cm" | "in";
+        TemplateVariantSnapshotDto: {
+            externalProductUid: string;
+            title: string;
+            options: {
+                [key: string]: string;
+            };
+            colorHex: string | null;
+            weightGrams: number | null;
+            dimensions: components["schemas"]["CatalogProductDimensionDto"][];
+            supportedCountries: string[];
+            notSupportedCountries: string[];
+        };
+        ProductTemplateDetailsDto: {
+            description?: string;
+            bulletHighlights?: string[];
+            fitSummary?: string;
+            careInstructions?: string[];
+            tags?: string[];
+            skuPrefix?: string;
+        };
+        ProductSizeGuideRowDto: {
+            label: string;
+            values: {
+                [key: string]: string;
+            };
+        };
+        ProductSizeGuideDto: {
+            unit: components["schemas"]["SizeGuideUnit"];
+            columns: string[];
+            rows: components["schemas"]["ProductSizeGuideRowDto"][];
+            diagramDataUrl?: string | null;
+            notes?: string | null;
+        };
+        ProductTemplatePrintZoneDto: {
+            placement: components["schemas"]["PrintPlacement"];
+            view: string;
+            widthInches: number;
+            heightInches: number;
+            minDpi: number;
+            printSpecId?: string | null;
+            printSpecPreviewUrl?: string | null;
+            printSpecIds?: string[];
+            referencePhotoIds?: string[];
+            placementNotes?: string | null;
+            studioBlankBaseIds: string[];
+        };
+        CilqeProductTemplateDto: {
+            id: string;
+            title: string;
+            slug?: string | null;
+            status: components["schemas"]["CilqeProductTemplateStatus"];
+            wizardStep: number;
+            category: components["schemas"]["BlankCategory"];
+            provider: components["schemas"]["ProviderId"];
+            catalogUid: string;
+            externalFamilyKey: string;
+            familyName: string;
+            brand: string | null;
+            printPlacementLabel: string | null;
+            fabricSummary: string | null;
+            familyAttributes: {
+                [key: string]: string;
+            };
+            variantAxes: string[];
+            variants: components["schemas"]["TemplateVariantSnapshotDto"][];
+            details: components["schemas"]["ProductTemplateDetailsDto"];
+            sizeGuide: components["schemas"]["ProductSizeGuideDto"];
+            printZones: components["schemas"]["ProductTemplatePrintZoneDto"][];
+            studioBlankBaseIds: string[];
+            referencePhotoIds?: string[];
+            printSpecIds?: string[];
+            createdBy: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        PaginatedProductTemplatesResponseDto: {
+            items: components["schemas"]["CilqeProductTemplateDto"][];
+            total: number;
+            limit: number;
+            offset: number;
+            hasMore: boolean;
+        };
+        CreateProductTemplateRequest: {
+            title: string;
+            slug?: string | null;
+            status?: components["schemas"]["CilqeProductTemplateStatus"];
+            wizardStep?: number;
+            category?: components["schemas"]["BlankCategory"];
+            provider: components["schemas"]["ProviderId"];
+            catalogUid: string;
+            externalFamilyKey: string;
+            familyName: string;
+            brand?: string | null;
+            printPlacementLabel?: string | null;
+            fabricSummary?: string | null;
+            familyAttributes?: {
+                [key: string]: string;
+            };
+            variantAxes?: string[];
+            variants?: components["schemas"]["TemplateVariantSnapshotDto"][];
+            details?: components["schemas"]["ProductTemplateDetailsDto"];
+            sizeGuide?: components["schemas"]["ProductSizeGuideDto"];
+            printZones?: components["schemas"]["ProductTemplatePrintZoneDto"][];
+            studioBlankBaseIds?: string[];
+            referencePhotoIds?: string[];
+            printSpecIds?: string[];
+        };
+        UpdateProductTemplateRequest: {
+            title?: string;
+            slug?: string | null;
+            status?: components["schemas"]["CilqeProductTemplateStatus"];
+            wizardStep?: number;
+            category?: components["schemas"]["BlankCategory"];
+            familyName?: string;
+            brand?: string | null;
+            printPlacementLabel?: string | null;
+            fabricSummary?: string | null;
+            familyAttributes?: {
+                [key: string]: string;
+            };
+            variantAxes?: string[];
+            variants?: components["schemas"]["TemplateVariantSnapshotDto"][];
+            details?: components["schemas"]["ProductTemplateDetailsDto"];
+            sizeGuide?: components["schemas"]["ProductSizeGuideDto"];
+            printZones?: components["schemas"]["ProductTemplatePrintZoneDto"][];
+            studioBlankBaseIds?: string[];
+            referencePhotoIds?: string[];
+            printSpecIds?: string[];
+        };
+        CreateOfferFromTemplateRequest: {
+            title?: string;
+            country: string;
+            currency: string;
+            variants: components["schemas"]["OfferVariantSnapshotDto"][];
+        };
+        AddTemplateToBundleRequest: {
+            bundleId?: string;
+            newBundleTitle?: string;
+            label?: string;
+            quantity?: number;
+            country: string;
+            currency: string;
+            variants: components["schemas"]["OfferVariantSnapshotDto"][];
         };
     };
     responses: never;
@@ -1701,6 +1926,420 @@ export interface operations {
             };
             /** @description Margin floor, empty bundle, or creative binding requirement not met */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listProductTemplates: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["CilqeProductTemplateStatus"];
+                q?: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated Cilqe Product Templates */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PaginatedProductTemplatesResponseDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createProductTemplate: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateProductTemplateRequest"];
+            };
+        };
+        responses: {
+            /** @description Idempotent replay of existing Cilqe Product Template */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CilqeProductTemplateDto"];
+                };
+            };
+            /** @description Created Cilqe Product Template */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CilqeProductTemplateDto"];
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Idempotency-Key conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Template incomplete for ACTIVE publish */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getProductTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Cilqe Product Template */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CilqeProductTemplateDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Template not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteProductTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Template not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateProductTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateProductTemplateRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated Cilqe Product Template */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CilqeProductTemplateDto"];
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Template not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Template incomplete for ACTIVE publish */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createOfferFromProductTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateOfferFromTemplateRequest"];
+            };
+        };
+        responses: {
+            /** @description Created ProductOffer from template */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductOfferDto"];
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Template not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Template is not ACTIVE */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    addProductTemplateToBundle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddTemplateToBundleRequest"];
+            };
+        };
+        responses: {
+            /** @description Created or updated ProductBundle with stamped item */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProductBundleDto"];
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Template or bundle not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Template is not ACTIVE or market mismatch */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

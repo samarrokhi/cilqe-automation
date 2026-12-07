@@ -67,7 +67,7 @@ test.describe('Creative Studio, Artwork Pre-Flight, Mockups & Retail Pricing E2E
     await expect(page).toHaveURL(/\/$/);
 
     // Visit /studio and test low-DPI rejection
-    await page.getByRole('link', { name: 'Creative Studio', exact: true }).click();
+    await page.getByRole('link', { name: 'Artwork Library', exact: true }).click();
     await expect(page).toHaveURL(/\/studio/);
     await expect(page.getByText(/Baseline Category Profiles/i)).toBeVisible();
 
@@ -90,8 +90,8 @@ test.describe('Creative Studio, Artwork Pre-Flight, Mockups & Retail Pricing E2E
     await expect(page.getByText(`Uploaded "${artworkTitle}"`)).toBeVisible();
     await expect(page.getByTestId('artwork-library-grid')).toContainText(artworkTitle);
 
-    // Create a Single Product Offer via Raw Products -> Detail -> Save as Single Product Offer
-    await page.getByRole('link', { name: 'Raw Products', exact: true }).click();
+    // Create a Single Product Offer via legacy Raw Products -> Detail -> Save as Single Product Offer
+    await page.goto('/raw-products');
     const firstCard = page.getByTestId('catalog-family-card').first();
     await firstCard.getByRole('button', { name: /Inspect & Configure/i }).click();
     await expect(page).toHaveURL(/\/raw-products\/gelato\/.+/);

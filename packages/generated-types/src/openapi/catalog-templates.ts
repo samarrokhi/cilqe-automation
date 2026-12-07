@@ -103,6 +103,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/providers/{provider}/catalogs/{catalogUid}/print-zones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Discover all print zones supported by the supplier for a product blank family */
+        post: operations["getProviderCatalogFamilyPrintZones"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/providers/{provider}/prices": {
         parameters: {
             query?: never;
@@ -128,6 +145,8 @@ export interface components {
         ProviderId: "gelato";
         /** @enum {string} */
         BlankCategory: "mug" | "t-shirt" | "hoodie" | "poster" | "tote" | "phone-case" | "pillow" | "uncategorized";
+        /** @enum {string} */
+        PrintPlacement: "default" | "back" | "sleeve_left" | "sleeve_right" | "neck_outer" | "neck_inner";
         ErrorResponse: {
             code: string;
             message: string;
@@ -306,6 +325,29 @@ export interface components {
             currency: string;
             quotes: components["schemas"]["CatalogVariantPriceQuoteDto"][];
             missingProductUids: string[];
+        };
+        SupplierPrintZoneDto: {
+            placement: components["schemas"]["PrintPlacement"];
+            view: string;
+            label: string;
+            sourceCodes: string[];
+            includedInSelectedFamily: boolean;
+            widthInches?: number;
+            heightInches?: number;
+            minDpi?: number;
+        };
+        CatalogFamilyPrintZonesRequest: {
+            familyKey: string;
+            familyAttributes?: {
+                [key: string]: string;
+            };
+            sampleProductUid?: string;
+        };
+        CatalogFamilyPrintZonesResponseDto: {
+            provider: components["schemas"]["ProviderId"];
+            catalogUid: string;
+            familyKey: string;
+            zones: components["schemas"]["SupplierPrintZoneDto"][];
         };
     };
     responses: never;
@@ -545,6 +587,60 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CatalogFamilyVariantsResponseDto"];
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Catalog or family not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getProviderCatalogFamilyPrintZones: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: components["schemas"]["ProviderId"];
+                catalogUid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CatalogFamilyPrintZonesRequest"];
+            };
+        };
+        responses: {
+            /** @description Available supplier print zones for the product family */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CatalogFamilyPrintZonesResponseDto"];
                 };
             };
             /** @description Validation error */

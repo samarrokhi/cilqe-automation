@@ -118,6 +118,7 @@
       "ApparelManufacturer": { "stanley-stella": 3, "gildan": 1 },
       "GarmentColor": { "black": 2, "white": 1, "ash": 1 },
       "GarmentSize": { "xxs": 1, "m": 1, "l": 1, "M": 1 },
+      "GarmentPrint": { "4-0": 4, "4-4": 2, "4-0_lslv": 1, "4-0_rslv": 1 },
       "ProductStatus": { "activated": 4 }
     }
   }

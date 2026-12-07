@@ -1,6 +1,8 @@
 'use client';
 
 import type {
+  BlankFamilyReadinessItemDto,
+  BlankFamilyReadinessResponseDto,
   CatalogFamilyVariantsResponseDto,
   CatalogVariantDetailDto,
   CatalogVariantPriceQuoteDto,
@@ -213,6 +215,7 @@ export function LiveProductDetailClient({
     name: string;
     hex: string | null;
   } | null>(null);
+  const [blankReadiness, setBlankReadiness] = useState<BlankFamilyReadinessItemDto | null>(null);
 
   const [priceProgress, setPriceProgress] = useState<{
     done: number;
@@ -438,6 +441,54 @@ export function LiveProductDetailClient({
     }
     return [...seen.values()];
   }, [family]);
+
+  useEffect(() => {
+    if (!family) {
+      setBlankReadiness(null);
+      return;
+    }
+    const controller = new AbortController();
+    const fabricType =
+      family.familyAttributes['Primary fabric type'] ??
+      family.familyAttributes['Primaryfabrictype'] ??
+      family.fabricSummary ??
+      undefined;
+
+    async function loadReadiness() {
+      if (!family) return;
+      try {
+        const res = await fetch('/api/creative/studio-bases/readiness', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            families: [
+              {
+                blankFamilyKey: family.familyKey,
+                category: family.inferredCategory,
+                views: ['front'],
+                colors: colorOptions.map((c) => ({
+                  colorHex: resolveSwatchHex(c.name, c.hex),
+                  colorName: c.name,
+                  ...(fabricType ? { fabricType } : {}),
+                })),
+              },
+            ],
+          }),
+        });
+        if (!res.ok || controller.signal.aborted) return;
+        const data = (await res.json()) as BlankFamilyReadinessResponseDto;
+        setBlankReadiness(data.items[0] ?? null);
+      } catch {
+        // Best-effort readiness lookup
+      }
+    }
+
+    void loadReadiness();
+    return () => {
+      controller.abort();
+    };
+  }, [family, colorOptions]);
 
   const weightSummary = useMemo(() => {
     if (!family) return null;
@@ -884,6 +935,11 @@ export function LiveProductDetailClient({
   }
 
   const displaySwatch = activeSwatch ?? colorOptions[0] ?? null;
+  const readinessStatus = blankReadiness?.status ?? 'SVG_FALLBACK';
+  const calibrateHref =
+    `/studio/blanks?blankFamilyKey=${encodeURIComponent(family.familyKey)}` +
+    `&category=${encodeURIComponent(family.inferredCategory)}` +
+    `&title=${encodeURIComponent(family.familyTitle)}`;
 
   return (
     <div className="space-y-6 pb-20">
@@ -913,10 +969,53 @@ export function LiveProductDetailClient({
           </p>
         </div>
 
-        <span className="rounded-full border border-sky-700/60 bg-sky-950/40 px-3 py-1 text-xs font-semibold text-sky-300">
-          Live Preview (Not Saved)
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            data-testid="detail-blank-readiness-badge"
+            className={`rounded-full px-3 py-1 text-xs font-semibold ${
+              readinessStatus === 'PHOTOREAL_READY'
+                ? 'bg-emerald-500/15 text-emerald-300'
+                : readinessStatus === 'PARTIAL'
+                  ? 'bg-amber-500/15 text-amber-300'
+                  : 'bg-slate-800 text-slate-300'
+            }`}
+          >
+            {readinessStatus === 'PHOTOREAL_READY'
+              ? 'Photoreal Ready'
+              : readinessStatus === 'PARTIAL'
+                ? 'Partial'
+                : 'SVG Fallback'}
+          </span>
+          <Link
+            href={calibrateHref}
+            className="rounded-md border border-emerald-700/70 bg-emerald-950/40 px-3 py-1 text-xs font-semibold text-emerald-300 hover:border-emerald-500 hover:text-emerald-200"
+          >
+            Calibrate Blank &rarr;
+          </Link>
+          <span className="rounded-full border border-sky-700/60 bg-sky-950/40 px-3 py-1 text-xs font-semibold text-sky-300">
+            Live Preview (Not Saved)
+          </span>
+        </div>
       </div>
+
+      {blankReadiness && blankReadiness.missingPatternColorSlugs.length > 0 ? (
+        <div
+          data-testid="detail-missing-pattern-warning"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-600/60 bg-amber-950/40 px-4 py-2.5 text-xs text-amber-200"
+        >
+          <span>
+            Patterned colorway(s) missing exact photo:{' '}
+            <strong>{blankReadiness.missingPatternColorSlugs.join(', ')}</strong>. Upload an exact
+            blank photo to avoid SVG fallback.
+          </span>
+          <Link
+            href={`${calibrateHref}&textilePattern=PATTERNED&tintMode=NONE&colorSlug=${encodeURIComponent(blankReadiness.missingPatternColorSlugs[0] ?? '')}`}
+            className="font-semibold text-amber-300 underline hover:text-amber-100"
+          >
+            Upload Exact Photo &rarr;
+          </Link>
+        </div>
+      ) : null}
 
       {error ? (
         <div

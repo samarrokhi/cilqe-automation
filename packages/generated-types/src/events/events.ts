@@ -9,6 +9,19 @@ export interface ArtworkPackageValidated {
   uploadedBy: string;
 }
 
+export interface StudioBlankBaseCalibrated {
+  eventId: string;
+  occurredAt: string;
+  studioBlankBaseId: string;
+  blankFamilyKey: string | null;
+  category: string;
+  view: string;
+  textilePattern: "SOLID" | "HEATHER" | "GARMENT_DYED" | "PATTERNED" | "RIGID";
+  tintMode: "NONE" | "RECOLOR" | "SVG";
+  calibrationVersion: number;
+  actorId: string;
+}
+
 export interface MockupJobCompleted {
   eventId: string;
   occurredAt: string;
@@ -85,4 +98,16 @@ export interface OperatorSessionRevoked {
   revokedCount: number;
   reason: string;
   actorId: string;
+}
+
+export interface CilqeProductTemplatePublished {
+  eventId: string;
+  occurredAt: string;
+  templateId: string;
+  title: string;
+  provider: string;
+  catalogUid: string;
+  externalFamilyKey: string;
+  variantCount: number;
+  printZoneCount: number;
 }

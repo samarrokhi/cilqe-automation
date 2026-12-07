@@ -1,8 +1,9 @@
-import type { StudioBlankBaseDto } from '@cilqe/generated-types';
+import type { StudioBlankBaseDto, TextilePattern } from '@cilqe/generated-types';
 
 export interface RenderStudioCompositeInput {
   readonly studioBase: StudioBlankBaseDto;
   readonly colorHex: string;
+  readonly textilePattern?: TextilePattern;
   readonly artworkBytes: Uint8Array;
   readonly xOffsetPx: number;
   readonly yOffsetPx: number;

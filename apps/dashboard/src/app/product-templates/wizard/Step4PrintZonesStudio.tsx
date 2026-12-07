@@ -1,0 +1,1404 @@
+'use client';
+
+import type {
+  ArtworkPackageDto,
+  BlankCategory,
+  CatalogFamilyPrintZonesResponseDto,
+  GenerateGuidedMockupPreviewResponseDto,
+  MockupScenePreset,
+  PrintPlacement,
+  PrintProfileDto,
+  PrintSpecDocumentDto,
+  ProductReferencePhotoDto,
+  ProductTemplatePrintZoneDto,
+  ProviderId,
+  SupplierPrintZoneDto,
+  TemplateVariantSnapshotDto,
+} from '@cilqe/generated-types';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  extractDistinctColors,
+  placementLabel,
+  placementToView,
+} from './wizard-helpers';
+
+export interface Step4PrintZonesStudioProps {
+  readonly provider: ProviderId;
+  readonly catalogUid: string;
+  readonly externalFamilyKey: string;
+  readonly familyName: string;
+  readonly category: BlankCategory;
+  readonly fabricSummary: string | null;
+  readonly printPlacementLabel: string | null;
+  readonly familyAttributes: Record<string, string>;
+  readonly variants: readonly TemplateVariantSnapshotDto[];
+  readonly printZones: readonly ProductTemplatePrintZoneDto[];
+  readonly referencePhotos: readonly ProductReferencePhotoDto[];
+  readonly printSpecs: readonly PrintSpecDocumentDto[];
+  readonly artworks: readonly ArtworkPackageDto[];
+  readonly onChangePrintZones: (zones: ProductTemplatePrintZoneDto[]) => void;
+  readonly onReferencePhotoUploaded: (photo: ProductReferencePhotoDto) => void;
+  readonly onReferencePhotoDeleted: (photoId: string) => void;
+  readonly onPrintSpecParsed: (spec: PrintSpecDocumentDto) => void;
+  readonly onArtworkUploaded: (artwork: ArtworkPackageDto) => void;
+}
+
+const SCENE_OPTIONS: ReadonlyArray<{ value: '' | MockupScenePreset; label: string }> = [
+  { value: '', label: 'Match Reference Photo (exact setting & angle)' },
+  { value: 'minimal-studio-model', label: 'Minimal Studio Model' },
+  { value: 'cafe-tabletop', label: 'Cafe Tabletop' },
+  { value: 'gallery-wall-frame', label: 'Gallery Wall Frame' },
+  { value: 'urban-streetwear', label: 'Urban Streetwear' },
+];
+
+interface GeneratedMockupResult {
+  readonly id: string;
+  readonly placement: PrintPlacement;
+  readonly colorLabel: string;
+  readonly colorHex: string | null;
+  readonly response: GenerateGuidedMockupPreviewResponseDto;
+}
+
+function toBffCreativeUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  if (url.startsWith('/api/creative/')) return url;
+  if (url.startsWith('/v1/')) return `/api/creative/${url.slice(4)}`;
+  return url;
+}
+
+function getZonePhotoIds(
+  zone: Pick<ProductTemplatePrintZoneDto, 'view' | 'referencePhotoIds'>,
+  referencePhotos: readonly ProductReferencePhotoDto[],
+  externalFamilyKey: string,
+): string[] {
+  const explicit = zone.referencePhotoIds ?? [];
+  const viewLower = zone.view.toLowerCase();
+  const familyMatches = referencePhotos
+    .filter(
+      (p) =>
+        p.blankFamilyKey === externalFamilyKey && p.view.toLowerCase() === viewLower,
+    )
+    .map((p) => p.id);
+  return [...new Set([...explicit, ...familyMatches])];
+}
+
+function getZoneSpecIds(zone: ProductTemplatePrintZoneDto): string[] {
+  return [
+    ...new Set([
+      ...(zone.printSpecIds ?? []),
+      ...(zone.printSpecId ? [zone.printSpecId] : []),
+    ]),
+  ];
+}
+
+export function Step4PrintZonesStudio({
+  provider,
+  catalogUid,
+  externalFamilyKey,
+  familyName,
+  category,
+  fabricSummary,
+  printPlacementLabel,
+  familyAttributes,
+  variants,
+  printZones,
+  referencePhotos,
+  printSpecs,
+  artworks,
+  onChangePrintZones,
+  onReferencePhotoUploaded,
+  onReferencePhotoDeleted,
+  onPrintSpecParsed,
+  onArtworkUploaded,
+}: Step4PrintZonesStudioProps) {
+  const safeZones: ProductTemplatePrintZoneDto[] = useMemo(
+    () =>
+      printZones.length > 0
+        ? [...printZones]
+        : [
+            {
+              placement: 'default',
+              view: 'front',
+              widthInches: 12,
+              heightInches: 16,
+              minDpi: 300,
+              printSpecId: null,
+              printSpecPreviewUrl: null,
+              printSpecIds: [],
+              referencePhotoIds: [],
+              placementNotes: null,
+              studioBlankBaseIds: [],
+            },
+          ],
+    [printZones],
+  );
+
+  const [activePlacement, setActivePlacement] = useState<PrintPlacement>(
+    safeZones[0]?.placement ?? 'default',
+  );
+  const [supplierZones, setSupplierZones] = useState<SupplierPrintZoneDto[]>([]);
+  const [resolvedProfiles, setResolvedProfiles] = useState<PrintProfileDto[]>([]);
+  const [loadingSupplierZones, setLoadingSupplierZones] = useState(false);
+
+  const [uploadingPhotos, setUploadingPhotos] = useState(false);
+  const [deletingPhotoId, setDeletingPhotoId] = useState<string | null>(null);
+  const [parsingSpecs, setParsingSpecs] = useState(false);
+  const [uploadingArtwork, setUploadingArtwork] = useState(false);
+
+  const distinctColors = useMemo(
+    () => extractDistinctColors(variants, category, fabricSummary),
+    [variants, category, fabricSummary],
+  );
+
+  const [selectedArtworkId, setSelectedArtworkId] = useState<string>(artworks[0]?.id ?? '');
+  const [selectedMockupPlacements, setSelectedMockupPlacements] = useState<PrintPlacement[]>(() => [
+    safeZones[0]?.placement ?? 'default',
+  ]);
+  const [selectedColorSlugs, setSelectedColorSlugs] = useState<string[]>(() =>
+    distinctColors[0] ? [distinctColors[0].slug] : ['original'],
+  );
+  const [scenePreset, setScenePreset] = useState<'' | MockupScenePreset>('');
+  const [customPrompt, setCustomPrompt] = useState<string>('');
+  const [generatingMockups, setGeneratingMockups] = useState(false);
+  const [generatedMockups, setGeneratedMockups] = useState<GeneratedMockupResult[]>([]);
+  const [showAdvancedSpecs, setShowAdvancedSpecs] = useState(false);
+  const [showSceneOptions, setShowSceneOptions] = useState(false);
+
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  // Keep selected color slugs aligned when Step 1 colors load
+  useEffect(() => {
+    setSelectedColorSlugs((prev) => {
+      const valid = prev.filter(
+        (slug) => slug === 'original' || distinctColors.some((c) => c.slug === slug),
+      );
+      if (valid.length > 0) return valid;
+      return distinctColors[0] ? [distinctColors[0].slug] : ['original'];
+    });
+  }, [distinctColors]);
+
+  const loadSupplierPrintZones = useCallback(async () => {
+    if (!externalFamilyKey || !catalogUid) return;
+    setLoadingSupplierZones(true);
+    try {
+      const [zonesRes, profilesRes] = await Promise.all([
+        fetch(
+          `/api/catalog/providers/${encodeURIComponent(provider)}/catalogs/${encodeURIComponent(catalogUid)}/print-zones`,
+          {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              familyKey: externalFamilyKey,
+              familyAttributes,
+              ...(variants[0]?.externalProductUid
+                ? { sampleProductUid: variants[0].externalProductUid }
+                : {}),
+            }),
+          },
+        ).catch(() => null),
+        variants.length > 0
+          ? fetch('/api/creative/print-profiles/resolve', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({
+                targetId: externalFamilyKey,
+                category,
+                catalogUid,
+                familyName,
+                printPlacementLabel,
+                familyAttributes,
+                variants: variants.slice(0, 12).map((v) => ({
+                  externalProductUid: v.externalProductUid,
+                  title: v.title,
+                  options: v.options,
+                  dimensions: v.dimensions,
+                })),
+              }),
+            }).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+
+      if (zonesRes?.ok) {
+        const data = (await zonesRes.json()) as CatalogFamilyPrintZonesResponseDto;
+        setSupplierZones(data.zones ?? []);
+      }
+      if (profilesRes?.ok) {
+        const pData = (await profilesRes.json()) as { items?: PrintProfileDto[] };
+        setResolvedProfiles(pData.items ?? []);
+      }
+    } finally {
+      setLoadingSupplierZones(false);
+    }
+  }, [
+    provider,
+    catalogUid,
+    externalFamilyKey,
+    familyAttributes,
+    variants,
+    category,
+    familyName,
+    printPlacementLabel,
+  ]);
+
+  useEffect(() => {
+    void loadSupplierPrintZones();
+  }, [loadSupplierPrintZones]);
+
+  // Unified list of all print zones (enabled template zones + discovered supplier zones)
+  const allDisplayZones = useMemo(() => {
+    const byPlacement = new Map<
+      PrintPlacement,
+      {
+        placement: PrintPlacement;
+        view: string;
+        label: string;
+        isActiveInTemplate: boolean;
+        includedInSelectedFamily: boolean;
+        sourceCodes: readonly string[];
+        zone: ProductTemplatePrintZoneDto;
+      }
+    >();
+
+    for (const z of safeZones) {
+      byPlacement.set(z.placement, {
+        placement: z.placement,
+        view: z.view,
+        label: placementLabel(z.placement),
+        isActiveInTemplate: true,
+        includedInSelectedFamily: true,
+        sourceCodes: [],
+        zone: z,
+      });
+    }
+
+    for (const sz of supplierZones) {
+      const existing = byPlacement.get(sz.placement);
+      const profile = resolvedProfiles.find((p) => p.placement === sz.placement);
+      if (existing) {
+        byPlacement.set(sz.placement, {
+          ...existing,
+          label: sz.label || existing.label,
+          includedInSelectedFamily: sz.includedInSelectedFamily,
+          sourceCodes: sz.sourceCodes,
+        });
+      } else {
+        const matchingPhotoIds = referencePhotos
+          .filter(
+            (p) =>
+              p.blankFamilyKey === externalFamilyKey &&
+              p.view.toLowerCase() === sz.view.toLowerCase(),
+          )
+          .map((p) => p.id);
+        byPlacement.set(sz.placement, {
+          placement: sz.placement,
+          view: sz.view,
+          label: sz.label || placementLabel(sz.placement),
+          isActiveInTemplate: false,
+          includedInSelectedFamily: sz.includedInSelectedFamily,
+          sourceCodes: sz.sourceCodes,
+          zone: {
+            placement: sz.placement,
+            view: sz.view,
+            widthInches: profile?.widthInches ?? sz.widthInches ?? 12,
+            heightInches: profile?.heightInches ?? sz.heightInches ?? 16,
+            minDpi: profile?.minDpi ?? sz.minDpi ?? 300,
+            printSpecId: null,
+            printSpecPreviewUrl: null,
+            printSpecIds: [],
+            referencePhotoIds: matchingPhotoIds,
+            placementNotes: null,
+            studioBlankBaseIds: [],
+          },
+        });
+      }
+    }
+
+    return [...byPlacement.values()];
+  }, [safeZones, supplierZones, resolvedProfiles, referencePhotos, externalFamilyKey]);
+
+  const activeEntry =
+    allDisplayZones.find((z) => z.placement === activePlacement) ?? allDisplayZones[0]!;
+  const activeZone = activeEntry.zone;
+  const activeView = placementToView(activeZone.placement);
+
+  const activePhotoIds = useMemo(
+    () => getZonePhotoIds(activeZone, referencePhotos, externalFamilyKey),
+    [activeZone, referencePhotos, externalFamilyKey],
+  );
+
+  const activePhotos = useMemo(() => {
+    const idSet = new Set(activePhotoIds);
+    return referencePhotos.filter((p) => idSet.has(p.id));
+  }, [activePhotoIds, referencePhotos]);
+
+  const activeSpecIds = useMemo(() => getZoneSpecIds(activeZone), [activeZone]);
+  const activeGuides = useMemo(() => {
+    const map = new Map(printSpecs.map((s) => [s.id, s]));
+    return activeSpecIds
+      .map((id) => map.get(id))
+      .filter((s): s is PrintSpecDocumentDto => s !== undefined);
+  }, [activeSpecIds, printSpecs]);
+
+  function ensureZoneInTemplate(
+    placement: PrintPlacement,
+    patch?: Partial<ProductTemplatePrintZoneDto>,
+  ) {
+    const exists = safeZones.some((z) => z.placement === placement);
+    if (exists) {
+      if (!patch) return;
+      onChangePrintZones(
+        safeZones.map((z) => (z.placement === placement ? { ...z, ...patch } : z)),
+      );
+      return;
+    }
+    const entry = allDisplayZones.find((e) => e.placement === placement);
+    const seedZone: ProductTemplatePrintZoneDto = entry?.zone ?? {
+      placement,
+      view: placementToView(placement),
+      widthInches: placement.startsWith('sleeve') || placement.startsWith('neck') ? 4 : 12,
+      heightInches: placement.startsWith('sleeve') || placement.startsWith('neck') ? 4 : 16,
+      minDpi: 300,
+      printSpecId: null,
+      printSpecPreviewUrl: null,
+      printSpecIds: [],
+      referencePhotoIds: [],
+      placementNotes: null,
+      studioBlankBaseIds: [],
+    };
+    onChangePrintZones([...safeZones, { ...seedZone, ...patch }]);
+  }
+
+  function handleSelectSideTab(placement: PrintPlacement) {
+    setActivePlacement(placement);
+    setSelectedMockupPlacements((prev) =>
+      prev.includes(placement) ? prev : [...prev, placement],
+    );
+  }
+
+  function handleRemovePlacement(placement: PrintPlacement) {
+    if (safeZones.length <= 1) return;
+    const remaining = safeZones.filter((z) => z.placement !== placement);
+    onChangePrintZones(remaining);
+    if (activePlacement === placement && remaining[0]) {
+      setActivePlacement(remaining[0].placement);
+    }
+  }
+
+  async function handleReferencePhotosUpload(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    setUploadingPhotos(true);
+    setError(null);
+    setFeedback(null);
+
+    const addedIds: string[] = [];
+    const errors: string[] = [];
+    try {
+      for (const file of Array.from(files)) {
+        const form = new FormData();
+        form.set('blankFamilyKey', externalFamilyKey || 'custom-product');
+        form.set('category', category);
+        form.set('view', activeView);
+        form.set(
+          'label',
+          `${familyName || 'Product'} (${placementLabel(activeZone.placement)}) — ${file.name.replace(/\.[^.]+$/, '')}`,
+        );
+        form.set('file', file);
+
+        const res = await fetch('/api/creative/reference-photos', {
+          method: 'POST',
+          headers: {
+            'idempotency-key': `ref-photo-${crypto.randomUUID()}`,
+          },
+          body: form,
+        });
+        const body = (await res.json().catch(() => ({}))) as ProductReferencePhotoDto & {
+          message?: string;
+        };
+        if (!res.ok) {
+          errors.push(`${file.name}: ${body.message ?? 'Upload failed'}`);
+          continue;
+        }
+        onReferencePhotoUploaded(body);
+        addedIds.push(body.id);
+      }
+
+      if (addedIds.length > 0) {
+        const mergedPhotoIds = [...new Set([...activePhotoIds, ...addedIds])];
+        ensureZoneInTemplate(activeZone.placement, { referencePhotoIds: mergedPhotoIds });
+        setSelectedMockupPlacements((prev) =>
+          prev.includes(activeZone.placement) ? prev : [...prev, activeZone.placement],
+        );
+        setFeedback(
+          `Uploaded ${addedIds.length} ${placementLabel(activeZone.placement)} reference photo${addedIds.length === 1 ? '' : 's'}.`,
+        );
+      }
+      if (errors.length > 0) {
+        setError(errors.join(' · '));
+      }
+    } finally {
+      setUploadingPhotos(false);
+    }
+  }
+
+  async function handleRemoveReferencePhoto(photoId: string) {
+    setDeletingPhotoId(photoId);
+    setError(null);
+    try {
+      const res = await fetch(
+        `/api/creative/reference-photos/${encodeURIComponent(photoId)}`,
+        { method: 'DELETE' },
+      );
+      if (!res.ok && res.status !== 404) {
+        const errBody = (await res.json().catch(() => ({}))) as { message?: string };
+        setError(errBody.message ?? 'Failed to delete reference photo.');
+        return;
+      }
+      onReferencePhotoDeleted(photoId);
+      onChangePrintZones(
+        safeZones.map((z) => ({
+          ...z,
+          referencePhotoIds: (z.referencePhotoIds ?? []).filter((id) => id !== photoId),
+        })),
+      );
+    } finally {
+      setDeletingPhotoId(null);
+    }
+  }
+
+  async function handlePrintGuidesUpload(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    setParsingSpecs(true);
+    setError(null);
+    setFeedback(null);
+
+    const parsedDocs: PrintSpecDocumentDto[] = [];
+    const errors: string[] = [];
+    try {
+      for (const file of Array.from(files)) {
+        const form = new FormData();
+        form.set('category', category);
+        form.set('placement', activeZone.placement);
+        form.set('file', file);
+
+        const res = await fetch('/api/creative/print-specs/parse', {
+          method: 'POST',
+          headers: {
+            'idempotency-key': `print-spec-${crypto.randomUUID()}`,
+          },
+          body: form,
+        });
+        const body = (await res.json().catch(() => ({}))) as PrintSpecDocumentDto & {
+          message?: string;
+        };
+        if (!res.ok) {
+          errors.push(`${file.name}: ${body.message ?? 'Could not parse guide'}`);
+          continue;
+        }
+        onPrintSpecParsed(body);
+        parsedDocs.push(body);
+      }
+
+      if (parsedDocs.length > 0) {
+        const mergedSpecIds = [
+          ...new Set([...activeSpecIds, ...parsedDocs.map((d) => d.id)]),
+        ];
+        const latestDoc = parsedDocs[parsedDocs.length - 1]!;
+        const primaryArea =
+          latestDoc.detectedAreas.find((a) => a.placement === activeZone.placement) ??
+          latestDoc.detectedAreas[0];
+
+        ensureZoneInTemplate(activeZone.placement, {
+          printSpecIds: mergedSpecIds,
+          printSpecId: mergedSpecIds[0] ?? null,
+          printSpecPreviewUrl: toBffCreativeUrl(latestDoc.previewUrl),
+          ...(primaryArea
+            ? {
+                widthInches: primaryArea.widthInches,
+                heightInches: primaryArea.heightInches,
+                minDpi: Math.max(300, primaryArea.minDpi),
+              }
+            : {}),
+        });
+        if (latestDoc.detectedAreas.length > 1) {
+          handleSyncDetectedAreas(latestDoc);
+        } else {
+          setFeedback(
+            `Attached ${parsedDocs.length} print guide${parsedDocs.length === 1 ? '' : 's'} to ${placementLabel(activeZone.placement)}.`,
+          );
+        }
+      }
+      if (errors.length > 0) {
+        setError(errors.join(' · '));
+      }
+    } finally {
+      setParsingSpecs(false);
+    }
+  }
+
+  function handleRemoveGuide(specId: string) {
+    const nextIds = activeSpecIds.filter((id) => id !== specId);
+    const nextPrimaryId = nextIds[0] ?? null;
+    const nextPrimarySpec = nextPrimaryId
+      ? printSpecs.find((s) => s.id === nextPrimaryId)
+      : undefined;
+    ensureZoneInTemplate(activeZone.placement, {
+      printSpecIds: nextIds,
+      printSpecId: nextPrimaryId,
+      printSpecPreviewUrl: nextPrimarySpec ? toBffCreativeUrl(nextPrimarySpec.previewUrl) : null,
+    });
+  }
+
+  function handleSyncDetectedAreas(spec: PrintSpecDocumentDto) {
+    const nextMap = new Map<PrintPlacement, ProductTemplatePrintZoneDto>();
+    for (const z of safeZones) nextMap.set(z.placement, z);
+    for (const area of spec.detectedAreas) {
+      const existing = nextMap.get(area.placement);
+      const existingSpecs = existing ? getZoneSpecIds(existing) : [];
+      const mergedSpecIds = [...new Set([...existingSpecs, spec.id])];
+      const view = placementToView(area.placement);
+      const existingPhotos = existing
+        ? getZonePhotoIds(existing, referencePhotos, externalFamilyKey)
+        : referencePhotos
+            .filter(
+              (p) =>
+                p.blankFamilyKey === externalFamilyKey && p.view.toLowerCase() === view,
+            )
+            .map((p) => p.id);
+
+      nextMap.set(area.placement, {
+        placement: area.placement,
+        view,
+        widthInches: area.widthInches,
+        heightInches: area.heightInches,
+        minDpi: Math.max(300, area.minDpi),
+        printSpecId: mergedSpecIds[0] ?? spec.id,
+        printSpecPreviewUrl: toBffCreativeUrl(spec.previewUrl),
+        printSpecIds: mergedSpecIds,
+        referencePhotoIds: existingPhotos,
+        placementNotes: existing?.placementNotes ?? null,
+        studioBlankBaseIds: existing?.studioBlankBaseIds ?? [],
+      });
+    }
+    onChangePrintZones([...nextMap.values()]);
+    setFeedback(
+      `Synced ${spec.detectedAreas.length} detected side(s) from ${spec.sourceFilename}.`,
+    );
+  }
+
+  async function handleInlineArtworkUpload(file: File | null) {
+    if (!file) return;
+    setUploadingArtwork(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      const form = new FormData();
+      form.set('title', file.name.replace(/\.[^.]+$/, '') || 'Wizard Artwork');
+      form.set('file', file);
+
+      const res = await fetch('/api/creative/artwork-packages', {
+        method: 'POST',
+        headers: {
+          'idempotency-key': `wizard-art-${crypto.randomUUID()}`,
+        },
+        body: form,
+      });
+      const body = (await res.json().catch(() => ({}))) as ArtworkPackageDto & {
+        message?: string;
+      };
+      if (!res.ok) {
+        setError(body.message ?? 'Artwork upload failed pre-flight validation.');
+        return;
+      }
+      onArtworkUploaded(body);
+      setSelectedArtworkId(body.id);
+      setFeedback(
+        `Uploaded artwork "${body.title}" (${body.widthPx}×${body.heightPx} px).`,
+      );
+    } finally {
+      setUploadingArtwork(false);
+    }
+  }
+
+  function toggleMockupPlacement(placement: PrintPlacement) {
+    setSelectedMockupPlacements((prev) =>
+      prev.includes(placement)
+        ? prev.length > 1
+          ? prev.filter((p) => p !== placement)
+          : prev
+        : [...prev, placement],
+    );
+  }
+
+  function toggleColorSlug(slug: string) {
+    if (slug === 'original') {
+      setSelectedColorSlugs(['original']);
+      return;
+    }
+    setSelectedColorSlugs((prev) => {
+      const withoutOrig = prev.filter((s) => s !== 'original');
+      if (withoutOrig.includes(slug)) {
+        const next = withoutOrig.filter((s) => s !== slug);
+        return next.length > 0 ? next : ['original'];
+      }
+      return [...withoutOrig, slug];
+    });
+  }
+
+  async function handleGenerateMockups() {
+    const artworkId = selectedArtworkId || artworks[0]?.id;
+    if (!artworkId) {
+      setError('Select or upload an artwork first.');
+      return;
+    }
+
+    const targetEntries = allDisplayZones.filter((entry) =>
+      selectedMockupPlacements.includes(entry.placement),
+    );
+    const renderableEntries = targetEntries.filter(
+      (e) => getZonePhotoIds(e.zone, referencePhotos, externalFamilyKey).length > 0,
+    );
+
+    if (renderableEntries.length === 0) {
+      setError('Upload at least 1 product reference photo for the selected side(s) first.');
+      return;
+    }
+
+    const colorTargets =
+      selectedColorSlugs.includes('original') || distinctColors.length === 0
+        ? [null]
+        : selectedColorSlugs
+            .map((slug) => distinctColors.find((c) => c.slug === slug) ?? null)
+            .filter((c): c is NonNullable<typeof c> => c !== null);
+
+    const effectiveColors = colorTargets.length > 0 ? colorTargets : [null];
+
+    setGeneratingMockups(true);
+    setError(null);
+    setFeedback(null);
+
+    try {
+      const nextResults: GeneratedMockupResult[] = [];
+      for (const entry of renderableEntries) {
+        const zone = entry.zone;
+        const zonePhotoIds = getZonePhotoIds(zone, referencePhotos, externalFamilyKey);
+        const zoneSpecIds = getZoneSpecIds(zone);
+
+        for (const selectedColor of effectiveColors) {
+          const res = await fetch('/api/creative/mockups/guided-preview', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              category,
+              view: zone.view,
+              placement: zone.placement,
+              artworkPackageId: artworkId,
+              referencePhotoIds: zonePhotoIds.slice(0, 8),
+              printSpecIds: zoneSpecIds.slice(0, 6),
+              widthInches: zone.widthInches,
+              heightInches: zone.heightInches,
+              placementNotes: zone.placementNotes ?? null,
+              ...(selectedColor
+                ? {
+                    colorHex: selectedColor.hex,
+                    colorName: selectedColor.name,
+                    textilePattern: selectedColor.textilePattern,
+                  }
+                : {}),
+              scenePreset: scenePreset || null,
+              ...(customPrompt.trim() ? { customPrompt: customPrompt.trim() } : {}),
+            }),
+          });
+
+          const data = (await res.json().catch(() => ({}))) as GenerateGuidedMockupPreviewResponseDto & {
+            message?: string;
+          };
+          if (!res.ok) {
+            setError(
+              data.message ??
+                `Mockup generation failed for ${placementLabel(zone.placement)}.`,
+            );
+            continue;
+          }
+
+          nextResults.push({
+            id: `${zone.placement}-${selectedColor?.slug ?? 'orig'}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            placement: zone.placement,
+            colorLabel: selectedColor?.name ?? 'Original photo color',
+            colorHex: selectedColor?.hex ?? null,
+            response: data,
+          });
+        }
+      }
+
+      if (nextResults.length > 0) {
+        setGeneratedMockups((prev) => [...nextResults, ...prev]);
+        setFeedback(
+          `Generated ${nextResults.length} guided mockup${nextResults.length === 1 ? '' : 's'} across ${renderableEntries.length} side(s) and ${effectiveColors.length} colorway(s).`,
+        );
+      }
+    } finally {
+      setGeneratingMockups(false);
+    }
+  }
+
+  const readySideLabels = allDisplayZones
+    .filter((e) => getZonePhotoIds(e.zone, referencePhotos, externalFamilyKey).length > 0)
+    .map((e) => e.label);
+
+  return (
+    <div className="space-y-5">
+      {/* Sticky Side / Print-Zone Switcher */}
+      <div className="sticky top-2 z-20 space-y-2.5 rounded-xl border border-slate-700/80 bg-slate-900/95 p-4 shadow-lg backdrop-blur">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold text-white">
+              Print Sides ({allDisplayZones.length})
+            </span>
+            <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] text-slate-300">
+              {readySideLabels.length > 0
+                ? `Photos ready: ${readySideLabels.join(', ')}`
+                : 'Upload photos for Front or Back below'}
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={loadingSupplierZones}
+            onClick={() => void loadSupplierPrintZones()}
+            className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:border-emerald-500 disabled:opacity-50"
+          >
+            {loadingSupplierZones ? 'Refreshing...' : 'Refresh Sides'}
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2" data-testid="supplier-print-zone-tabs">
+          {allDisplayZones.map((entry) => {
+            const photoCount = getZonePhotoIds(
+              entry.zone,
+              referencePhotos,
+              externalFamilyKey,
+            ).length;
+            const guideCount = getZoneSpecIds(entry.zone).length;
+            const isTabActive = entry.placement === activeZone.placement;
+            return (
+              <div key={entry.placement} className="inline-flex items-center gap-1">
+                <button
+                  type="button"
+                  data-testid={`placement-tab-${entry.placement}`}
+                  onClick={() => handleSelectSideTab(entry.placement)}
+                  className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                    isTabActive
+                      ? 'border-emerald-500 bg-emerald-950/60 text-white shadow-sm'
+                      : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500'
+                  }`}
+                >
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      photoCount > 0
+                        ? 'bg-emerald-400'
+                        : entry.isActiveInTemplate
+                          ? 'bg-amber-400'
+                          : 'bg-slate-600'
+                    }`}
+                  />
+                  <span>{entry.label}</span>
+                  <span className="text-[10px] font-normal text-slate-400">
+                    {photoCount} photo{photoCount === 1 ? '' : 's'}
+                    {guideCount > 0 ? ` · ${guideCount} guide${guideCount === 1 ? '' : 's'}` : ''}
+                  </span>
+                  {!entry.isActiveInTemplate ? (
+                    <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-medium text-slate-400">
+                      Optional
+                    </span>
+                  ) : null}
+                </button>
+                {entry.isActiveInTemplate && safeZones.length > 1 ? (
+                  <button
+                    type="button"
+                    aria-label={`Remove ${entry.label}`}
+                    onClick={() => handleRemovePlacement(entry.placement)}
+                    className="rounded px-1.5 py-1 text-[11px] text-slate-400 hover:bg-slate-800 hover:text-rose-300"
+                  >
+                    &times;
+                  </button>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {error ? (
+        <div
+          role="alert"
+          className="rounded-lg border border-rose-700 bg-rose-950/40 px-4 py-2.5 text-xs text-rose-200"
+        >
+          {error}
+        </div>
+      ) : null}
+      {feedback ? (
+        <div className="rounded-lg border border-emerald-700 bg-emerald-950/40 px-4 py-2.5 text-xs text-emerald-200">
+          {feedback}
+        </div>
+      ) : null}
+
+      {/* Part 1: Multi-Photo Product Reference Gallery */}
+      <section className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/60 p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="max-w-xl">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-semibold text-white">
+                1. Product Photos — {activeEntry.label} ({activePhotos.length})
+              </h3>
+              {activeEntry.sourceCodes.length > 0 ? (
+                <span
+                  title={activeEntry.sourceCodes.join(', ')}
+                  className="cursor-help rounded bg-slate-800 px-2 py-0.5 text-[10px] text-slate-400"
+                >
+                  {activeEntry.sourceCodes.length} supplier code
+                  {activeEntry.sourceCodes.length === 1 ? '' : 's'}
+                </span>
+              ) : null}
+            </div>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Upload one or more photos showing the {activeEntry.label.toLowerCase()} side where
+              prints will appear. Switch sides anytime using the bar above.
+            </p>
+          </div>
+          <label className="cursor-pointer rounded-lg border border-emerald-700/70 bg-emerald-950/40 px-3.5 py-2 text-xs font-semibold text-emerald-300 hover:border-emerald-500">
+            <span>
+              {uploadingPhotos
+                ? 'Uploading Photos...'
+                : `+ Upload ${activeEntry.label} Photos`}
+            </span>
+            <input
+              type="file"
+              multiple
+              data-testid="reference-photo-file-input"
+              accept="image/png,image/jpeg,image/webp"
+              disabled={uploadingPhotos}
+              onChange={(e) => {
+                void handleReferencePhotosUpload(e.target.files);
+                e.target.value = '';
+              }}
+              className="sr-only"
+            />
+          </label>
+        </div>
+
+        {activePhotos.length === 0 ? (
+          <div className="rounded-lg border border-dashed border-slate-700 bg-slate-950/60 p-6 text-center text-xs text-slate-400">
+            No {activeEntry.label.toLowerCase()} photos uploaded yet. Upload 1+ product images above
+            to enable guided AI mockup placement for this zone.
+          </div>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-3 md:grid-cols-4">
+            {activePhotos.map((photo) => (
+              <div
+                key={photo.id}
+                data-testid="reference-photo-card"
+                className="group relative overflow-hidden rounded-lg border border-slate-800 bg-slate-950/80"
+              >
+                <img
+                  src={`/api/creative/reference-photos/${encodeURIComponent(photo.id)}/image`}
+                  alt={photo.label}
+                  className="h-36 w-full bg-slate-900 object-cover"
+                />
+                <div className="space-y-1 p-2.5 text-[11px]">
+                  <p className="truncate font-medium text-white" title={photo.label}>
+                    {photo.label}
+                  </p>
+                  <div className="flex items-center justify-between text-slate-400">
+                    <span>
+                      {photo.widthPx}&times;{photo.heightPx}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={deletingPhotoId === photo.id}
+                      onClick={() => void handleRemoveReferencePhoto(photo.id)}
+                      className="text-rose-300 hover:text-rose-200 disabled:opacity-50"
+                    >
+                      {deletingPhotoId === photo.id ? '...' : 'Remove'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Part 2: Print Placement & Size Guides (PDF / Image) */}
+      <section className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/60 p-5">
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="max-w-xl">
+            <h3 className="text-sm font-semibold text-white">
+              2. Print Placement &amp; Size Guides ({activeGuides.length})
+            </h3>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Upload one or more PDF or image guides showing where prints go and in what sizes.
+              Gemini reads both your guides and photos to position artwork accurately.
+            </p>
+          </div>
+          <label className="cursor-pointer rounded-lg border border-sky-700/70 bg-sky-950/40 px-3.5 py-2 text-xs font-semibold text-sky-300 hover:border-sky-500">
+            <span>{parsingSpecs ? 'Parsing Guides...' : '+ Upload Print Guides (PDF / IMG)'}</span>
+            <input
+              type="file"
+              multiple
+              data-testid="print-spec-file-input"
+              accept=".pdf,application/pdf,image/png,image/jpeg,image/webp"
+              disabled={parsingSpecs}
+              onChange={(e) => {
+                void handlePrintGuidesUpload(e.target.files);
+                e.target.value = '';
+              }}
+              className="sr-only"
+            />
+          </label>
+        </div>
+
+        {activeGuides.length > 0 ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {activeGuides.map((guide) => (
+              <div
+                key={guide.id}
+                data-testid="print-guide-card"
+                className="flex gap-3 rounded-lg border border-slate-800 bg-slate-950/80 p-3"
+              >
+                <img
+                  src={toBffCreativeUrl(guide.previewUrl) ?? ''}
+                  alt={guide.sourceFilename}
+                  className="h-20 w-20 shrink-0 rounded border border-slate-800 bg-white object-contain"
+                />
+                <div className="min-w-0 flex-1 space-y-1 text-[11px]">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="truncate font-semibold text-white" title={guide.sourceFilename}>
+                      {guide.sourceFilename}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveGuide(guide.id)}
+                      className="shrink-0 text-rose-300 hover:text-rose-200"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                  <p className="text-sky-300">
+                    {guide.detectedAreas
+                      .map(
+                        (a) =>
+                          `${placementLabel(a.placement)}: ${a.widthInches}×${a.heightInches} in (${a.widthCm}×${a.heightCm} cm)`,
+                      )
+                      .join(' · ')}
+                  </p>
+                  {guide.parserNotes.length > 0 ? (
+                    <details className="text-slate-400">
+                      <summary className="cursor-pointer text-[10px] text-slate-400 hover:text-slate-200">
+                        Parser details ({guide.confidence} confidence)
+                      </summary>
+                      <p className="mt-1 text-[10px] text-slate-400">
+                        {guide.parserNotes.join(' · ')}
+                      </p>
+                    </details>
+                  ) : null}
+                  {guide.detectedAreas.length > 1 ? (
+                    <button
+                      type="button"
+                      onClick={() => handleSyncDetectedAreas(guide)}
+                      className="rounded border border-sky-600/60 px-2 py-0.5 text-[10px] font-semibold text-sky-200 hover:bg-sky-900/40"
+                    >
+                      Sync All {guide.detectedAreas.length} Detected Sides
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : null}
+
+        {/* Physical Print Size & Placement Notes */}
+        <div className="space-y-3 border-t border-slate-800 pt-4">
+          <div className="grid gap-3 sm:grid-cols-12">
+            <label className="text-xs text-slate-300 sm:col-span-3">
+              Width (in)
+              <input
+                type="number"
+                step="0.1"
+                min="0.5"
+                value={activeZone.widthInches}
+                onChange={(e) =>
+                  ensureZoneInTemplate(activeZone.placement, {
+                    widthInches: Math.max(0.5, Number(e.target.value) || 0.5),
+                  })
+                }
+                className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+              />
+            </label>
+            <label className="text-xs text-slate-300 sm:col-span-3">
+              Height (in)
+              <input
+                type="number"
+                step="0.1"
+                min="0.5"
+                value={activeZone.heightInches}
+                onChange={(e) =>
+                  ensureZoneInTemplate(activeZone.placement, {
+                    heightInches: Math.max(0.5, Number(e.target.value) || 0.5),
+                  })
+                }
+                className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+              />
+            </label>
+            <label className="text-xs text-slate-300 sm:col-span-6">
+              Placement Instructions (for AI)
+              <input
+                type="text"
+                data-testid="placement-notes-input"
+                value={activeZone.placementNotes ?? ''}
+                onChange={(e) =>
+                  ensureZoneInTemplate(activeZone.placement, {
+                    placementNotes: e.target.value || null,
+                  })
+                }
+                placeholder="e.g. Centered on upper chest, 3 in below collar"
+                className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+              />
+            </label>
+          </div>
+
+          <div>
+            <button
+              type="button"
+              onClick={() => setShowAdvancedSpecs((prev) => !prev)}
+              className="text-[11px] font-medium text-slate-400 hover:text-slate-200"
+            >
+              {showAdvancedSpecs ? 'Hide' : 'Show'} advanced print specs ({activeZone.minDpi} DPI ·{' '}
+              {Math.round(activeZone.widthInches * activeZone.minDpi)}&times;
+              {Math.round(activeZone.heightInches * activeZone.minDpi)} px min)
+            </button>
+            {showAdvancedSpecs ? (
+              <div className="mt-2 grid gap-3 sm:grid-cols-6">
+                <label className="text-xs text-slate-300 sm:col-span-2">
+                  Min DPI
+                  <input
+                    type="number"
+                    min={300}
+                    step={10}
+                    value={activeZone.minDpi}
+                    onChange={(e) =>
+                      ensureZoneInTemplate(activeZone.placement, {
+                        minDpi: Math.max(300, Math.round(Number(e.target.value) || 300)),
+                      })
+                    }
+                    className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                  />
+                </label>
+                <div className="flex flex-col justify-end text-xs text-slate-400 sm:col-span-2">
+                  <span className="rounded border border-slate-800 bg-slate-950 px-2.5 py-1.5">
+                    Min:{' '}
+                    <strong className="text-emerald-300">
+                      {Math.round(activeZone.widthInches * activeZone.minDpi)}&times;
+                      {Math.round(activeZone.heightInches * activeZone.minDpi)}
+                    </strong>
+                  </span>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        </div>
+      </section>
+
+      {/* Part 3: Preview Mockups (Optional) */}
+      <section
+        data-testid="guided-mockup-studio"
+        className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/60 p-5"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <h3 className="text-sm font-semibold text-white">
+                3. Preview Mockups
+              </h3>
+              <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-medium text-slate-300">
+                Optional
+              </span>
+            </div>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Test how an artwork looks on your uploaded photos and chosen colors. You can skip
+              this and click Next anytime.
+            </p>
+          </div>
+          <label className="cursor-pointer rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-emerald-500">
+            <span>{uploadingArtwork ? 'Uploading Artwork...' : '+ Upload New Artwork'}</span>
+            <input
+              type="file"
+              data-testid="inline-artwork-upload-input"
+              accept="image/png,image/jpeg,image/webp"
+              disabled={uploadingArtwork}
+              onChange={(e) => {
+                void handleInlineArtworkUpload(e.target.files?.[0] ?? null);
+                e.target.value = '';
+              }}
+              className="sr-only"
+            />
+          </label>
+        </div>
+
+        <label className="block text-xs text-slate-300">
+          Test Artwork
+          <select
+            aria-label="Artwork for Mockup"
+            value={selectedArtworkId}
+            onChange={(e) => setSelectedArtworkId(e.target.value)}
+            className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+          >
+            {artworks.length === 0 ? (
+              <option value="">No artworks yet — upload one above</option>
+            ) : null}
+            {artworks.map((a) => (
+              <option key={a.id} value={a.id}>
+                {a.title} ({a.widthPx}&times;{a.heightPx})
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {/* Sides to Preview (only sides with photos are clickable) */}
+        <div className="space-y-1.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-slate-300">
+              Sides to Preview
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                const withPhotos = allDisplayZones
+                  .filter(
+                    (e) => getZonePhotoIds(e.zone, referencePhotos, externalFamilyKey).length > 0,
+                  )
+                  .map((e) => e.placement);
+                if (withPhotos.length > 0) setSelectedMockupPlacements(withPhotos);
+              }}
+              className="text-[11px] text-emerald-400 hover:underline"
+            >
+              Select All Ready Sides
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-2" data-testid="mockup-side-selector">
+            {allDisplayZones.map((entry) => {
+              const photoCount = getZonePhotoIds(
+                entry.zone,
+                referencePhotos,
+                externalFamilyKey,
+              ).length;
+              const checked = selectedMockupPlacements.includes(entry.placement);
+              const disabled = photoCount === 0;
+              return (
+                <button
+                  key={entry.placement}
+                  type="button"
+                  disabled={disabled}
+                  title={disabled ? `Upload a ${entry.label} photo in Section 1 first` : undefined}
+                  data-testid={`mockup-side-chip-${entry.placement}`}
+                  onClick={() => toggleMockupPlacement(entry.placement)}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] transition ${
+                    disabled
+                      ? 'cursor-not-allowed border-slate-800 bg-slate-950/40 text-slate-600'
+                      : checked
+                        ? 'border-emerald-500 bg-emerald-950/50 text-white'
+                        : 'border-slate-700 bg-slate-950 text-slate-400 hover:border-slate-500'
+                  }`}
+                >
+                  <span>{entry.label}</span>
+                  <span className="text-[10px] opacity-75">
+                    ({photoCount > 0 ? `${photoCount} photo` : 'needs photo'})
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Multi-Select Product Colorways */}
+        {distinctColors.length > 0 ? (
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] font-medium text-slate-300">
+                Colors ({selectedColorSlugs.length} selected)
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedColorSlugs(distinctColors.slice(0, 6).map((c) => c.slug))}
+                className="text-[11px] text-emerald-400 hover:underline"
+              >
+                Select All Colors
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-2" data-testid="mockup-color-selector">
+              <button
+                type="button"
+                data-testid="mockup-color-chip-original"
+                onClick={() => toggleColorSlug('original')}
+                className={`rounded-full border px-2.5 py-1 text-[11px] transition ${
+                  selectedColorSlugs.includes('original')
+                    ? 'border-emerald-500 bg-emerald-950/50 text-white'
+                    : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500'
+                }`}
+              >
+                Original
+              </button>
+              {distinctColors.slice(0, 12).map((c) => {
+                const active = selectedColorSlugs.includes(c.slug);
+                return (
+                  <button
+                    key={c.slug}
+                    type="button"
+                    title={c.name}
+                    data-testid={`mockup-color-chip-${c.slug}`}
+                    onClick={() => toggleColorSlug(c.slug)}
+                    className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] transition ${
+                      active
+                        ? 'border-emerald-500 bg-emerald-950/50 text-white'
+                        : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500'
+                    }`}
+                  >
+                    <span
+                      className="h-3 w-3 rounded-full border border-slate-500"
+                      style={{ backgroundColor: c.hex }}
+                    />
+                    <span className="max-w-[80px] truncate">{c.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => setShowSceneOptions((prev) => !prev)}
+              className="text-[11px] font-medium text-slate-400 hover:text-slate-200"
+            >
+              {showSceneOptions ? 'Hide' : 'Customize'} scene &amp; prompt (optional)
+            </button>
+            <button
+              type="button"
+              data-testid="generate-guided-mockup-btn"
+              disabled={generatingMockups || (!selectedArtworkId && artworks.length === 0)}
+              onClick={() => void handleGenerateMockups()}
+              className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+            >
+              {generatingMockups ? 'Generating Mockup...' : 'Place Artwork & Generate Mockup'}
+            </button>
+          </div>
+
+          {showSceneOptions ? (
+            <div className="grid gap-3 rounded-lg border border-slate-800 bg-slate-950/60 p-3 md:grid-cols-2">
+              <label className="text-xs text-slate-300">
+                Scene Style
+                <select
+                  aria-label="Scene Style"
+                  value={scenePreset}
+                  onChange={(e) => setScenePreset(e.target.value as '' | MockupScenePreset)}
+                  className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                >
+                  {SCENE_OPTIONS.map((opt) => (
+                    <option key={opt.value || 'match'} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-xs text-slate-300">
+                Optional Styling Prompt
+                <input
+                  type="text"
+                  value={customPrompt}
+                  onChange={(e) => setCustomPrompt(e.target.value)}
+                  placeholder="e.g. Soft studio daylight, keep subtle vintage fabric grain"
+                  className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                />
+              </label>
+            </div>
+          ) : null}
+        </div>
+
+        {generatedMockups.length > 0 ? (
+          <div className="space-y-3 border-t border-slate-800 pt-4">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium text-slate-300">
+                Generated Mockups ({generatedMockups.length})
+              </span>
+              <button
+                type="button"
+                data-testid="clear-guided-mockups-btn"
+                onClick={() => setGeneratedMockups([])}
+                className="text-[11px] text-rose-300 hover:text-rose-200 hover:underline"
+              >
+                Clear all
+              </button>
+            </div>
+            <div data-testid="guided-mockup-gallery" className="grid gap-4 sm:grid-cols-2">
+              {generatedMockups.map((item) => {
+                const dataUrl = `data:${item.response.mimeType};base64,${item.response.previewBase64}`;
+                return (
+                  <div
+                    key={item.id}
+                    data-testid="guided-mockup-card"
+                    className="space-y-2 rounded-lg border border-slate-800 bg-slate-950/80 p-3"
+                  >
+                    <img
+                      data-testid="guided-mockup-preview-img"
+                      src={dataUrl}
+                      alt={`Generated ${placementLabel(item.placement)} mockup (${item.colorLabel})`}
+                      className="h-64 w-full rounded border border-slate-800 bg-white object-contain"
+                    />
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300">
+                      <div className="flex items-center gap-1.5">
+                        {item.colorHex ? (
+                          <span
+                            className="inline-block h-3 w-3 rounded-full border border-slate-500"
+                            style={{ backgroundColor: item.colorHex }}
+                          />
+                        ) : null}
+                        <span>
+                          <strong className="text-white">{placementLabel(item.placement)}</strong>{' '}
+                          &bull; {item.colorLabel} &bull; {item.response.referencePhotoCount}{' '}
+                          photo(s), {item.response.printGuideCount} guide(s)
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
+                          {item.response.engine}
+                        </span>
+                        <a
+                          href={dataUrl}
+                          download={`mockup-${item.placement}.webp`}
+                          className="text-sky-300 hover:underline"
+                        >
+                          Download
+                        </a>
+                        <button
+                          type="button"
+                          data-testid="remove-guided-mockup-btn"
+                          onClick={() =>
+                            setGeneratedMockups((prev) => prev.filter((m) => m.id !== item.id))
+                          }
+                          className="text-rose-300 hover:text-rose-200 hover:underline"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
+      </section>
+    </div>
+  );
+}

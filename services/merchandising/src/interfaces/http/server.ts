@@ -6,8 +6,11 @@ import {
 } from '@cilqe/auth';
 import {
   validateAddBundleItemRequest,
+  validateAddTemplateToBundleRequest,
+  validateCreateOfferFromTemplateRequest,
   validateCreateProductBundleRequest,
   validateCreateProductOfferRequest,
+  validateCreateProductTemplateRequest,
   validateRefreshBundlePricesRequest,
   validateRefreshOfferPricesRequest,
   validateTransitionOfferStatusRequest,
@@ -18,6 +21,8 @@ import {
   validateUpdateOfferPricingRequest,
   validateUpdateProductBundleRequest,
   validateUpdateProductOfferRequest,
+  validateUpdateProductTemplateRequest,
+  type CilqeProductTemplateStatus,
 } from '@cilqe/generated-types';
 import { resolveProviderConfig } from '@cilqe/observability';
 import {
@@ -45,8 +50,19 @@ import {
   UpdateProductOfferPricingUseCase,
   UpdateProductOfferUseCase,
 } from '../../application/use-cases/product-offers.use-cases.js';
+import {
+  AddTemplateToBundleUseCase,
+  CreateOfferFromTemplateUseCase,
+  CreateProductTemplateUseCase,
+  DeleteProductTemplateUseCase,
+  GetProductTemplateUseCase,
+  ListProductTemplatesUseCase,
+  UpdateProductTemplateUseCase,
+} from '../../application/use-cases/product-templates.use-cases.js';
 import type { ProductBundleRepository } from '../../domain/ports/product-bundle.repository.js';
 import type { ProductOfferRepository } from '../../domain/ports/product-offer.repository.js';
+import type { ProductTemplateRepository } from '../../domain/ports/product-template.repository.js';
+import { InMemoryProductTemplateRepository } from '../../infrastructure/persistence/in-memory-merchandising.repositories.js';
 
 export interface MerchandisingAuthConfig {
   readonly publicKeyPem?: string;
@@ -57,6 +73,7 @@ export interface MerchandisingAuthConfig {
 export interface BuildMerchandisingServerDeps {
   readonly offerRepository: ProductOfferRepository;
   readonly bundleRepository: ProductBundleRepository;
+  readonly templateRepository?: ProductTemplateRepository;
   readonly auth?: MerchandisingAuthConfig;
 }
 
@@ -84,19 +101,34 @@ function mapDomainErrorStatus(code: string): number {
   if (
     code === 'OFFER_NOT_FOUND' ||
     code === 'BUNDLE_NOT_FOUND' ||
-    code === 'BUNDLE_ITEM_NOT_FOUND'
+    code === 'BUNDLE_ITEM_NOT_FOUND' ||
+    code === 'TEMPLATE_NOT_FOUND'
   ) {
     return 404;
   }
   if (
+    code === 'TEMPLATE_NOT_ACTIVE' ||
+    code === 'IDEMPOTENCY_KEY_CONFLICT' ||
+    code === 'BUNDLE_MARKET_MISMATCH'
+  ) {
+    return 409;
+  }
+  if (
     code === 'MARGIN_BELOW_FLOOR' ||
     code === 'CREATIVE_BINDING_INCOMPLETE' ||
-    code === 'BUNDLE_EMPTY'
+    code === 'BUNDLE_EMPTY' ||
+    code === 'TEMPLATE_INCOMPLETE'
   ) {
     return 422;
   }
   return 400;
 }
+
+const VALID_TEMPLATE_STATUSES = new Set<CilqeProductTemplateStatus>([
+  'DRAFT',
+  'ACTIVE',
+  'ARCHIVED',
+]);
 
 export function buildServer(deps: BuildMerchandisingServerDeps): FastifyInstance {
   const app = Fastify({ logger: false });
@@ -124,6 +156,22 @@ export function buildServer(deps: BuildMerchandisingServerDeps): FastifyInstance
   const updateBundlePricing = new UpdateProductBundlePricingUseCase(deps.bundleRepository);
   const updateBundleItemCreative = new UpdateBundleItemCreativeUseCase(deps.bundleRepository);
   const transitionBundleStatus = new TransitionProductBundleStatusUseCase(
+    deps.bundleRepository,
+  );
+
+  const templateRepository =
+    deps.templateRepository ?? new InMemoryProductTemplateRepository();
+  const listTemplates = new ListProductTemplatesUseCase(templateRepository);
+  const getTemplate = new GetProductTemplateUseCase(templateRepository);
+  const createTemplate = new CreateProductTemplateUseCase(templateRepository);
+  const updateTemplate = new UpdateProductTemplateUseCase(templateRepository);
+  const deleteTemplate = new DeleteProductTemplateUseCase(templateRepository);
+  const createOfferFromTemplate = new CreateOfferFromTemplateUseCase(
+    templateRepository,
+    deps.offerRepository,
+  );
+  const addTemplateToBundle = new AddTemplateToBundleUseCase(
+    templateRepository,
     deps.bundleRepository,
   );
 
@@ -602,6 +650,164 @@ export function buildServer(deps: BuildMerchandisingServerDeps): FastifyInstance
         });
       }
       return reply.status(200).send(result.value);
+    },
+  );
+
+  const adminOnlyGuard = createFastifyAuthGuard({
+    ...baseAuthConfig,
+    allowedRoles: ['admin'],
+  });
+
+  app.get<{
+    Querystring: { status?: string; q?: string; limit?: string; offset?: string };
+  }>('/v1/product-templates', { preHandler: viewerOrAboveGuard }, async (request, reply) => {
+    const pag = parsePaginationQuery(request.query);
+    if (!pag.ok) {
+      return reply.status(400).send({
+        code: 'INVALID_PAGINATION',
+        message: pag.message,
+      });
+    }
+    const rawStatus = request.query.status?.trim();
+    if (rawStatus && !VALID_TEMPLATE_STATUSES.has(rawStatus as CilqeProductTemplateStatus)) {
+      return reply.status(400).send({
+        code: 'INVALID_TEMPLATE_STATUS',
+        message: `Unsupported status filter: ${rawStatus}`,
+      });
+    }
+    return listTemplates.execute({
+      ...(rawStatus ? { status: rawStatus as CilqeProductTemplateStatus } : {}),
+      ...(request.query.q ? { q: request.query.q } : {}),
+      limit: pag.limit,
+      offset: pag.offset,
+    });
+  });
+
+  app.post('/v1/product-templates', { preHandler: operatorOrAdminGuard }, async (request, reply) => {
+    const validation = validateCreateProductTemplateRequest(request.body ?? {});
+    if (!validation.ok || !validation.data) {
+      return reply.status(400).send({
+        code: 'CONTRACT_VALIDATION_ERROR',
+        message: 'Request body failed CreateProductTemplateRequest schema validation.',
+      });
+    }
+    const rawIdem = request.headers['idempotency-key'];
+    const idempotencyKey = typeof rawIdem === 'string' ? rawIdem : undefined;
+    const result = await createTemplate.execute(
+      validation.data,
+      request.actor?.sub ?? 'unknown',
+      idempotencyKey,
+    );
+    if (!result.ok) {
+      return reply.status(mapDomainErrorStatus(result.error.code)).send({
+        code: result.error.code,
+        message: result.error.message,
+      });
+    }
+    return reply.status(result.value.replayed ? 200 : 201).send(result.value.template);
+  });
+
+  app.get<{ Params: { id: string } }>(
+    '/v1/product-templates/:id',
+    { preHandler: viewerOrAboveGuard },
+    async (request, reply) => {
+      const result = await getTemplate.execute(request.params.id);
+      if (!result.ok) {
+        return reply.status(mapDomainErrorStatus(result.error.code)).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+      return reply.status(200).send(result.value);
+    },
+  );
+
+  app.patch<{ Params: { id: string } }>(
+    '/v1/product-templates/:id',
+    { preHandler: operatorOrAdminGuard },
+    async (request, reply) => {
+      const validation = validateUpdateProductTemplateRequest(request.body ?? {});
+      if (!validation.ok || !validation.data) {
+        return reply.status(400).send({
+          code: 'CONTRACT_VALIDATION_ERROR',
+          message: 'Request body failed UpdateProductTemplateRequest schema validation.',
+        });
+      }
+      const result = await updateTemplate.execute(request.params.id, validation.data);
+      if (!result.ok) {
+        return reply.status(mapDomainErrorStatus(result.error.code)).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+      return reply.status(200).send(result.value.template);
+    },
+  );
+
+  app.delete<{ Params: { id: string } }>(
+    '/v1/product-templates/:id',
+    { preHandler: adminOnlyGuard },
+    async (request, reply) => {
+      const result = await deleteTemplate.execute(request.params.id);
+      if (!result.ok) {
+        return reply.status(mapDomainErrorStatus(result.error.code)).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+      return reply.status(204).send();
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/v1/product-templates/:id/create-offer',
+    { preHandler: operatorOrAdminGuard },
+    async (request, reply) => {
+      const validation = validateCreateOfferFromTemplateRequest(request.body ?? {});
+      if (!validation.ok || !validation.data) {
+        return reply.status(400).send({
+          code: 'CONTRACT_VALIDATION_ERROR',
+          message: 'Request body failed CreateOfferFromTemplateRequest schema validation.',
+        });
+      }
+      const result = await createOfferFromTemplate.execute(
+        request.params.id,
+        validation.data,
+        request.actor?.sub ?? 'unknown',
+      );
+      if (!result.ok) {
+        return reply.status(mapDomainErrorStatus(result.error.code)).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+      return reply.status(201).send(result.value);
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/v1/product-templates/:id/add-to-bundle',
+    { preHandler: operatorOrAdminGuard },
+    async (request, reply) => {
+      const validation = validateAddTemplateToBundleRequest(request.body ?? {});
+      if (!validation.ok || !validation.data) {
+        return reply.status(400).send({
+          code: 'CONTRACT_VALIDATION_ERROR',
+          message: 'Request body failed AddTemplateToBundleRequest schema validation.',
+        });
+      }
+      const result = await addTemplateToBundle.execute(
+        request.params.id,
+        validation.data,
+        request.actor?.sub ?? 'unknown',
+      );
+      if (!result.ok) {
+        return reply.status(mapDomainErrorStatus(result.error.code)).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+      return reply.status(201).send(result.value);
     },
   );
 

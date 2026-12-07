@@ -9,6 +9,11 @@ channels:
     messages:
       ArtworkPackageValidated:
         $ref: '#/components/messages/ArtworkPackageValidated'
+  creativeStudioBlankBaseCalibrated:
+    address: creative.studio-blank-base.calibrated
+    messages:
+      StudioBlankBaseCalibrated:
+        $ref: '#/components/messages/StudioBlankBaseCalibrated'
   creativeMockupJobCompleted:
     address: creative.mockup-job.completed
     messages:
@@ -19,6 +24,11 @@ channels:
     messages:
       OfferReadyForReview:
         $ref: '#/components/messages/OfferReadyForReview'
+  merchandisingProductTemplatePublished:
+    address: merchandising.product-template.published
+    messages:
+      CilqeProductTemplatePublished:
+        $ref: '#/components/messages/CilqeProductTemplatePublished'
   merchandisingBundleReadyForReview:
     address: merchandising.bundle.ready-for-review
     messages:
@@ -78,6 +88,46 @@ components:
             items:
               type: string
           uploadedBy:
+            type: string
+    StudioBlankBaseCalibrated:
+      name: StudioBlankBaseCalibrated
+      payload:
+        type: object
+        additionalProperties: false
+        required:
+          - eventId
+          - occurredAt
+          - studioBlankBaseId
+          - blankFamilyKey
+          - category
+          - view
+          - textilePattern
+          - tintMode
+          - calibrationVersion
+          - actorId
+        properties:
+          eventId:
+            type: string
+          occurredAt:
+            type: string
+            format: date-time
+          studioBlankBaseId:
+            type: string
+          blankFamilyKey:
+            type: [string, 'null']
+          category:
+            type: string
+          view:
+            type: string
+          textilePattern:
+            type: string
+            enum: [SOLID, HEATHER, GARMENT_DYED, PATTERNED, RIGID]
+          tintMode:
+            type: string
+            enum: [NONE, RECOLOR, SVG]
+          calibrationVersion:
+            type: integer
+          actorId:
             type: string
     MockupJobCompleted:
       name: MockupJobCompleted
@@ -313,3 +363,38 @@ components:
             type: string
           actorId:
             type: string
+    CilqeProductTemplatePublished:
+      name: CilqeProductTemplatePublished
+      payload:
+        type: object
+        additionalProperties: false
+        required:
+          - eventId
+          - occurredAt
+          - templateId
+          - title
+          - provider
+          - catalogUid
+          - externalFamilyKey
+          - variantCount
+          - printZoneCount
+        properties:
+          eventId:
+            type: string
+          occurredAt:
+            type: string
+            format: date-time
+          templateId:
+            type: string
+          title:
+            type: string
+          provider:
+            type: string
+          catalogUid:
+            type: string
+          externalFamilyKey:
+            type: string
+          variantCount:
+            type: integer
+          printZoneCount:
+            type: integer

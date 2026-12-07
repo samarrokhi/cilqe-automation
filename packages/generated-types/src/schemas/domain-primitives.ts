@@ -78,6 +78,7 @@ export interface ArtworkPackageDto {
   preflightChecks: ArtworkPreflightCheckDto[];
   uploadedBy: string;
   createdAt: string;
+  opaqueBackgroundWarning?: boolean;
 }
 
 export interface PaginatedArtworkPackagesResponseDto {
@@ -86,6 +87,32 @@ export interface PaginatedArtworkPackagesResponseDto {
   limit: number;
   offset: number;
   hasMore: boolean;
+}
+
+export type TextilePattern = "SOLID" | "HEATHER" | "GARMENT_DYED" | "PATTERNED" | "RIGID";
+
+export type BlankTintMode = "NONE" | "RECOLOR" | "SVG";
+
+export type BlankReadinessStatus = "PHOTOREAL_READY" | "PARTIAL" | "SVG_FALLBACK";
+
+export type BlankInkProfile = "LIGHT" | "DARK" | "AUTO";
+
+export interface BlankAssetPackKeysDto {
+  baseImageKey: string;
+  maskImageKey: string;
+  displacementMapKey: string;
+  lightingMapKey: string;
+}
+
+export interface BlankGeometryCalibrationDto {
+  centerXSlope: number;
+  centerXIntercept: number;
+  widthSlope: number;
+  widthIntercept: number;
+  refWidthPx: number;
+  drapeCurveFactor: number;
+  wrinkleScalePx: number;
+  inkProfile: BlankInkProfile;
 }
 
 export interface StudioPrintZoneDto {
@@ -103,6 +130,91 @@ export interface StudioBlankBaseDto {
   title: string;
   printZone: StudioPrintZoneDto;
   outputSizePx: number;
+  blankFamilyKey?: string | null;
+  textilePattern?: TextilePattern;
+  colorSlug?: string | null;
+  tintMode?: BlankTintMode;
+  assetPackKeys?: BlankAssetPackKeysDto | null;
+  geometryCalibration?: BlankGeometryCalibrationDto | null;
+  calibrationVersion?: number;
+  isActive?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export interface UpdateStudioBlankCalibrationRequest {
+  title?: string;
+  textilePattern?: TextilePattern;
+  colorSlug?: string | null;
+  tintMode?: BlankTintMode;
+  printZone?: StudioPrintZoneDto;
+  geometryCalibration?: BlankGeometryCalibrationDto;
+}
+
+export interface PreviewStudioBlankRequest {
+  colorHex: string;
+  artworkPackageId?: string;
+  xOffsetPx?: number;
+  yOffsetPx?: number;
+  scale?: number;
+  printZone?: StudioPrintZoneDto;
+  geometryCalibration?: BlankGeometryCalibrationDto;
+}
+
+export interface PreviewStudioBlankResponseDto {
+  previewBase64: string;
+  mimeType: "image/webp" | "image/png";
+  widthPx: number;
+  heightPx: number;
+  resolvedTintMode: BlankTintMode;
+  warning?: string | null;
+}
+
+export interface BlankReadinessColorInputDto {
+  colorHex: string;
+  colorName?: string;
+  colorSlug?: string;
+  fabricType?: string;
+  textilePattern?: TextilePattern;
+}
+
+export interface BlankFamilyReadinessInputDto {
+  blankFamilyKey: string;
+  category: BlankCategory;
+  views?: string[];
+  colors?: BlankReadinessColorInputDto[];
+}
+
+export interface BlankFamilyReadinessRequest {
+  /**
+   * @minItems 1
+   * @maxItems 100
+   */
+  families: [BlankFamilyReadinessInputDto, ...BlankFamilyReadinessInputDto[]];
+}
+
+export interface BlankColorwayResolutionDto {
+  colorHex: string;
+  colorName?: string;
+  colorSlug?: string;
+  inferredPattern: TextilePattern;
+  resolvedTier: BlankTintMode;
+  resolvedBaseId?: string | null;
+  missingPatternOverride: boolean;
+}
+
+export interface BlankFamilyReadinessItemDto {
+  blankFamilyKey: string;
+  category: BlankCategory;
+  status: BlankReadinessStatus;
+  calibratedViews: string[];
+  calibratedPatterns: TextilePattern[];
+  missingPatternColorSlugs: string[];
+  colorResolutions: BlankColorwayResolutionDto[];
+}
+
+export interface BlankFamilyReadinessResponseDto {
+  items: BlankFamilyReadinessItemDto[];
 }
 
 export type MockupKind = "STUDIO_2D" | "AI_LIFESTYLE";
@@ -145,12 +257,16 @@ export interface MockupRenderItemResultDto {
 export interface CreateMockupRenderJobColorDto {
   colorHex: string;
   label?: string;
+  colorName?: string;
+  colorSlug?: string;
+  textilePattern?: TextilePattern;
 }
 
 export interface CreateMockupRenderJobRequest {
   targetType: MockupRenderTargetType;
   targetId: string;
   category: BlankCategory;
+  blankFamilyKey?: string | null;
   artworkPackageId: string;
   printProfileId: string;
   placement: PrintPlacement;
@@ -269,7 +385,43 @@ export interface CreateMockupRenderJobRequest {
     | [MockupScenePreset, MockupScenePreset]
     | [MockupScenePreset, MockupScenePreset, MockupScenePreset]
     | [MockupScenePreset, MockupScenePreset, MockupScenePreset, MockupScenePreset];
+  /**
+   * @maxItems 4
+   */
+  aiHeroColors?: [] | [string] | [string, string] | [string, string, string] | [string, string, string, string];
   printProfile?: PrintProfileDto;
+  /**
+   * @maxItems 12
+   */
+  referencePhotoIds?:
+    | []
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string, string, string, string, string];
+  /**
+   * @maxItems 8
+   */
+  printSpecIds?:
+    | []
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string];
+  placementNotes?: string | null;
+  useGuidedAi?: boolean;
 }
 
 export interface MockupRenderJobDto {
@@ -678,6 +830,7 @@ export interface ProductOfferDto {
   pricing: OfferPricingConfigDto | null;
   marginSummary: MarginSummaryDto | null;
   creativeBinding: OfferCreativeBindingDto | null;
+  productTemplateId?: string | null;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
@@ -751,6 +904,7 @@ export interface ProductBundleItemDto {
    */
   variants: [OfferVariantSnapshotDto, ...OfferVariantSnapshotDto[]];
   creativeBinding: OfferCreativeBindingDto | null;
+  productTemplateId?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -826,4 +980,294 @@ export interface PaginatedProductBundlesResponseDto {
   limit: number;
   offset: number;
   hasMore: boolean;
+}
+
+export type CilqeProductTemplateStatus = "DRAFT" | "ACTIVE" | "ARCHIVED";
+
+export type SizeGuideUnit = "cm" | "in";
+
+export type PrintSpecParseConfidence = "HIGH" | "MEDIUM" | "LOW";
+
+export interface TemplateVariantSnapshotDto {
+  externalProductUid: string;
+  title: string;
+  options: {
+    [k: string]: string;
+  };
+  colorHex: string | null;
+  weightGrams: number | null;
+  dimensions: CatalogProductDimensionDto[];
+  supportedCountries: string[];
+  notSupportedCountries: string[];
+}
+
+export interface PrintSpecExtractedAreaDto {
+  placement: PrintPlacement;
+  label?: string;
+  widthInches: number;
+  heightInches: number;
+  widthCm: number;
+  heightCm: number;
+  requiredWidthPx: number;
+  requiredHeightPx: number;
+  minDpi: number;
+  confidence: PrintSpecParseConfidence;
+}
+
+export interface PrintSpecDocumentDto {
+  id: string;
+  contentHash: string;
+  sourceFilename: string;
+  sourceMimeType: string;
+  pageCount: number;
+  previewStorageKey: string;
+  previewUrl: string;
+  detectedAreas: PrintSpecExtractedAreaDto[];
+  confidence: PrintSpecParseConfidence;
+  parserNotes: string[];
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface ProductTemplateDetailsDto {
+  description?: string;
+  bulletHighlights?: string[];
+  fitSummary?: string;
+  careInstructions?: string[];
+  tags?: string[];
+  skuPrefix?: string;
+}
+
+export interface ProductSizeGuideRowDto {
+  label: string;
+  values: {
+    [k: string]: string;
+  };
+}
+
+export interface ProductSizeGuideDto {
+  unit: SizeGuideUnit;
+  columns: string[];
+  rows: ProductSizeGuideRowDto[];
+  diagramDataUrl?: string | null;
+  notes?: string | null;
+}
+
+export interface ProductTemplatePrintZoneDto {
+  placement: PrintPlacement;
+  view: string;
+  widthInches: number;
+  heightInches: number;
+  minDpi: number;
+  printSpecId?: string | null;
+  printSpecPreviewUrl?: string | null;
+  printSpecIds?: string[];
+  referencePhotoIds?: string[];
+  placementNotes?: string | null;
+  studioBlankBaseIds: string[];
+}
+
+export interface CilqeProductTemplateDto {
+  id: string;
+  title: string;
+  slug?: string | null;
+  status: CilqeProductTemplateStatus;
+  wizardStep: number;
+  category: BlankCategory;
+  provider: ProviderId;
+  catalogUid: string;
+  externalFamilyKey: string;
+  familyName: string;
+  brand: string | null;
+  printPlacementLabel: string | null;
+  fabricSummary: string | null;
+  familyAttributes: {
+    [k: string]: string;
+  };
+  variantAxes: string[];
+  variants: TemplateVariantSnapshotDto[];
+  details: ProductTemplateDetailsDto;
+  sizeGuide: ProductSizeGuideDto;
+  printZones: ProductTemplatePrintZoneDto[];
+  studioBlankBaseIds: string[];
+  referencePhotoIds?: string[];
+  printSpecIds?: string[];
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PaginatedProductTemplatesResponseDto {
+  items: CilqeProductTemplateDto[];
+  total: number;
+  limit: number;
+  offset: number;
+  hasMore: boolean;
+}
+
+export interface CreateProductTemplateRequest {
+  title: string;
+  slug?: string | null;
+  status?: CilqeProductTemplateStatus;
+  wizardStep?: number;
+  category?: BlankCategory;
+  brand?: string | null;
+  printPlacementLabel?: string | null;
+  fabricSummary?: string | null;
+  provider: ProviderId;
+  catalogUid: string;
+  externalFamilyKey: string;
+  familyName: string;
+  familyAttributes?: {
+    [k: string]: string;
+  };
+  variantAxes?: string[];
+  variants?: TemplateVariantSnapshotDto[];
+  details?: ProductTemplateDetailsDto;
+  sizeGuide?: ProductSizeGuideDto;
+  printZones?: ProductTemplatePrintZoneDto[];
+  studioBlankBaseIds?: string[];
+  referencePhotoIds?: string[];
+  printSpecIds?: string[];
+}
+
+export interface UpdateProductTemplateRequest {
+  title?: string;
+  slug?: string | null;
+  status?: CilqeProductTemplateStatus;
+  wizardStep?: number;
+  category?: BlankCategory;
+  familyName?: string;
+  brand?: string | null;
+  printPlacementLabel?: string | null;
+  fabricSummary?: string | null;
+  familyAttributes?: {
+    [k: string]: string;
+  };
+  variantAxes?: string[];
+  variants?: TemplateVariantSnapshotDto[];
+  details?: ProductTemplateDetailsDto;
+  sizeGuide?: ProductSizeGuideDto;
+  printZones?: ProductTemplatePrintZoneDto[];
+  studioBlankBaseIds?: string[];
+  referencePhotoIds?: string[];
+  printSpecIds?: string[];
+}
+
+export interface CreateOfferFromTemplateRequest {
+  title?: string;
+  country: string;
+  currency: string;
+  /**
+   * @minItems 1
+   */
+  variants: [OfferVariantSnapshotDto, ...OfferVariantSnapshotDto[]];
+}
+
+export interface AddTemplateToBundleRequest {
+  bundleId?: string;
+  newBundleTitle?: string;
+  label?: string;
+  quantity?: number;
+  country: string;
+  currency: string;
+  /**
+   * @minItems 1
+   */
+  variants: [OfferVariantSnapshotDto, ...OfferVariantSnapshotDto[]];
+}
+
+export interface ProductReferencePhotoDto {
+  id: string;
+  blankFamilyKey: string;
+  category: BlankCategory;
+  view: string;
+  label: string;
+  notes?: string | null;
+  contentHash: string;
+  storageKey: string;
+  mimeType: "image/png" | "image/jpeg" | "image/webp";
+  widthPx: number;
+  heightPx: number;
+  imageUrl: string;
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface GenerateGuidedMockupPreviewRequest {
+  category: BlankCategory;
+  view: string;
+  placement: PrintPlacement;
+  artworkPackageId: string;
+  /**
+   * @minItems 1
+   * @maxItems 8
+   */
+  referencePhotoIds:
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string]
+    | [string, string, string, string, string, string, string, string];
+  /**
+   * @maxItems 6
+   */
+  printSpecIds?:
+    | []
+    | [string]
+    | [string, string]
+    | [string, string, string]
+    | [string, string, string, string]
+    | [string, string, string, string, string]
+    | [string, string, string, string, string, string];
+  widthInches?: number;
+  heightInches?: number;
+  placementNotes?: string | null;
+  colorHex?: string;
+  colorName?: string;
+  textilePattern?: TextilePattern;
+  scenePreset?: MockupScenePreset | null;
+  customPrompt?: string;
+}
+
+export interface GenerateGuidedMockupPreviewResponseDto {
+  previewBase64: string;
+  mimeType: "image/webp" | "image/png";
+  widthPx: number;
+  heightPx: number;
+  view: string;
+  placement: PrintPlacement;
+  referencePhotoCount: number;
+  printGuideCount: number;
+  engine: "GEMINI_MULTIMODAL" | "GEMINI_MOCK";
+  notes?: string | null;
+}
+
+export interface SupplierPrintZoneDto {
+  placement: PrintPlacement;
+  view: string;
+  label: string;
+  sourceCodes: string[];
+  includedInSelectedFamily: boolean;
+  widthInches?: number;
+  heightInches?: number;
+  minDpi?: number;
+}
+
+export interface CatalogFamilyPrintZonesRequest {
+  familyKey: string;
+  familyAttributes?: {
+    [k: string]: string;
+  };
+  sampleProductUid?: string;
+}
+
+export interface CatalogFamilyPrintZonesResponseDto {
+  provider: ProviderId;
+  catalogUid: string;
+  familyKey: string;
+  zones: SupplierPrintZoneDto[];
 }

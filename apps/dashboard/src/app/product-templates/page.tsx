@@ -1,0 +1,100 @@
+import type {
+  PaginatedProductBundlesResponseDto,
+  PaginatedProductTemplatesResponseDto,
+} from '@cilqe/generated-types';
+import { cookies } from 'next/headers';
+import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import { AppHeader } from '@/components/AppHeader';
+import {
+  exchangeSessionForInternalJwt,
+  getMerchandisingServiceUrl,
+  getServerSession,
+} from '@/lib/auth-bff';
+import { ProductTemplatesClient } from './ProductTemplatesClient';
+
+export const dynamic = 'force-dynamic';
+
+export default async function ProductTemplatesPage() {
+  const cookieStore = await cookies();
+  const cookieHeader = cookieStore.toString();
+  const session = await getServerSession(cookieHeader);
+
+  if (!session.authenticated || !session.user) {
+    redirect('/login?next=%2Fproduct-templates');
+  }
+
+  let initialTemplates: PaginatedProductTemplatesResponseDto = {
+    items: [],
+    total: 0,
+    limit: 48,
+    offset: 0,
+    hasMore: false,
+  };
+  let initialBundles: PaginatedProductBundlesResponseDto = {
+    items: [],
+    total: 0,
+    limit: 50,
+    offset: 0,
+    hasMore: false,
+  };
+
+  const exchanged = await exchangeSessionForInternalJwt(cookieHeader);
+  if (exchanged) {
+    const base = getMerchandisingServiceUrl();
+    const headers = { authorization: `Bearer ${exchanged.token}` };
+    const [tplRes, bundlesRes] = await Promise.all([
+      fetch(`${base}/v1/product-templates?limit=48&offset=0`, {
+        headers,
+        cache: 'no-store',
+      }).catch(() => null),
+      fetch(`${base}/v1/bundles?limit=50&offset=0`, {
+        headers,
+        cache: 'no-store',
+      }).catch(() => null),
+    ]);
+    if (tplRes?.ok) {
+      initialTemplates = (await tplRes.json()) as PaginatedProductTemplatesResponseDto;
+    }
+    if (bundlesRes?.ok) {
+      initialBundles = (await bundlesRes.json()) as PaginatedProductBundlesResponseDto;
+    }
+  }
+
+  const canOperate =
+    session.user.roles.includes('operator') || session.user.roles.includes('admin');
+
+  return (
+    <>
+      <AppHeader user={session.user} />
+      <main className="mx-auto max-w-6xl px-6 py-10">
+        <header className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b border-slate-800 pb-5">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-widest text-emerald-400">
+              Slow Loop &bull; Product Definition
+            </p>
+            <h1 className="mt-1 text-2xl font-bold text-white">Cilqe Product Templates</h1>
+            <p className="mt-1 text-sm text-slate-400">
+              Define each sellable product once: supplier blank &amp; variants, storefront copy,
+              size guide table, and photoreal print-zone calibration.
+            </p>
+          </div>
+          {canOperate ? (
+            <Link
+              href="/product-templates/new"
+              className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500"
+            >
+              + New Product Template
+            </Link>
+          ) : null}
+        </header>
+
+        <ProductTemplatesClient
+          initialTemplates={initialTemplates}
+          initialBundles={initialBundles.items}
+          userRoles={session.user.roles}
+        />
+      </main>
+    </>
+  );
+}

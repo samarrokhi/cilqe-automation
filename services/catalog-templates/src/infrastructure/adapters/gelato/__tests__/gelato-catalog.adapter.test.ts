@@ -403,4 +403,66 @@ describe('GelatoCatalogMapper & GelatoCatalogAdapter', () => {
       }),
     ).rejects.toMatchObject({ code: 'PROVIDER_RATE_LIMITED', retryable: true });
   });
+
+  it('retries transient HTTP 550 upstream responses and surfaces persistent 550 failures cleanly', async () => {
+    let attempts = 0;
+    const recoverFetch = vi.fn<typeof fetch>().mockImplementation(async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        return new Response('upstream busy', { status: 550 });
+      }
+      return new Response(
+        JSON.stringify({
+          products: [
+            {
+              productUid:
+                'apparel_product_gca_t-shirt_gsc_crewneck_gcu_unisex_gqa_classic_gsi_m_gco_black_gpr_4-0',
+              attributes: {
+                GarmentCategory: 't-shirt',
+                GarmentSubcategory: 'crewneck',
+                GarmentCut: 'unisex',
+                GarmentQuality: 'classic',
+                GarmentColor: 'black',
+                GarmentSize: 'm',
+                GarmentPrint: '4-0',
+                ProductStatus: 'activated',
+              },
+            },
+          ],
+          hits: { attributeHits: { ProductStatus: { activated: 1 } } },
+        }),
+        { status: 200 },
+      );
+    });
+
+    const recoverAdapter = new GelatoCatalogAdapter({
+      mode: 'sandbox',
+      apiKey: 'test-key',
+      fetchFn: recoverFetch,
+      maxRetries: 2,
+      retryBaseDelayMs: 0,
+    });
+
+    const okResult = await recoverAdapter.searchCatalogProducts('t-shirts', {});
+    expect(recoverFetch).toHaveBeenCalledTimes(2);
+    expect(okResult.families).toHaveLength(1);
+
+    const failFetch = vi
+      .fn<typeof fetch>()
+      .mockImplementation(async () => new Response('upstream busy', { status: 550 }));
+    const failingAdapter = new GelatoCatalogAdapter({
+      mode: 'sandbox',
+      apiKey: 'test-key',
+      fetchFn: failFetch,
+      maxRetries: 2,
+      retryBaseDelayMs: 0,
+    });
+
+    await expect(failingAdapter.searchCatalogProducts('t-shirts', {})).rejects.toMatchObject({
+      code: 'PROVIDER_UPSTREAM_ERROR',
+      retryable: true,
+      statusCode: 550,
+    });
+    expect(failFetch).toHaveBeenCalledTimes(3);
+  });
 });

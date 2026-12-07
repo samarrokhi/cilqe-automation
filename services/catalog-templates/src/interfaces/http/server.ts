@@ -5,6 +5,7 @@ import {
   createFastifyAuthGuard,
 } from '@cilqe/auth';
 import {
+  validateCatalogFamilyPrintZonesRequest,
   validateCatalogFamilyVariantsRequest,
   validateCatalogSearchRequest,
   validateCatalogVariantPricesRequest,
@@ -12,6 +13,7 @@ import {
   type ProviderId,
 } from '@cilqe/generated-types';
 import { resolveProviderConfig } from '@cilqe/observability';
+import { GetCatalogFamilyPrintZonesUseCase } from '../../application/use-cases/get-catalog-family-print-zones.use-case.js';
 import { GetCatalogFamilyVariantsUseCase } from '../../application/use-cases/get-catalog-family-variants.use-case.js';
 import { GetProviderCatalogUseCase } from '../../application/use-cases/get-provider-catalog.use-case.js';
 import { GetProviderVariantPricesUseCase } from '../../application/use-cases/get-provider-variant-prices.use-case.js';
@@ -34,6 +36,24 @@ export interface BuildServerDeps {
 
 const VALID_PROVIDERS = new Set<ProviderId>(['gelato']);
 
+function resolveCatalogErrorStatus(code: string): number {
+  if (
+    code === 'PROVIDER_CATALOG_NOT_FOUND' ||
+    code === 'PROVIDER_PRODUCT_NOT_FOUND' ||
+    code === 'PROVIDER_FAMILY_NOT_FOUND'
+  ) {
+    return 404;
+  }
+  if (
+    code === 'PROVIDER_RATE_LIMITED' ||
+    code === 'PROVIDER_UPSTREAM_ERROR' ||
+    code === 'PROVIDER_NETWORK_ERROR'
+  ) {
+    return 503;
+  }
+  return 400;
+}
+
 export function buildServer(deps: BuildServerDeps = {}): FastifyInstance {
   const app = Fastify({ logger: false });
   const providerConfig = resolveProviderConfig();
@@ -50,6 +70,7 @@ export function buildServer(deps: BuildServerDeps = {}): FastifyInstance {
   const searchProviderCatalog = new SearchProviderCatalogUseCase(catalogAdapters);
   const hydrateCatalogFamilies = new HydrateCatalogFamiliesUseCase(catalogAdapters);
   const getCatalogFamilyVariants = new GetCatalogFamilyVariantsUseCase(catalogAdapters);
+  const getCatalogFamilyPrintZones = new GetCatalogFamilyPrintZonesUseCase(catalogAdapters);
   const getProviderVariantPrices = new GetProviderVariantPricesUseCase(catalogAdapters);
 
   const publicKeyPem = deps.auth?.publicKeyPem ?? process.env.INTERNAL_JWT_PUBLIC_KEY;
@@ -91,7 +112,7 @@ export function buildServer(deps: BuildServerDeps = {}): FastifyInstance {
       }
       const result = await listProviderCatalogs.execute(provider);
       if (!result.ok) {
-        return reply.status(400).send({
+        return reply.status(resolveCatalogErrorStatus(result.error.code)).send({
           code: result.error.code,
           message: result.error.message,
         });
@@ -113,12 +134,7 @@ export function buildServer(deps: BuildServerDeps = {}): FastifyInstance {
       }
       const result = await getProviderCatalog.execute(provider, request.params.catalogUid);
       if (!result.ok) {
-        const status =
-          result.error.code === 'PROVIDER_CATALOG_NOT_FOUND' ||
-          result.error.code === 'PROVIDER_PRODUCT_NOT_FOUND'
-            ? 404
-            : 400;
-        return reply.status(status).send({
+        return reply.status(resolveCatalogErrorStatus(result.error.code)).send({
           code: result.error.code,
           message: result.error.message,
         });
@@ -152,12 +168,7 @@ export function buildServer(deps: BuildServerDeps = {}): FastifyInstance {
         validation.data,
       );
       if (!result.ok) {
-        const status =
-          result.error.code === 'PROVIDER_CATALOG_NOT_FOUND' ||
-          result.error.code === 'PROVIDER_PRODUCT_NOT_FOUND'
-            ? 404
-            : 400;
-        return reply.status(status).send({
+        return reply.status(resolveCatalogErrorStatus(result.error.code)).send({
           code: result.error.code,
           message: result.error.message,
         });
@@ -191,12 +202,7 @@ export function buildServer(deps: BuildServerDeps = {}): FastifyInstance {
         validation.data,
       );
       if (!result.ok) {
-        const status =
-          result.error.code === 'PROVIDER_CATALOG_NOT_FOUND' ||
-          result.error.code === 'PROVIDER_PRODUCT_NOT_FOUND'
-            ? 404
-            : 400;
-        return reply.status(status).send({
+        return reply.status(resolveCatalogErrorStatus(result.error.code)).send({
           code: result.error.code,
           message: result.error.message,
         });
@@ -230,12 +236,41 @@ export function buildServer(deps: BuildServerDeps = {}): FastifyInstance {
         validation.data,
       );
       if (!result.ok) {
-        const status =
-          result.error.code === 'PROVIDER_CATALOG_NOT_FOUND' ||
-          result.error.code === 'PROVIDER_FAMILY_NOT_FOUND'
-            ? 404
-            : 400;
-        return reply.status(status).send({
+        return reply.status(resolveCatalogErrorStatus(result.error.code)).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+      return reply.status(200).send(result.value);
+    },
+  );
+
+  app.post<{ Params: { provider: string; catalogUid: string } }>(
+    '/v1/providers/:provider/catalogs/:catalogUid/print-zones',
+    { preHandler: viewerOrAboveGuard },
+    async (request, reply) => {
+      const provider = request.params.provider.trim().toLowerCase() as ProviderId;
+      if (!VALID_PROVIDERS.has(provider)) {
+        return reply.status(400).send({
+          code: 'UNSUPPORTED_PROVIDER',
+          message: `Unsupported POD provider: ${request.params.provider}`,
+        });
+      }
+      const validation = validateCatalogFamilyPrintZonesRequest(request.body ?? {});
+      if (!validation.ok || !validation.data) {
+        return reply.status(400).send({
+          code: 'CONTRACT_VALIDATION_ERROR',
+          message: 'Request body failed CatalogFamilyPrintZonesRequest schema validation.',
+        });
+      }
+
+      const result = await getCatalogFamilyPrintZones.execute(
+        provider,
+        request.params.catalogUid,
+        validation.data,
+      );
+      if (!result.ok) {
+        return reply.status(resolveCatalogErrorStatus(result.error.code)).send({
           code: result.error.code,
           message: result.error.message,
         });
@@ -265,13 +300,7 @@ export function buildServer(deps: BuildServerDeps = {}): FastifyInstance {
 
       const result = await getProviderVariantPrices.execute(provider, validation.data);
       if (!result.ok) {
-        const status =
-          result.error.code === 'PROVIDER_RATE_LIMITED' ||
-          result.error.code === 'PROVIDER_UPSTREAM_ERROR' ||
-          result.error.code === 'PROVIDER_NETWORK_ERROR'
-            ? 503
-            : 400;
-        return reply.status(status).send({
+        return reply.status(resolveCatalogErrorStatus(result.error.code)).send({
           code: result.error.code,
           message: result.error.message,
         });

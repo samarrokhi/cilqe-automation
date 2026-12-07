@@ -1,5 +1,6 @@
 import { issueMockInternalJwt } from '@cilqe/auth';
 import type {
+  CatalogFamilyPrintZonesResponseDto,
   CatalogFamilyVariantsResponseDto,
   CatalogVariantPricesResponseDto,
   ProviderId,
@@ -133,5 +134,36 @@ describe('catalog-templates Live Discovery, Family Variants & Pricing HTTP API',
       payload: { templateIds: ['gelato-tpl-mug-11oz'] },
     });
     expect(legacyIngestRes.statusCode).toBe(404);
+  });
+
+  it('returns all supplier print zones for a catalog family', async () => {
+    const app = setupCatalogServer();
+    const viewer = await issueMockInternalJwt({ roles: ['viewer'], sub: 'viewer-pz' });
+
+    const res = await app.inject({
+      method: 'POST',
+      url: '/v1/providers/gelato/catalogs/t-shirts/print-zones',
+      headers: { authorization: `Bearer ${viewer.token}` },
+      payload: {
+        familyKey: 'stanley-stella-sttu169',
+        familyAttributes: {
+          ApparelManufacturer: 'stanley-stella',
+          ApparelModel: 'sttu169',
+        },
+      },
+    });
+
+    expect(res.statusCode).toBe(200);
+    const body = res.json() as CatalogFamilyPrintZonesResponseDto;
+    expect(body.provider).toBe('gelato');
+    expect(body.catalogUid).toBe('t-shirts');
+    const placements = body.zones.map((zone) => zone.placement);
+    expect(placements).toEqual(
+      expect.arrayContaining(['default', 'back', 'sleeve_left', 'sleeve_right', 'neck_inner']),
+    );
+    for (const zone of body.zones) {
+      expect(typeof zone.includedInSelectedFamily).toBe('boolean');
+      expect(zone.label.length).toBeGreaterThan(0);
+    }
   });
 });

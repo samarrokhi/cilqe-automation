@@ -61,6 +61,9 @@ export class StartMockupRenderJobUseCase {
       );
     }
 
+    let resolvedWidthInches: number | undefined;
+    let resolvedHeightInches: number | undefined;
+
     if (req.printProfile) {
       if (req.printProfile.id !== req.printProfileId) {
         return err(
@@ -70,6 +73,8 @@ export class StartMockupRenderJobUseCase {
           ),
         );
       }
+      resolvedWidthInches = req.printProfile.widthInches;
+      resolvedHeightInches = req.printProfile.heightInches;
       const preflight = evaluateArtworkPreflight(
         {
           widthPx: artwork.widthPx,
@@ -100,6 +105,8 @@ export class StartMockupRenderJobUseCase {
           ),
         );
       }
+      resolvedWidthInches = profile.widthInches;
+      resolvedHeightInches = profile.heightInches;
 
       if (!artwork.compatibleProfileIds.includes(profile.id)) {
         return err(
@@ -130,6 +137,7 @@ export class StartMockupRenderJobUseCase {
       targetType: req.targetType,
       targetId: req.targetId,
       category: req.category,
+      ...(req.blankFamilyKey ? { blankFamilyKey: req.blankFamilyKey } : {}),
       artworkPackageId: req.artworkPackageId,
       printProfileId: req.printProfileId,
       placement: req.placement,
@@ -139,6 +147,19 @@ export class StartMockupRenderJobUseCase {
       yOffsetPx: req.yOffsetPx ?? 0,
       scale: req.scale ?? 1.0,
       aiScenePresets: req.aiScenePresets ?? [],
+      ...(req.aiHeroColors && req.aiHeroColors.length > 0
+        ? { aiHeroColors: req.aiHeroColors }
+        : {}),
+      ...(req.referencePhotoIds && req.referencePhotoIds.length > 0
+        ? { referencePhotoIds: req.referencePhotoIds }
+        : {}),
+      ...(req.printSpecIds && req.printSpecIds.length > 0
+        ? { printSpecIds: req.printSpecIds }
+        : {}),
+      ...(req.placementNotes ? { placementNotes: req.placementNotes } : {}),
+      ...(resolvedWidthInches !== undefined ? { widthInches: resolvedWidthInches } : {}),
+      ...(resolvedHeightInches !== undefined ? { heightInches: resolvedHeightInches } : {}),
+      ...(req.useGuidedAi !== undefined ? { useGuidedAi: req.useGuidedAi } : {}),
       requestedBy: input.requestedBy,
     });
 

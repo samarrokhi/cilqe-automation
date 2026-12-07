@@ -6,9 +6,14 @@ import type {
   CatalogSearchRequest,
   HydrateCatalogFamiliesRequest,
   CatalogFamilyVariantsRequest,
+  CatalogFamilyPrintZonesRequest,
   CatalogVariantPricesRequest,
   ResolvePrintProfilesRequest,
+  UpdateStudioBlankCalibrationRequest,
+  PreviewStudioBlankRequest,
+  BlankFamilyReadinessRequest,
   CreateMockupRenderJobRequest,
+  GenerateGuidedMockupPreviewRequest,
   CreateProductOfferRequest,
   UpdateProductOfferRequest,
   RefreshOfferPricesRequest,
@@ -22,6 +27,10 @@ import type {
   UpdateBundlePricingRequest,
   UpdateBundleItemCreativeRequest,
   TransitionOfferStatusRequest,
+  CreateProductTemplateRequest,
+  UpdateProductTemplateRequest,
+  CreateOfferFromTemplateRequest,
+  AddTemplateToBundleRequest,
 } from './schemas/domain-primitives.js';
 import type {
   UserProfileDto,
@@ -530,6 +539,9 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
         "createdAt": {
           "type": "string",
           "format": "date-time"
+        },
+        "opaqueBackgroundWarning": {
+          "type": "boolean"
         }
       }
     },
@@ -564,6 +576,113 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
         },
         "hasMore": {
           "type": "boolean"
+        }
+      }
+    },
+    "TextilePattern": {
+      "type": "string",
+      "enum": [
+        "SOLID",
+        "HEATHER",
+        "GARMENT_DYED",
+        "PATTERNED",
+        "RIGID"
+      ]
+    },
+    "BlankTintMode": {
+      "type": "string",
+      "enum": [
+        "NONE",
+        "RECOLOR",
+        "SVG"
+      ]
+    },
+    "BlankReadinessStatus": {
+      "type": "string",
+      "enum": [
+        "PHOTOREAL_READY",
+        "PARTIAL",
+        "SVG_FALLBACK"
+      ]
+    },
+    "BlankInkProfile": {
+      "type": "string",
+      "enum": [
+        "LIGHT",
+        "DARK",
+        "AUTO"
+      ]
+    },
+    "BlankAssetPackKeysDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "baseImageKey",
+        "maskImageKey",
+        "displacementMapKey",
+        "lightingMapKey"
+      ],
+      "properties": {
+        "baseImageKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "maskImageKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "displacementMapKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "lightingMapKey": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "BlankGeometryCalibrationDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "centerXSlope",
+        "centerXIntercept",
+        "widthSlope",
+        "widthIntercept",
+        "refWidthPx",
+        "drapeCurveFactor",
+        "wrinkleScalePx",
+        "inkProfile"
+      ],
+      "properties": {
+        "centerXSlope": {
+          "type": "number"
+        },
+        "centerXIntercept": {
+          "type": "number"
+        },
+        "widthSlope": {
+          "type": "number"
+        },
+        "widthIntercept": {
+          "type": "number"
+        },
+        "refWidthPx": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "drapeCurveFactor": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.2
+        },
+        "wrinkleScalePx": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 20
+        },
+        "inkProfile": {
+          "$ref": "#/definitions/BlankInkProfile"
         }
       }
     },
@@ -632,6 +751,340 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
         "outputSizePx": {
           "type": "integer",
           "minimum": 1
+        },
+        "blankFamilyKey": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "textilePattern": {
+          "$ref": "#/definitions/TextilePattern"
+        },
+        "colorSlug": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tintMode": {
+          "$ref": "#/definitions/BlankTintMode"
+        },
+        "assetPackKeys": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/BlankAssetPackKeysDto"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "geometryCalibration": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/BlankGeometryCalibrationDto"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "calibrationVersion": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "isActive": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "UpdateStudioBlankCalibrationRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "textilePattern": {
+          "$ref": "#/definitions/TextilePattern"
+        },
+        "colorSlug": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tintMode": {
+          "$ref": "#/definitions/BlankTintMode"
+        },
+        "printZone": {
+          "$ref": "#/definitions/StudioPrintZoneDto"
+        },
+        "geometryCalibration": {
+          "$ref": "#/definitions/BlankGeometryCalibrationDto"
+        }
+      }
+    },
+    "PreviewStudioBlankRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "colorHex"
+      ],
+      "properties": {
+        "colorHex": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "artworkPackageId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "xOffsetPx": {
+          "type": "integer",
+          "minimum": -500,
+          "maximum": 500
+        },
+        "yOffsetPx": {
+          "type": "integer",
+          "minimum": -500,
+          "maximum": 500
+        },
+        "scale": {
+          "type": "number",
+          "minimum": 0.25,
+          "maximum": 2
+        },
+        "printZone": {
+          "$ref": "#/definitions/StudioPrintZoneDto"
+        },
+        "geometryCalibration": {
+          "$ref": "#/definitions/BlankGeometryCalibrationDto"
+        }
+      }
+    },
+    "PreviewStudioBlankResponseDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "previewBase64",
+        "mimeType",
+        "widthPx",
+        "heightPx",
+        "resolvedTintMode"
+      ],
+      "properties": {
+        "previewBase64": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": [
+            "image/webp",
+            "image/png"
+          ]
+        },
+        "widthPx": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "heightPx": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "resolvedTintMode": {
+          "$ref": "#/definitions/BlankTintMode"
+        },
+        "warning": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "BlankReadinessColorInputDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "colorHex"
+      ],
+      "properties": {
+        "colorHex": {
+          "type": "string",
+          "minLength": 1
+        },
+        "colorName": {
+          "type": "string"
+        },
+        "colorSlug": {
+          "type": "string"
+        },
+        "fabricType": {
+          "type": "string"
+        },
+        "textilePattern": {
+          "$ref": "#/definitions/TextilePattern"
+        }
+      }
+    },
+    "BlankFamilyReadinessInputDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "blankFamilyKey",
+        "category"
+      ],
+      "properties": {
+        "blankFamilyKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "category": {
+          "$ref": "#/definitions/BlankCategory"
+        },
+        "views": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "colors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/BlankReadinessColorInputDto"
+          }
+        }
+      }
+    },
+    "BlankFamilyReadinessRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "families"
+      ],
+      "properties": {
+        "families": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 100,
+          "items": {
+            "$ref": "#/definitions/BlankFamilyReadinessInputDto"
+          }
+        }
+      }
+    },
+    "BlankColorwayResolutionDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "colorHex",
+        "inferredPattern",
+        "resolvedTier",
+        "missingPatternOverride"
+      ],
+      "properties": {
+        "colorHex": {
+          "type": "string",
+          "minLength": 1
+        },
+        "colorName": {
+          "type": "string"
+        },
+        "colorSlug": {
+          "type": "string"
+        },
+        "inferredPattern": {
+          "$ref": "#/definitions/TextilePattern"
+        },
+        "resolvedTier": {
+          "$ref": "#/definitions/BlankTintMode"
+        },
+        "resolvedBaseId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "missingPatternOverride": {
+          "type": "boolean"
+        }
+      }
+    },
+    "BlankFamilyReadinessItemDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "blankFamilyKey",
+        "category",
+        "status",
+        "calibratedViews",
+        "calibratedPatterns",
+        "missingPatternColorSlugs",
+        "colorResolutions"
+      ],
+      "properties": {
+        "blankFamilyKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "category": {
+          "$ref": "#/definitions/BlankCategory"
+        },
+        "status": {
+          "$ref": "#/definitions/BlankReadinessStatus"
+        },
+        "calibratedViews": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "calibratedPatterns": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TextilePattern"
+          }
+        },
+        "missingPatternColorSlugs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "colorResolutions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/BlankColorwayResolutionDto"
+          }
+        }
+      }
+    },
+    "BlankFamilyReadinessResponseDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/BlankFamilyReadinessItemDto"
+          }
         }
       }
     },
@@ -839,6 +1292,19 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
           "type": "string",
           "minLength": 1,
           "maxLength": 100
+        },
+        "colorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "colorSlug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "textilePattern": {
+          "$ref": "#/definitions/TextilePattern"
         }
       }
     },
@@ -864,6 +1330,12 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
         },
         "category": {
           "$ref": "#/definitions/BlankCategory"
+        },
+        "blankFamilyKey": {
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "artworkPackageId": {
           "type": "string",
@@ -918,8 +1390,41 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
             "$ref": "#/definitions/MockupScenePreset"
           }
         },
+        "aiHeroColors": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "type": "string",
+            "pattern": "^#[0-9A-Fa-f]{6}$"
+          }
+        },
         "printProfile": {
           "$ref": "#/definitions/PrintProfileDto"
+        },
+        "referencePhotoIds": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "printSpecIds": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "placementNotes": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "useGuidedAi": {
+          "type": "boolean"
         }
       }
     },
@@ -2500,6 +3005,12 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
             }
           ]
         },
+        "productTemplateId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "createdBy": {
           "type": "string",
           "minLength": 1
@@ -2782,6 +3293,12 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
             {
               "type": "null"
             }
+          ]
+        },
+        "productTemplateId": {
+          "type": [
+            "string",
+            "null"
           ]
         },
         "createdAt": {
@@ -3082,6 +3599,1187 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
           "type": "boolean"
         }
       }
+    },
+    "CilqeProductTemplateStatus": {
+      "type": "string",
+      "enum": [
+        "DRAFT",
+        "ACTIVE",
+        "ARCHIVED"
+      ]
+    },
+    "SizeGuideUnit": {
+      "type": "string",
+      "enum": [
+        "cm",
+        "in"
+      ]
+    },
+    "PrintSpecParseConfidence": {
+      "type": "string",
+      "enum": [
+        "HIGH",
+        "MEDIUM",
+        "LOW"
+      ]
+    },
+    "TemplateVariantSnapshotDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "externalProductUid",
+        "title",
+        "options",
+        "colorHex",
+        "weightGrams",
+        "dimensions",
+        "supportedCountries",
+        "notSupportedCountries"
+      ],
+      "properties": {
+        "externalProductUid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "options": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "colorHex": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "weightGrams": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "dimensions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CatalogProductDimensionDto"
+          }
+        },
+        "supportedCountries": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "notSupportedCountries": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "PrintSpecExtractedAreaDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "placement",
+        "widthInches",
+        "heightInches",
+        "widthCm",
+        "heightCm",
+        "requiredWidthPx",
+        "requiredHeightPx",
+        "minDpi",
+        "confidence"
+      ],
+      "properties": {
+        "placement": {
+          "$ref": "#/definitions/PrintPlacement"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "widthInches": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "heightInches": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "widthCm": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "heightCm": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "requiredWidthPx": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "requiredHeightPx": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "minDpi": {
+          "type": "integer",
+          "minimum": 72
+        },
+        "confidence": {
+          "$ref": "#/definitions/PrintSpecParseConfidence"
+        }
+      }
+    },
+    "PrintSpecDocumentDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "contentHash",
+        "sourceFilename",
+        "sourceMimeType",
+        "pageCount",
+        "previewStorageKey",
+        "previewUrl",
+        "detectedAreas",
+        "confidence",
+        "parserNotes",
+        "createdBy",
+        "createdAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "contentHash": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sourceFilename": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sourceMimeType": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pageCount": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "previewStorageKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "previewUrl": {
+          "type": "string",
+          "minLength": 1
+        },
+        "detectedAreas": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/PrintSpecExtractedAreaDto"
+          }
+        },
+        "confidence": {
+          "$ref": "#/definitions/PrintSpecParseConfidence"
+        },
+        "parserNotes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "ProductTemplateDetailsDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "description": {
+          "type": "string"
+        },
+        "bulletHighlights": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "fitSummary": {
+          "type": "string"
+        },
+        "careInstructions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "skuPrefix": {
+          "type": "string"
+        }
+      }
+    },
+    "ProductSizeGuideRowDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "label",
+        "values"
+      ],
+      "properties": {
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "values": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "ProductSizeGuideDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "unit",
+        "columns",
+        "rows"
+      ],
+      "properties": {
+        "unit": {
+          "$ref": "#/definitions/SizeGuideUnit"
+        },
+        "columns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ProductSizeGuideRowDto"
+          }
+        },
+        "diagramDataUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "notes": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "ProductTemplatePrintZoneDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "placement",
+        "view",
+        "widthInches",
+        "heightInches",
+        "minDpi",
+        "studioBlankBaseIds"
+      ],
+      "properties": {
+        "placement": {
+          "$ref": "#/definitions/PrintPlacement"
+        },
+        "view": {
+          "type": "string",
+          "minLength": 1
+        },
+        "widthInches": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "heightInches": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "minDpi": {
+          "type": "integer",
+          "minimum": 300
+        },
+        "printSpecId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "printSpecPreviewUrl": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "printSpecIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "referencePhotoIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "placementNotes": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "studioBlankBaseIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "CilqeProductTemplateDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "title",
+        "status",
+        "wizardStep",
+        "category",
+        "provider",
+        "catalogUid",
+        "externalFamilyKey",
+        "familyName",
+        "brand",
+        "printPlacementLabel",
+        "fabricSummary",
+        "familyAttributes",
+        "variantAxes",
+        "variants",
+        "details",
+        "sizeGuide",
+        "printZones",
+        "studioBlankBaseIds",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "slug": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/definitions/CilqeProductTemplateStatus"
+        },
+        "wizardStep": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "category": {
+          "$ref": "#/definitions/BlankCategory"
+        },
+        "provider": {
+          "$ref": "#/definitions/ProviderId"
+        },
+        "catalogUid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "externalFamilyKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "familyName": {
+          "type": "string",
+          "minLength": 1
+        },
+        "brand": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "printPlacementLabel": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fabricSummary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "familyAttributes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "variantAxes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "variants": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TemplateVariantSnapshotDto"
+          }
+        },
+        "details": {
+          "$ref": "#/definitions/ProductTemplateDetailsDto"
+        },
+        "sizeGuide": {
+          "$ref": "#/definitions/ProductSizeGuideDto"
+        },
+        "printZones": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ProductTemplatePrintZoneDto"
+          }
+        },
+        "studioBlankBaseIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "referencePhotoIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "printSpecIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "PaginatedProductTemplatesResponseDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "items",
+        "total",
+        "limit",
+        "offset",
+        "hasMore"
+      ],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CilqeProductTemplateDto"
+          }
+        },
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hasMore": {
+          "type": "boolean"
+        }
+      }
+    },
+    "CreateProductTemplateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "title",
+        "provider",
+        "catalogUid",
+        "externalFamilyKey",
+        "familyName"
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "slug": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/definitions/CilqeProductTemplateStatus"
+        },
+        "wizardStep": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "category": {
+          "$ref": "#/definitions/BlankCategory"
+        },
+        "brand": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "printPlacementLabel": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fabricSummary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "provider": {
+          "$ref": "#/definitions/ProviderId"
+        },
+        "catalogUid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "externalFamilyKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "familyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "familyAttributes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "variantAxes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "variants": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TemplateVariantSnapshotDto"
+          }
+        },
+        "details": {
+          "$ref": "#/definitions/ProductTemplateDetailsDto"
+        },
+        "sizeGuide": {
+          "$ref": "#/definitions/ProductSizeGuideDto"
+        },
+        "printZones": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ProductTemplatePrintZoneDto"
+          }
+        },
+        "studioBlankBaseIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "referencePhotoIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "printSpecIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "UpdateProductTemplateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "slug": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/definitions/CilqeProductTemplateStatus"
+        },
+        "wizardStep": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 5
+        },
+        "category": {
+          "$ref": "#/definitions/BlankCategory"
+        },
+        "familyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "brand": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "printPlacementLabel": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fabricSummary": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "familyAttributes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "variantAxes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "variants": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/TemplateVariantSnapshotDto"
+          }
+        },
+        "details": {
+          "$ref": "#/definitions/ProductTemplateDetailsDto"
+        },
+        "sizeGuide": {
+          "$ref": "#/definitions/ProductSizeGuideDto"
+        },
+        "printZones": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/ProductTemplatePrintZoneDto"
+          }
+        },
+        "studioBlankBaseIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "referencePhotoIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "printSpecIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "CreateOfferFromTemplateRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "country",
+        "currency",
+        "variants"
+      ],
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "country": {
+          "type": "string",
+          "pattern": "^[A-Z]{2}$"
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "variants": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/OfferVariantSnapshotDto"
+          }
+        }
+      }
+    },
+    "AddTemplateToBundleRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "country",
+        "currency",
+        "variants"
+      ],
+      "properties": {
+        "bundleId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "newBundleTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "quantity": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "country": {
+          "type": "string",
+          "pattern": "^[A-Z]{2}$"
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        },
+        "variants": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/definitions/OfferVariantSnapshotDto"
+          }
+        }
+      }
+    },
+    "ProductReferencePhotoDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "blankFamilyKey",
+        "category",
+        "view",
+        "label",
+        "contentHash",
+        "storageKey",
+        "mimeType",
+        "widthPx",
+        "heightPx",
+        "imageUrl",
+        "createdBy",
+        "createdAt"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "blankFamilyKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "category": {
+          "$ref": "#/definitions/BlankCategory"
+        },
+        "view": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "notes": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "contentHash": {
+          "type": "string",
+          "minLength": 1
+        },
+        "storageKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": [
+            "image/png",
+            "image/jpeg",
+            "image/webp"
+          ]
+        },
+        "widthPx": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "heightPx": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "imageUrl": {
+          "type": "string",
+          "minLength": 1
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "GenerateGuidedMockupPreviewRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "category",
+        "view",
+        "placement",
+        "artworkPackageId",
+        "referencePhotoIds"
+      ],
+      "properties": {
+        "category": {
+          "$ref": "#/definitions/BlankCategory"
+        },
+        "view": {
+          "type": "string",
+          "minLength": 1
+        },
+        "placement": {
+          "$ref": "#/definitions/PrintPlacement"
+        },
+        "artworkPackageId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "referencePhotoIds": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "printSpecIds": {
+          "type": "array",
+          "maxItems": 6,
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "widthInches": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "heightInches": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "placementNotes": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "colorHex": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "colorName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "textilePattern": {
+          "$ref": "#/definitions/TextilePattern"
+        },
+        "scenePreset": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/MockupScenePreset"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "customPrompt": {
+          "type": "string",
+          "maxLength": 500
+        }
+      }
+    },
+    "GenerateGuidedMockupPreviewResponseDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "previewBase64",
+        "mimeType",
+        "widthPx",
+        "heightPx",
+        "view",
+        "placement",
+        "referencePhotoCount",
+        "printGuideCount",
+        "engine"
+      ],
+      "properties": {
+        "previewBase64": {
+          "type": "string"
+        },
+        "mimeType": {
+          "type": "string",
+          "enum": [
+            "image/webp",
+            "image/png"
+          ]
+        },
+        "widthPx": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "heightPx": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "view": {
+          "type": "string",
+          "minLength": 1
+        },
+        "placement": {
+          "$ref": "#/definitions/PrintPlacement"
+        },
+        "referencePhotoCount": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "printGuideCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "engine": {
+          "type": "string",
+          "enum": [
+            "GEMINI_MULTIMODAL",
+            "GEMINI_MOCK"
+          ]
+        },
+        "notes": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "SupplierPrintZoneDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "placement",
+        "view",
+        "label",
+        "sourceCodes",
+        "includedInSelectedFamily"
+      ],
+      "properties": {
+        "placement": {
+          "$ref": "#/definitions/PrintPlacement"
+        },
+        "view": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sourceCodes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "includedInSelectedFamily": {
+          "type": "boolean"
+        },
+        "widthInches": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "heightInches": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "minDpi": {
+          "type": "integer",
+          "minimum": 300
+        }
+      }
+    },
+    "CatalogFamilyPrintZonesRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "familyKey"
+      ],
+      "properties": {
+        "familyKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "familyAttributes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "sampleProductUid": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "CatalogFamilyPrintZonesResponseDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "provider",
+        "catalogUid",
+        "familyKey",
+        "zones"
+      ],
+      "properties": {
+        "provider": {
+          "$ref": "#/definitions/ProviderId"
+        },
+        "catalogUid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "familyKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "zones": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/SupplierPrintZoneDto"
+          }
+        }
+      }
     }
   }
 } as const;
@@ -3113,9 +4811,14 @@ function makeValidator<T>(schemaFile: string, defName: string) {
 export const validateCatalogSearchRequest = makeValidator<CatalogSearchRequest>('domain-primitives.json', 'CatalogSearchRequest');
 export const validateHydrateCatalogFamiliesRequest = makeValidator<HydrateCatalogFamiliesRequest>('domain-primitives.json', 'HydrateCatalogFamiliesRequest');
 export const validateCatalogFamilyVariantsRequest = makeValidator<CatalogFamilyVariantsRequest>('domain-primitives.json', 'CatalogFamilyVariantsRequest');
+export const validateCatalogFamilyPrintZonesRequest = makeValidator<CatalogFamilyPrintZonesRequest>('domain-primitives.json', 'CatalogFamilyPrintZonesRequest');
 export const validateCatalogVariantPricesRequest = makeValidator<CatalogVariantPricesRequest>('domain-primitives.json', 'CatalogVariantPricesRequest');
 export const validateResolvePrintProfilesRequest = makeValidator<ResolvePrintProfilesRequest>('domain-primitives.json', 'ResolvePrintProfilesRequest');
+export const validateUpdateStudioBlankCalibrationRequest = makeValidator<UpdateStudioBlankCalibrationRequest>('domain-primitives.json', 'UpdateStudioBlankCalibrationRequest');
+export const validatePreviewStudioBlankRequest = makeValidator<PreviewStudioBlankRequest>('domain-primitives.json', 'PreviewStudioBlankRequest');
+export const validateBlankFamilyReadinessRequest = makeValidator<BlankFamilyReadinessRequest>('domain-primitives.json', 'BlankFamilyReadinessRequest');
 export const validateCreateMockupRenderJobRequest = makeValidator<CreateMockupRenderJobRequest>('domain-primitives.json', 'CreateMockupRenderJobRequest');
+export const validateGenerateGuidedMockupPreviewRequest = makeValidator<GenerateGuidedMockupPreviewRequest>('domain-primitives.json', 'GenerateGuidedMockupPreviewRequest');
 export const validateCreateProductOfferRequest = makeValidator<CreateProductOfferRequest>('domain-primitives.json', 'CreateProductOfferRequest');
 export const validateUpdateProductOfferRequest = makeValidator<UpdateProductOfferRequest>('domain-primitives.json', 'UpdateProductOfferRequest');
 export const validateRefreshOfferPricesRequest = makeValidator<RefreshOfferPricesRequest>('domain-primitives.json', 'RefreshOfferPricesRequest');
@@ -3129,6 +4832,10 @@ export const validateRefreshBundlePricesRequest = makeValidator<RefreshBundlePri
 export const validateUpdateBundlePricingRequest = makeValidator<UpdateBundlePricingRequest>('domain-primitives.json', 'UpdateBundlePricingRequest');
 export const validateUpdateBundleItemCreativeRequest = makeValidator<UpdateBundleItemCreativeRequest>('domain-primitives.json', 'UpdateBundleItemCreativeRequest');
 export const validateTransitionOfferStatusRequest = makeValidator<TransitionOfferStatusRequest>('domain-primitives.json', 'TransitionOfferStatusRequest');
+export const validateCreateProductTemplateRequest = makeValidator<CreateProductTemplateRequest>('domain-primitives.json', 'CreateProductTemplateRequest');
+export const validateUpdateProductTemplateRequest = makeValidator<UpdateProductTemplateRequest>('domain-primitives.json', 'UpdateProductTemplateRequest');
+export const validateCreateOfferFromTemplateRequest = makeValidator<CreateOfferFromTemplateRequest>('domain-primitives.json', 'CreateOfferFromTemplateRequest');
+export const validateAddTemplateToBundleRequest = makeValidator<AddTemplateToBundleRequest>('domain-primitives.json', 'AddTemplateToBundleRequest');
 export const validateUserProfileDto = makeValidator<UserProfileDto>('auth.json', 'UserProfileDto');
 export const validateCreateUserRequest = makeValidator<CreateUserRequest>('auth.json', 'CreateUserRequest');
 export const validateUpdateUserRolesRequest = makeValidator<UpdateUserRolesRequest>('auth.json', 'UpdateUserRolesRequest');

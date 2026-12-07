@@ -36,14 +36,26 @@ export default async function HomePage() {
 
         <section className="grid gap-6 md:grid-cols-2 lg:grid-cols-4">
           <Link
-            href="/raw-products"
+            href="/product-templates"
             className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 transition hover:border-emerald-500/60"
           >
-            <h2 className="text-sm font-medium text-slate-400">Supply Pipeline (A)</h2>
-            <p className="mt-2 text-xl font-semibold text-white">Raw POD Products</p>
+            <h2 className="text-sm font-medium text-slate-400">Slow Loop &bull; Define Once</h2>
+            <p className="mt-2 text-xl font-semibold text-white">Product Templates</p>
             <p className="mt-2 text-xs text-slate-400">
-              Browse live Gelato v3 catalogs, configure variants and market pricing on demand,
-              and commit to Single Product Offers or Bundles.
+              Browse active Cilqe product blueprints or resume draft templates configured with copy,
+              size guides, and photoreal blanks.
+            </p>
+          </Link>
+
+          <Link
+            href="/product-templates/new"
+            className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 transition hover:border-emerald-500/60"
+          >
+            <h2 className="text-sm font-medium text-slate-400">5-Step Wizard</h2>
+            <p className="mt-2 text-xl font-semibold text-white">New Product Template</p>
+            <p className="mt-2 text-xs text-slate-400">
+              Pick a supplier blank, author storefront copy &amp; size guides, and calibrate print
+              zones from supplier PDF/image specs.
             </p>
           </Link>
 
@@ -51,11 +63,11 @@ export default async function HomePage() {
             href="/studio"
             className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 transition hover:border-emerald-500/60"
           >
-            <h2 className="text-sm font-medium text-slate-400">Creative Pipeline (A)</h2>
-            <p className="mt-2 text-xl font-semibold text-white">Creative Studio</p>
+            <h2 className="text-sm font-medium text-slate-400">Creative Pipeline</h2>
+            <p className="mt-2 text-xl font-semibold text-white">Artwork Library</p>
             <p className="mt-2 text-xs text-slate-400">
-              Upload print-ready artwork with 300+ DPI &amp; DTG transparency validation against
-              internal print profiles.
+              Upload print-ready artwork files validated against 300+ DPI print profiles and DTG
+              transparency rules.
             </p>
           </Link>
 
@@ -63,23 +75,13 @@ export default async function HomePage() {
             href="/offers"
             className="rounded-xl border border-slate-800 bg-slate-900/60 p-5 transition hover:border-emerald-500/60"
           >
-            <h2 className="text-sm font-medium text-slate-400">Demand Pipeline (B)</h2>
+            <h2 className="text-sm font-medium text-slate-400">Fast Loop &bull; Merchandising</h2>
             <p className="mt-2 text-xl font-semibold text-white">Offers &amp; Bundles</p>
             <p className="mt-2 text-xs text-slate-400">
-              Attach artwork, render 2D + AI lifestyle mockups, set retail pricing with 35%+ margin
-              guardrails, and stage for review.
+              Stamp Offers &amp; Bundles from active templates, render photoreal 2D + AI mockups,
+              and apply 35%+ margin guardrails.
             </p>
           </Link>
-
-          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
-            <h2 className="text-sm font-medium text-slate-400">Template-Less Architecture</h2>
-            <p className="mt-2 text-base font-semibold text-emerald-300">
-              Gelato Catalog v3 + Orders v4 Ready
-            </p>
-            <p className="mt-1 text-xs text-slate-400">
-              Direct SKU mapping with internal 300 DPI print profiles and in-house mockup rendering.
-            </p>
-          </div>
         </section>
       </main>
     </>

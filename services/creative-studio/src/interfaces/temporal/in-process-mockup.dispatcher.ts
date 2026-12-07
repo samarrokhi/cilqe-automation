@@ -20,7 +20,23 @@ export class InProcessMockupDispatcher implements MockupJobDispatcherPort {
       items: [],
     });
 
-    let firstStudioAsset: { id: string; colorHex: string; view: string } | null = null;
+    const studioByColorHex = new Map<
+      string,
+      {
+        id: string;
+        colorHex: string;
+        colorName?: string;
+        textilePattern?: NonNullable<MockupRenderWorkflowInput['colors'][number]['textilePattern']>;
+        view: string;
+      }
+    >();
+    let firstStudioAsset: {
+      id: string;
+      colorHex: string;
+      colorName?: string;
+      textilePattern?: NonNullable<MockupRenderWorkflowInput['colors'][number]['textilePattern']>;
+      view: string;
+    } | null = null;
 
     for (const color of input.colors) {
       for (const view of input.views) {
@@ -30,21 +46,48 @@ export class InProcessMockupDispatcher implements MockupJobDispatcherPort {
             targetType: input.targetType,
             targetId: input.targetId,
             category: input.category,
+            ...(input.blankFamilyKey !== undefined
+              ? { blankFamilyKey: input.blankFamilyKey }
+              : {}),
             artworkPackageId: input.artworkPackageId,
             printProfileId: input.printProfileId,
             placement: input.placement,
             colorHex: color.colorHex,
+            ...(color.colorName !== undefined ? { colorName: color.colorName } : {}),
+            ...(color.colorSlug !== undefined ? { colorSlug: color.colorSlug } : {}),
+            ...(color.textilePattern !== undefined
+              ? { textilePattern: color.textilePattern }
+              : {}),
             view,
             xOffsetPx: input.xOffsetPx,
             yOffsetPx: input.yOffsetPx,
             scale: input.scale,
+            ...(input.referencePhotoIds !== undefined
+              ? { referencePhotoIds: input.referencePhotoIds }
+              : {}),
+            ...(input.printSpecIds !== undefined ? { printSpecIds: input.printSpecIds } : {}),
+            ...(input.placementNotes !== undefined
+              ? { placementNotes: input.placementNotes }
+              : {}),
+            ...(input.widthInches !== undefined ? { widthInches: input.widthInches } : {}),
+            ...(input.heightInches !== undefined ? { heightInches: input.heightInches } : {}),
+            ...(input.useGuidedAi !== undefined ? { useGuidedAi: input.useGuidedAi } : {}),
           });
+          const assetInfo = {
+            id: rendered.mockupAssetId,
+            colorHex: color.colorHex,
+            ...(color.colorName !== undefined ? { colorName: color.colorName } : {}),
+            ...(color.textilePattern !== undefined
+              ? { textilePattern: color.textilePattern }
+              : {}),
+            view,
+          };
           if (!firstStudioAsset) {
-            firstStudioAsset = {
-              id: rendered.mockupAssetId,
-              colorHex: color.colorHex,
-              view,
-            };
+            firstStudioAsset = assetInfo;
+          }
+          const hexKey = color.colorHex.toLowerCase();
+          if (!studioByColorHex.has(hexKey)) {
+            studioByColorHex.set(hexKey, assetInfo);
           }
           items.push({
             kind: 'STUDIO_2D',
@@ -71,8 +114,29 @@ export class InProcessMockupDispatcher implements MockupJobDispatcherPort {
       }
     }
 
-    for (const preset of input.aiScenePresets) {
-      if (!firstStudioAsset) {
+    const heroTargets =
+      input.aiHeroColors && input.aiHeroColors.length > 0
+        ? input.aiHeroColors
+            .map((hex) => studioByColorHex.get(hex.toLowerCase()))
+            .filter((entry): entry is NonNullable<typeof entry> => entry !== undefined)
+        : firstStudioAsset
+          ? [firstStudioAsset]
+          : [];
+
+    const aiPairs: Array<{
+      target: NonNullable<typeof firstStudioAsset>;
+      preset: MockupRenderWorkflowInput['aiScenePresets'][number];
+    }> = [];
+    for (const target of heroTargets) {
+      for (const preset of input.aiScenePresets) {
+        if (aiPairs.length >= 4) break;
+        aiPairs.push({ target, preset });
+      }
+      if (aiPairs.length >= 4) break;
+    }
+
+    if (aiPairs.length === 0 && input.aiScenePresets.length > 0) {
+      for (const preset of input.aiScenePresets.slice(0, 4)) {
         items.push({
           kind: 'AI_LIFESTYLE',
           colorHex: input.colors[0]?.colorHex ?? '#FFFFFF',
@@ -83,25 +147,42 @@ export class InProcessMockupDispatcher implements MockupJobDispatcherPort {
           errorCode: 'MISSING_STUDIO_REFERENCE',
           errorMessage: 'Cannot generate AI lifestyle scene without a studio composite.',
         });
-        continue;
       }
+    }
 
+    for (const { target, preset } of aiPairs) {
       try {
         const ai = await this.activities.generateAiLifestyleScene({
           jobId: input.jobId,
           targetType: input.targetType,
           targetId: input.targetId,
           category: input.category,
+          ...(input.blankFamilyKey !== undefined
+            ? { blankFamilyKey: input.blankFamilyKey }
+            : {}),
           artworkPackageId: input.artworkPackageId,
-          referenceMockupAssetId: firstStudioAsset.id,
-          colorHex: firstStudioAsset.colorHex,
-          view: firstStudioAsset.view,
+          referenceMockupAssetId: target.id,
+          colorHex: target.colorHex,
+          ...(target.colorName !== undefined ? { colorName: target.colorName } : {}),
+          ...(target.textilePattern !== undefined
+            ? { textilePattern: target.textilePattern }
+            : {}),
+          view: target.view,
           scenePreset: preset,
+          ...(input.referencePhotoIds !== undefined
+            ? { referencePhotoIds: input.referencePhotoIds }
+            : {}),
+          ...(input.printSpecIds !== undefined ? { printSpecIds: input.printSpecIds } : {}),
+          ...(input.placementNotes !== undefined
+            ? { placementNotes: input.placementNotes }
+            : {}),
+          ...(input.widthInches !== undefined ? { widthInches: input.widthInches } : {}),
+          ...(input.heightInches !== undefined ? { heightInches: input.heightInches } : {}),
         });
         items.push({
           kind: 'AI_LIFESTYLE',
-          colorHex: firstStudioAsset.colorHex,
-          view: firstStudioAsset.view,
+          colorHex: target.colorHex,
+          view: target.view,
           scenePreset: preset,
           outcome: 'CREATED',
           mockupAssetId: ai.mockupAssetId,
@@ -111,8 +192,8 @@ export class InProcessMockupDispatcher implements MockupJobDispatcherPort {
       } catch (err) {
         items.push({
           kind: 'AI_LIFESTYLE',
-          colorHex: firstStudioAsset.colorHex,
-          view: firstStudioAsset.view,
+          colorHex: target.colorHex,
+          view: target.view,
           scenePreset: preset,
           outcome: 'FAILED',
           mockupAssetId: null,

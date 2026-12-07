@@ -117,6 +117,9 @@ export class UploadArtworkPackageUseCase {
       widthPx: inspected.widthPx,
       heightPx: inspected.heightPx,
       hasAlpha: inspected.hasAlpha,
+      ...(inspected.opaqueBackgroundWarning !== undefined
+        ? { opaqueBackgroundWarning: inspected.opaqueBackgroundWarning }
+        : {}),
       colorSpace: inspected.colorSpace,
       fileSizeBytes: inspected.normalizedBytes.byteLength,
       ...(input.targetProfileId !== undefined

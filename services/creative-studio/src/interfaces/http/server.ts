@@ -6,38 +6,74 @@ import {
   createFastifyAuthGuard,
 } from '@cilqe/auth';
 import {
+  validateBlankFamilyReadinessRequest,
   validateCreateMockupRenderJobRequest,
+  validateGenerateGuidedMockupPreviewRequest,
+  validatePreviewStudioBlankRequest,
   validateResolvePrintProfilesRequest,
+  validateUpdateStudioBlankCalibrationRequest,
   type BlankCategory,
+  type BlankTintMode,
+  type PrintPlacement,
+  type StudioPrintZoneDto,
+  type TextilePattern,
 } from '@cilqe/generated-types';
 import { resolveProviderConfig } from '@cilqe/observability';
 import { DeleteArtworkPackageUseCase } from '../../application/use-cases/delete-artwork-package.use-case.js';
 import { DeleteMockupUseCase } from '../../application/use-cases/delete-mockup.use-case.js';
+import { DeleteProductReferencePhotoUseCase } from '../../application/use-cases/delete-product-reference-photo.use-case.js';
+import { DeleteStudioBlankBaseUseCase } from '../../application/use-cases/delete-studio-blank-base.use-case.js';
+import { GenerateGuidedMockupPreviewUseCase } from '../../application/use-cases/generate-guided-mockup-preview.use-case.js';
 import { GetArtworkPackageUseCase } from '../../application/use-cases/get-artwork-package.use-case.js';
 import { GetMockupImageUseCase } from '../../application/use-cases/get-mockup-image.use-case.js';
 import { GetMockupJobUseCase } from '../../application/use-cases/get-mockup-job.use-case.js';
+import { GetPrintSpecDocumentUseCase } from '../../application/use-cases/get-print-spec-document.use-case.js';
+import { GetProductReferencePhotoUseCase } from '../../application/use-cases/get-product-reference-photo.use-case.js';
+import {
+  GetStudioBlankBaseUseCase,
+  type BlankAssetLayer,
+} from '../../application/use-cases/get-studio-blank-base.use-case.js';
+import { GetStudioBlankReadinessUseCase } from '../../application/use-cases/get-studio-blank-readiness.use-case.js';
 import { ListArtworkPackagesUseCase } from '../../application/use-cases/list-artwork-packages.use-case.js';
 import { ListPrintProfilesUseCase } from '../../application/use-cases/list-print-profiles.use-case.js';
+import { ListPrintSpecsUseCase } from '../../application/use-cases/list-print-specs.use-case.js';
+import { ListProductReferencePhotosUseCase } from '../../application/use-cases/list-product-reference-photos.use-case.js';
 import { ListStudioBasesUseCase } from '../../application/use-cases/list-studio-bases.use-case.js';
 import { ListMockupsUseCase } from '../../application/use-cases/list-mockups.use-case.js';
+import { ParsePrintSpecDocumentUseCase } from '../../application/use-cases/parse-print-spec-document.use-case.js';
+import { PreviewStudioBlankBaseUseCase } from '../../application/use-cases/preview-studio-blank-base.use-case.js';
 import { ResolvePrintProfilesUseCase } from '../../application/use-cases/resolve-print-profiles.use-case.js';
 import { StartMockupRenderJobUseCase } from '../../application/use-cases/start-mockup-render-job.use-case.js';
+import { UpdateStudioBlankCalibrationUseCase } from '../../application/use-cases/update-studio-blank-calibration.use-case.js';
 import { UploadArtworkPackageUseCase } from '../../application/use-cases/upload-artwork-package.use-case.js';
+import { UploadProductReferencePhotoUseCase } from '../../application/use-cases/upload-product-reference-photo.use-case.js';
+import { UploadStudioBlankBaseUseCase } from '../../application/use-cases/upload-studio-blank-base.use-case.js';
 import { MAX_ARTWORK_BYTES } from '../../domain/entities/artwork-package.js';
+import { MAX_PRINT_SPEC_BYTES } from '../../domain/entities/print-spec-document.js';
 import type { AiMockupGeneratorPort } from '../../domain/ports/ai-mockup-generator.port.js';
 import type { ArtworkPackageRepository } from '../../domain/ports/artwork-package.repository.js';
+import type { BlankCalibratorPort } from '../../domain/ports/blank-calibrator.port.js';
 import type { ImageProcessorPort } from '../../domain/ports/image-processor.port.js';
 import type { MockupCompositorPort } from '../../domain/ports/mockup-compositor.port.js';
 import type { MockupJobDispatcherPort } from '../../domain/ports/mockup-job.dispatcher.js';
 import type { MockupRepository } from '../../domain/ports/mockup.repository.js';
 import type { ObjectStoragePort } from '../../domain/ports/object-storage.port.js';
+import type { PrintSpecDocumentRepository } from '../../domain/ports/print-spec-document.repository.js';
+import type { PrintSpecExtractorPort } from '../../domain/ports/print-spec-extractor.port.js';
+import type { ProductReferencePhotoRepository } from '../../domain/ports/product-reference-photo.repository.js';
+import type { StudioBlankBaseRepository } from '../../domain/ports/studio-blank-base.repository.js';
 import { GeminiMockupAdapter } from '../../infrastructure/adapters/gemini/gemini-mockup.adapter.js';
+import { SharpBlankCalibratorAdapter } from '../../infrastructure/adapters/imaging/sharp-blank-calibrator.adapter.js';
 import { SharpImageProcessorAdapter } from '../../infrastructure/adapters/imaging/sharp-image-processor.adapter.js';
 import { SharpMockupCompositorAdapter } from '../../infrastructure/adapters/imaging/sharp-mockup-compositor.adapter.js';
+import { SharpPdfPrintSpecExtractorAdapter } from '../../infrastructure/adapters/imaging/sharp-pdf-print-spec-extractor.adapter.js';
 import { InMemoryObjectStorageAdapter } from '../../infrastructure/adapters/storage/in-memory-object-storage.adapter.js';
 import {
   InMemoryArtworkPackageRepository,
   InMemoryMockupRepository,
+  InMemoryPrintSpecDocumentRepository,
+  InMemoryProductReferencePhotoRepository,
+  InMemoryStudioBlankBaseRepository,
 } from '../../infrastructure/persistence/in-memory-creative.repositories.js';
 import { createCreativeStudioActivities } from '../temporal/creative-render.activities.js';
 import { InProcessMockupDispatcher } from '../temporal/in-process-mockup.dispatcher.js';
@@ -51,8 +87,13 @@ export interface CreativeAuthConfig {
 export interface BuildCreativeServerDeps {
   readonly artworkRepository?: ArtworkPackageRepository;
   readonly mockupRepository?: MockupRepository;
+  readonly studioBlankBaseRepository?: StudioBlankBaseRepository;
+  readonly printSpecRepository?: PrintSpecDocumentRepository;
+  readonly referencePhotoRepository?: ProductReferencePhotoRepository;
   readonly objectStorage?: ObjectStoragePort;
   readonly imageProcessor?: ImageProcessorPort;
+  readonly blankCalibrator?: BlankCalibratorPort;
+  readonly printSpecExtractor?: PrintSpecExtractorPort;
   readonly compositor?: MockupCompositorPort;
   readonly aiGenerator?: AiMockupGeneratorPort;
   readonly dispatcher?: MockupJobDispatcherPort;
@@ -70,6 +111,31 @@ const VALID_CATEGORIES = new Set<BlankCategory>([
   'uncategorized',
 ]);
 
+const VALID_TEXTILE_PATTERNS = new Set<TextilePattern>([
+  'SOLID',
+  'HEATHER',
+  'GARMENT_DYED',
+  'PATTERNED',
+  'RIGID',
+]);
+
+const VALID_TINT_MODES = new Set<BlankTintMode>(['NONE', 'RECOLOR', 'SVG']);
+const VALID_BLANK_LAYERS = new Set<BlankAssetLayer>([
+  'base',
+  'mask',
+  'lighting',
+  'displacement',
+]);
+
+const VALID_PLACEMENTS = new Set<PrintPlacement>([
+  'default',
+  'back',
+  'sleeve_left',
+  'sleeve_right',
+  'neck_outer',
+  'neck_inner',
+]);
+
 export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance {
   const app = Fastify({ logger: false });
   const providerConfig = resolveProviderConfig();
@@ -77,9 +143,18 @@ export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance
   const artworkRepository =
     deps.artworkRepository ?? new InMemoryArtworkPackageRepository();
   const mockupRepository = deps.mockupRepository ?? new InMemoryMockupRepository();
+  const studioBlankBaseRepository =
+    deps.studioBlankBaseRepository ?? new InMemoryStudioBlankBaseRepository();
+  const printSpecRepository =
+    deps.printSpecRepository ?? new InMemoryPrintSpecDocumentRepository();
+  const referencePhotoRepository =
+    deps.referencePhotoRepository ?? new InMemoryProductReferencePhotoRepository();
   const objectStorage = deps.objectStorage ?? new InMemoryObjectStorageAdapter();
   const imageProcessor = deps.imageProcessor ?? new SharpImageProcessorAdapter();
-  const compositor = deps.compositor ?? new SharpMockupCompositorAdapter();
+  const blankCalibrator = deps.blankCalibrator ?? new SharpBlankCalibratorAdapter();
+  const printSpecExtractor =
+    deps.printSpecExtractor ?? new SharpPdfPrintSpecExtractorAdapter();
+  const compositor = deps.compositor ?? new SharpMockupCompositorAdapter(objectStorage);
   const aiGenerator =
     deps.aiGenerator ?? new GeminiMockupAdapter({ mode: providerConfig.mode });
 
@@ -89,6 +164,9 @@ export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance
       createCreativeStudioActivities({
         artworkRepository,
         mockupRepository,
+        studioBlankBaseRepository,
+        referencePhotoRepository,
+        printSpecRepository,
         objectStorage,
         compositor,
         aiGenerator,
@@ -97,14 +175,60 @@ export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance
 
   void app.register(multipart, {
     limits: {
-      fileSize: MAX_ARTWORK_BYTES + 1024,
+      fileSize: Math.max(MAX_ARTWORK_BYTES, MAX_PRINT_SPEC_BYTES) + 1024,
       files: 1,
     },
   });
 
   const listProfiles = new ListPrintProfilesUseCase();
   const resolveProfiles = new ResolvePrintProfilesUseCase();
-  const listStudioBases = new ListStudioBasesUseCase();
+  const parsePrintSpec = new ParsePrintSpecDocumentUseCase(
+    printSpecRepository,
+    printSpecExtractor,
+    objectStorage,
+  );
+  const getPrintSpec = new GetPrintSpecDocumentUseCase(printSpecRepository, objectStorage);
+  const listPrintSpecs = new ListPrintSpecsUseCase(printSpecRepository);
+  const uploadReferencePhoto = new UploadProductReferencePhotoUseCase(
+    referencePhotoRepository,
+    imageProcessor,
+    objectStorage,
+  );
+  const listReferencePhotos = new ListProductReferencePhotosUseCase(referencePhotoRepository);
+  const getReferencePhoto = new GetProductReferencePhotoUseCase(
+    referencePhotoRepository,
+    objectStorage,
+  );
+  const deleteReferencePhoto = new DeleteProductReferencePhotoUseCase(referencePhotoRepository);
+  const generateGuidedPreview = new GenerateGuidedMockupPreviewUseCase(
+    artworkRepository,
+    referencePhotoRepository,
+    printSpecRepository,
+    objectStorage,
+    aiGenerator,
+    providerConfig.mode,
+  );
+  const listStudioBases = new ListStudioBasesUseCase(studioBlankBaseRepository);
+  const uploadStudioBlankBase = new UploadStudioBlankBaseUseCase(
+    studioBlankBaseRepository,
+    blankCalibrator,
+    objectStorage,
+  );
+  const getStudioBlankBase = new GetStudioBlankBaseUseCase(
+    studioBlankBaseRepository,
+    objectStorage,
+  );
+  const updateStudioBlankCalibration = new UpdateStudioBlankCalibrationUseCase(
+    studioBlankBaseRepository,
+  );
+  const previewStudioBlankBase = new PreviewStudioBlankBaseUseCase(
+    studioBlankBaseRepository,
+    artworkRepository,
+    objectStorage,
+    compositor,
+  );
+  const deleteStudioBlankBase = new DeleteStudioBlankBaseUseCase(studioBlankBaseRepository);
+  const getStudioBlankReadiness = new GetStudioBlankReadinessUseCase(studioBlankBaseRepository);
   const uploadArtwork = new UploadArtworkPackageUseCase(
     artworkRepository,
     imageProcessor,
@@ -142,6 +266,10 @@ export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance
   const operatorOrAbove = createFastifyAuthGuard({
     ...baseAuthConfig,
     allowedRoles: ['operator', 'admin'],
+  });
+  const adminOnly = createFastifyAuthGuard({
+    ...baseAuthConfig,
+    allowedRoles: ['admin'],
   });
 
   app.get('/health', async () => ({
@@ -183,7 +311,14 @@ export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance
     },
   );
 
-  app.get<{ Querystring: { category?: string } }>(
+  app.get<{
+    Querystring: {
+      category?: string;
+      blankFamilyKey?: string;
+      view?: string;
+      textilePattern?: string;
+    };
+  }>(
     '/v1/studio-bases',
     { preHandler: viewerOrAbove },
     async (request, reply) => {
@@ -194,9 +329,283 @@ export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance
           message: `Unsupported category: ${rawCat}`,
         });
       }
+      const rawPattern = request.query.textilePattern?.trim();
+      if (rawPattern && !VALID_TEXTILE_PATTERNS.has(rawPattern as TextilePattern)) {
+        return reply.status(400).send({
+          code: 'INVALID_TEXTILE_PATTERN',
+          message: `Unsupported textilePattern: ${rawPattern}`,
+        });
+      }
+      const items = await listStudioBases.execute({
+        ...(rawCat ? { category: rawCat as BlankCategory } : {}),
+        ...(request.query.blankFamilyKey?.trim()
+          ? { blankFamilyKey: request.query.blankFamilyKey.trim() }
+          : {}),
+        ...(request.query.view?.trim() ? { view: request.query.view.trim() } : {}),
+        ...(rawPattern ? { textilePattern: rawPattern as TextilePattern } : {}),
+      });
+      return reply.status(200).send({ items });
+    },
+  );
+
+  app.post(
+    '/v1/studio-bases',
+    { preHandler: operatorOrAbove },
+    async (request, reply) => {
+      if (!request.isMultipart()) {
+        return reply.status(400).send({
+          code: 'INVALID_MULTIPART',
+          message: 'Expected multipart/form-data upload.',
+        });
+      }
+
+      let fileBytes: Buffer | null = null;
+      let declaredMimeType: string | undefined;
+      let filename = 'blank';
+      let categoryRaw = '';
+      let view = 'front';
+      let title = '';
+      let blankFamilyKey = '';
+      let textilePatternRaw = '';
+      let tintModeRaw = '';
+      let colorSlug: string | undefined;
+      let printZoneRaw: string | undefined;
+
+      for await (const part of request.parts()) {
+        if (part.type === 'file') {
+          fileBytes = await part.toBuffer();
+          declaredMimeType = part.mimetype;
+          filename = part.filename || 'blank';
+        } else if (typeof part.value === 'string') {
+          const val = part.value.trim();
+          if (part.fieldname === 'category') categoryRaw = val;
+          else if (part.fieldname === 'view' && val) view = val;
+          else if (part.fieldname === 'title') title = val;
+          else if (part.fieldname === 'blankFamilyKey') blankFamilyKey = val;
+          else if (part.fieldname === 'textilePattern') textilePatternRaw = val;
+          else if (part.fieldname === 'tintMode') tintModeRaw = val;
+          else if (part.fieldname === 'colorSlug' && val) colorSlug = val;
+          else if (part.fieldname === 'printZone' && val) printZoneRaw = val;
+        }
+      }
+
+      if (!fileBytes) {
+        return reply.status(400).send({
+          code: 'MISSING_FILE',
+          message: 'Multipart form must include a file field.',
+        });
+      }
+      if (!VALID_CATEGORIES.has(categoryRaw as BlankCategory)) {
+        return reply.status(400).send({
+          code: 'INVALID_CATEGORY',
+          message: `Unsupported category: ${categoryRaw || 'missing'}`,
+        });
+      }
+      if (!VALID_TEXTILE_PATTERNS.has(textilePatternRaw as TextilePattern)) {
+        return reply.status(400).send({
+          code: 'INVALID_TEXTILE_PATTERN',
+          message: `Unsupported textilePattern: ${textilePatternRaw || 'missing'}`,
+        });
+      }
+      if (!VALID_TINT_MODES.has(tintModeRaw as BlankTintMode)) {
+        return reply.status(400).send({
+          code: 'INVALID_TINT_MODE',
+          message: `Unsupported tintMode: ${tintModeRaw || 'missing'}`,
+        });
+      }
+
+      let printZone: StudioPrintZoneDto | undefined;
+      if (printZoneRaw) {
+        try {
+          const parsed = JSON.parse(printZoneRaw) as Partial<StudioPrintZoneDto>;
+          if (
+            typeof parsed.xPx !== 'number' ||
+            typeof parsed.yPx !== 'number' ||
+            typeof parsed.widthPx !== 'number' ||
+            typeof parsed.heightPx !== 'number'
+          ) {
+            throw new Error('Missing numeric printZone fields.');
+          }
+          printZone = {
+            xPx: Math.round(parsed.xPx),
+            yPx: Math.round(parsed.yPx),
+            widthPx: Math.round(parsed.widthPx),
+            heightPx: Math.round(parsed.heightPx),
+            rotationDeg: typeof parsed.rotationDeg === 'number' ? parsed.rotationDeg : 0,
+          };
+        } catch {
+          return reply.status(400).send({
+            code: 'INVALID_PRINT_ZONE',
+            message: 'printZone must be valid JSON with xPx, yPx, widthPx, heightPx.',
+          });
+        }
+      }
+
+      const rawIdem = request.headers['idempotency-key'];
+      const idempotencyKey = typeof rawIdem === 'string' ? rawIdem : undefined;
+
+      const result = await uploadStudioBlankBase.execute({
+        fileBytes,
+        ...(declaredMimeType !== undefined ? { declaredMimeType } : {}),
+        category: categoryRaw as BlankCategory,
+        view,
+        title: title || filename.replace(/\.[^.]+$/, '') || 'Studio Blank Base',
+        blankFamilyKey,
+        textilePattern: textilePatternRaw as TextilePattern,
+        tintMode: tintModeRaw as BlankTintMode,
+        ...(colorSlug !== undefined ? { colorSlug } : {}),
+        ...(printZone !== undefined ? { printZone } : {}),
+        ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
+        createdBy: request.actor?.sub ?? 'unknown',
+      });
+
+      if (!result.ok) {
+        const status =
+          result.error.code === 'IDEMPOTENCY_KEY_CONFLICT'
+            ? 409
+            : result.error.code === 'INVALID_BLANK_BACKGROUND' ||
+                result.error.code === 'INVALID_BLANK_DIMENSIONS'
+              ? 422
+              : 400;
+        return reply.status(status).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+
+      return reply.status(result.value.replayed ? 200 : 201).send(result.value.blankBase);
+    },
+  );
+
+  app.post(
+    '/v1/studio-bases/readiness',
+    { preHandler: viewerOrAbove },
+    async (request, reply) => {
+      const validation = validateBlankFamilyReadinessRequest(request.body ?? {});
+      if (!validation.ok || !validation.data) {
+        return reply.status(400).send({
+          code: 'CONTRACT_VALIDATION_ERROR',
+          message: 'Request body failed BlankFamilyReadinessRequest schema validation.',
+        });
+      }
+      const response = await getStudioBlankReadiness.execute(validation.data);
+      return reply.status(200).send(response);
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/v1/studio-bases/:id',
+    { preHandler: viewerOrAbove },
+    async (request, reply) => {
+      const result = await getStudioBlankBase.execute(request.params.id);
+      if (!result.ok) {
+        return reply.status(404).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+      return reply.status(200).send(result.value);
+    },
+  );
+
+  app.get<{ Params: { id: string }; Querystring: { layer?: string } }>(
+    '/v1/studio-bases/:id/image',
+    { preHandler: viewerOrAbove },
+    async (request, reply) => {
+      const rawLayer = request.query.layer?.trim() || 'base';
+      if (!VALID_BLANK_LAYERS.has(rawLayer as BlankAssetLayer)) {
+        return reply.status(400).send({
+          code: 'INVALID_BLANK_LAYER',
+          message: `Unsupported layer: ${rawLayer}`,
+        });
+      }
+      const result = await getStudioBlankBase.getLayerBinary(
+        request.params.id,
+        rawLayer as BlankAssetLayer,
+      );
+      if (!result.ok) {
+        return reply.status(404).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
       return reply
+        .header('content-type', result.value.object.contentType)
+        .header(
+          'etag',
+          `"${result.value.base.id}-v${result.value.base.calibrationVersion ?? 1}-${rawLayer}"`,
+        )
+        .header('cache-control', 'private, max-age=3600')
         .status(200)
-        .send({ items: listStudioBases.execute(rawCat as BlankCategory | undefined) });
+        .send(Buffer.from(result.value.object.body));
+    },
+  );
+
+  app.patch<{ Params: { id: string } }>(
+    '/v1/studio-bases/:id/calibration',
+    { preHandler: operatorOrAbove },
+    async (request, reply) => {
+      const validation = validateUpdateStudioBlankCalibrationRequest(request.body ?? {});
+      if (!validation.ok || !validation.data) {
+        return reply.status(400).send({
+          code: 'CONTRACT_VALIDATION_ERROR',
+          message: 'Request body failed UpdateStudioBlankCalibrationRequest schema validation.',
+        });
+      }
+      const result = await updateStudioBlankCalibration.execute(
+        request.params.id,
+        validation.data,
+      );
+      if (!result.ok) {
+        const status = result.error.code === 'STUDIO_BLANK_NOT_FOUND' ? 404 : 400;
+        return reply.status(status).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+      return reply.status(200).send(result.value);
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/v1/studio-bases/:id/preview',
+    { preHandler: operatorOrAbove },
+    async (request, reply) => {
+      const validation = validatePreviewStudioBlankRequest(request.body ?? {});
+      if (!validation.ok || !validation.data) {
+        return reply.status(400).send({
+          code: 'CONTRACT_VALIDATION_ERROR',
+          message: 'Request body failed PreviewStudioBlankRequest schema validation.',
+        });
+      }
+      const result = await previewStudioBlankBase.execute(request.params.id, validation.data);
+      if (!result.ok) {
+        const status =
+          result.error.code === 'STUDIO_BLANK_NOT_FOUND' ||
+          result.error.code === 'ARTWORK_PACKAGE_NOT_FOUND'
+            ? 404
+            : 400;
+        return reply.status(status).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+      return reply.status(200).send(result.value);
+    },
+  );
+
+  app.delete<{ Params: { id: string } }>(
+    '/v1/studio-bases/:id',
+    { preHandler: adminOnly },
+    async (request, reply) => {
+      const result = await deleteStudioBlankBase.execute(request.params.id);
+      if (!result.ok) {
+        return reply.status(404).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+      return reply.status(204).send();
     },
   );
 
@@ -458,6 +867,316 @@ export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance
         });
       }
       return reply.status(204).send();
+    },
+  );
+
+  app.post(
+    '/v1/print-specs/parse',
+    { preHandler: operatorOrAbove },
+    async (request, reply) => {
+      if (!request.isMultipart()) {
+        return reply.status(400).send({
+          code: 'INVALID_MULTIPART',
+          message: 'Expected multipart/form-data upload.',
+        });
+      }
+
+      let fileBytes: Buffer | null = null;
+      let declaredMimeType: string | undefined;
+      let filename = 'print-spec';
+      let categoryRaw: string | undefined;
+      let placementRaw: string | undefined;
+
+      for await (const part of request.parts()) {
+        if (part.type === 'file') {
+          fileBytes = await part.toBuffer();
+          declaredMimeType = part.mimetype;
+          filename = part.filename || 'print-spec';
+        } else if (typeof part.value === 'string') {
+          const val = part.value.trim();
+          if (part.fieldname === 'category' && val) categoryRaw = val;
+          else if (part.fieldname === 'placement' && val) placementRaw = val;
+        }
+      }
+
+      if (!fileBytes) {
+        return reply.status(400).send({
+          code: 'MISSING_FILE',
+          message: 'Multipart form must include a file field.',
+        });
+      }
+      if (categoryRaw && !VALID_CATEGORIES.has(categoryRaw as BlankCategory)) {
+        return reply.status(400).send({
+          code: 'INVALID_CATEGORY',
+          message: `Unsupported category: ${categoryRaw}`,
+        });
+      }
+      if (placementRaw && !VALID_PLACEMENTS.has(placementRaw as PrintPlacement)) {
+        return reply.status(400).send({
+          code: 'INVALID_PLACEMENT',
+          message: `Unsupported placement: ${placementRaw}`,
+        });
+      }
+
+      const rawIdem = request.headers['idempotency-key'];
+      const idempotencyKey = typeof rawIdem === 'string' ? rawIdem : undefined;
+
+      const result = await parsePrintSpec.execute({
+        fileBytes,
+        filename,
+        ...(declaredMimeType !== undefined ? { declaredMimeType } : {}),
+        ...(categoryRaw ? { category: categoryRaw as BlankCategory } : {}),
+        ...(placementRaw ? { placementHint: placementRaw as PrintPlacement } : {}),
+        ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
+        createdBy: request.actor?.sub ?? 'unknown',
+      });
+
+      if (!result.ok) {
+        const status =
+          result.error.code === 'IDEMPOTENCY_KEY_CONFLICT'
+            ? 409
+            : result.error.code === 'INVALID_PRINT_SPEC'
+              ? 422
+              : 400;
+        return reply.status(status).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+
+      return reply.status(result.value.replayed ? 200 : 201).send(result.value.document);
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/v1/print-specs/:id',
+    { preHandler: viewerOrAbove },
+    async (request, reply) => {
+      const result = await getPrintSpec.execute(request.params.id);
+      if (!result.ok) {
+        return reply.status(404).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+      return reply.status(200).send(result.value);
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/v1/print-specs/:id/preview',
+    { preHandler: viewerOrAbove },
+    async (request, reply) => {
+      const result = await getPrintSpec.getPreviewBytes(request.params.id);
+      if (!result.ok) {
+        return reply.status(404).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+      return reply
+        .header('content-type', result.value.contentType)
+        .header('etag', result.value.etag)
+        .header('cache-control', 'private, max-age=3600')
+        .status(200)
+        .send(Buffer.from(result.value.bytes));
+    },
+  );
+
+  app.get<{ Querystring: { ids?: string } }>(
+    '/v1/print-specs',
+    { preHandler: viewerOrAbove },
+    async (request, reply) => {
+      const ids = request.query.ids
+        ? request.query.ids
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : undefined;
+      const items = await listPrintSpecs.execute(ids && ids.length > 0 ? { ids } : undefined);
+      return reply.status(200).send({ items });
+    },
+  );
+
+  app.get<{ Querystring: { blankFamilyKey?: string; view?: string; ids?: string } }>(
+    '/v1/reference-photos',
+    { preHandler: viewerOrAbove },
+    async (request, reply) => {
+      const ids = request.query.ids
+        ? request.query.ids
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean)
+        : undefined;
+      const items = await listReferencePhotos.execute({
+        ...(request.query.blankFamilyKey?.trim()
+          ? { blankFamilyKey: request.query.blankFamilyKey.trim() }
+          : {}),
+        ...(request.query.view?.trim() ? { view: request.query.view.trim() } : {}),
+        ...(ids && ids.length > 0 ? { ids } : {}),
+      });
+      return reply.status(200).send({ items });
+    },
+  );
+
+  app.post(
+    '/v1/reference-photos',
+    { preHandler: operatorOrAbove },
+    async (request, reply) => {
+      if (!request.isMultipart()) {
+        return reply.status(400).send({
+          code: 'INVALID_MULTIPART',
+          message: 'Expected multipart/form-data upload.',
+        });
+      }
+
+      let fileBytes: Buffer | null = null;
+      let declaredMimeType: string | undefined;
+      let filename = 'reference-photo';
+      let categoryRaw = '';
+      let view = 'front';
+      let label = '';
+      let blankFamilyKey = '';
+      let notes: string | undefined;
+
+      for await (const part of request.parts()) {
+        if (part.type === 'file') {
+          fileBytes = await part.toBuffer();
+          declaredMimeType = part.mimetype;
+          filename = part.filename || 'reference-photo';
+        } else if (typeof part.value === 'string') {
+          const val = part.value.trim();
+          if (part.fieldname === 'category') categoryRaw = val;
+          else if (part.fieldname === 'view' && val) view = val;
+          else if (part.fieldname === 'label') label = val;
+          else if (part.fieldname === 'blankFamilyKey') blankFamilyKey = val;
+          else if (part.fieldname === 'notes' && val) notes = val;
+        }
+      }
+
+      if (!fileBytes) {
+        return reply.status(400).send({
+          code: 'MISSING_FILE',
+          message: 'Multipart form must include a file field.',
+        });
+      }
+      if (!VALID_CATEGORIES.has(categoryRaw as BlankCategory)) {
+        return reply.status(400).send({
+          code: 'INVALID_CATEGORY',
+          message: `Unsupported category: ${categoryRaw || 'missing'}`,
+        });
+      }
+
+      const rawIdem = request.headers['idempotency-key'];
+      const idempotencyKey = typeof rawIdem === 'string' ? rawIdem : undefined;
+
+      const result = await uploadReferencePhoto.execute({
+        fileBytes,
+        ...(declaredMimeType !== undefined ? { declaredMimeType } : {}),
+        blankFamilyKey,
+        category: categoryRaw as BlankCategory,
+        view,
+        label: label || filename.replace(/\.[^.]+$/, '') || 'Product Reference Photo',
+        ...(notes !== undefined ? { notes } : {}),
+        ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
+        createdBy: request.actor?.sub ?? 'unknown',
+      });
+
+      if (!result.ok) {
+        const status =
+          result.error.code === 'IDEMPOTENCY_KEY_CONFLICT'
+            ? 409
+            : result.error.code === 'INVALID_IMAGE_DIMENSIONS' ||
+                result.error.code === 'UNSUPPORTED_IMAGE_MIME' ||
+                result.error.code === 'IMAGE_TOO_LARGE'
+              ? 422
+              : 400;
+        return reply.status(status).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+
+      return reply.status(result.value.replayed ? 200 : 201).send(result.value.photo);
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/v1/reference-photos/:id',
+    { preHandler: viewerOrAbove },
+    async (request, reply) => {
+      const result = await getReferencePhoto.execute(request.params.id);
+      if (!result.ok) {
+        return reply.status(404).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+      return reply.status(200).send(result.value);
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/v1/reference-photos/:id/image',
+    { preHandler: viewerOrAbove },
+    async (request, reply) => {
+      const result = await getReferencePhoto.getImageBinary(request.params.id);
+      if (!result.ok) {
+        return reply.status(404).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+      return reply
+        .header('content-type', result.value.object.contentType)
+        .header('etag', `"${result.value.photo.contentHash}"`)
+        .header('cache-control', 'private, max-age=3600')
+        .status(200)
+        .send(Buffer.from(result.value.object.body));
+    },
+  );
+
+  app.delete<{ Params: { id: string } }>(
+    '/v1/reference-photos/:id',
+    { preHandler: operatorOrAbove },
+    async (request, reply) => {
+      const result = await deleteReferencePhoto.execute(request.params.id);
+      if (!result.ok) {
+        return reply.status(404).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+      return reply.status(204).send();
+    },
+  );
+
+  app.post(
+    '/v1/mockups/guided-preview',
+    { preHandler: operatorOrAbove },
+    async (request, reply) => {
+      const validation = validateGenerateGuidedMockupPreviewRequest(request.body ?? {});
+      if (!validation.ok || !validation.data) {
+        return reply.status(400).send({
+          code: 'CONTRACT_VALIDATION_ERROR',
+          message: 'Request body failed GenerateGuidedMockupPreviewRequest schema validation.',
+        });
+      }
+
+      const result = await generateGuidedPreview.execute(validation.data);
+      if (!result.ok) {
+        const status =
+          result.error.code === 'ARTWORK_PACKAGE_NOT_FOUND' ||
+          result.error.code === 'REFERENCE_PHOTO_NOT_FOUND'
+            ? 404
+            : 422;
+        return reply.status(status).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+
+      return reply.status(200).send(result.value);
     },
   );
 

@@ -34,6 +34,7 @@ export interface CreateProductOfferInput {
   readonly familyAttributes: Record<string, string>;
   readonly variantAxes: readonly string[];
   readonly variants: readonly OfferVariantSnapshotDto[];
+  readonly productTemplateId?: string | null;
   readonly createdBy: string;
 }
 
@@ -103,6 +104,7 @@ export class ProductOffer {
         pricing: null,
         marginSummary: null,
         creativeBinding: null,
+        productTemplateId: input.productTemplateId ?? null,
         createdBy: input.createdBy.trim() || 'unknown',
         createdAt: now,
         updatedAt: now,
@@ -136,6 +138,7 @@ export class ProductOffer {
         pricing: dto.pricing ? structuredClone(dto.pricing) : null,
         marginSummary,
         creativeBinding: dto.creativeBinding ? structuredClone(dto.creativeBinding) : null,
+        productTemplateId: dto.productTemplateId ?? null,
       }),
     );
   }

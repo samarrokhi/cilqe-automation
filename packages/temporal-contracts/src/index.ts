@@ -13,6 +13,7 @@ export const QUERIES = {
 
 export type MockupRenderTargetType = 'OFFER' | 'BUNDLE_ITEM';
 export type MockupRenderKind = 'STUDIO_2D' | 'AI_LIFESTYLE';
+export type TextilePattern = 'SOLID' | 'HEATHER' | 'GARMENT_DYED' | 'PATTERNED' | 'RIGID';
 export type MockupRenderJobStatus =
   | 'PENDING'
   | 'RUNNING'
@@ -23,6 +24,9 @@ export type MockupRenderJobStatus =
 export interface MockupRenderColorInput {
   readonly colorHex: string;
   readonly label?: string;
+  readonly colorName?: string;
+  readonly colorSlug?: string;
+  readonly textilePattern?: TextilePattern;
 }
 
 export interface MockupRenderWorkflowInput {
@@ -38,6 +42,7 @@ export interface MockupRenderWorkflowInput {
     | 'phone-case'
     | 'pillow'
     | 'uncategorized';
+  readonly blankFamilyKey?: string;
   readonly artworkPackageId: string;
   readonly printProfileId: string;
   readonly placement:
@@ -58,6 +63,13 @@ export interface MockupRenderWorkflowInput {
     | 'gallery-wall-frame'
     | 'urban-streetwear'
   )[];
+  readonly aiHeroColors?: readonly string[];
+  readonly referencePhotoIds?: readonly string[];
+  readonly printSpecIds?: readonly string[];
+  readonly placementNotes?: string;
+  readonly widthInches?: number;
+  readonly heightInches?: number;
+  readonly useGuidedAi?: boolean;
   readonly requestedBy: string;
 }
 
@@ -89,14 +101,24 @@ export interface CreativeStudioActivities {
     targetType: MockupRenderTargetType;
     targetId: string;
     category: MockupRenderWorkflowInput['category'];
+    blankFamilyKey?: string;
     artworkPackageId: string;
     printProfileId: string;
     placement: MockupRenderWorkflowInput['placement'];
     colorHex: string;
+    colorName?: string;
+    colorSlug?: string;
+    textilePattern?: TextilePattern;
     view: string;
     xOffsetPx: number;
     yOffsetPx: number;
     scale: number;
+    referencePhotoIds?: readonly string[];
+    printSpecIds?: readonly string[];
+    placementNotes?: string;
+    widthInches?: number;
+    heightInches?: number;
+    useGuidedAi?: boolean;
   }): Promise<{ mockupAssetId: string }>;
 
   generateAiLifestyleScene(input: {
@@ -104,15 +126,23 @@ export interface CreativeStudioActivities {
     targetType: MockupRenderTargetType;
     targetId: string;
     category: MockupRenderWorkflowInput['category'];
+    blankFamilyKey?: string;
     artworkPackageId: string;
     referenceMockupAssetId: string;
     colorHex: string;
+    colorName?: string;
+    textilePattern?: TextilePattern;
     view: string;
     scenePreset:
       | 'minimal-studio-model'
       | 'cafe-tabletop'
       | 'gallery-wall-frame'
       | 'urban-streetwear';
+    referencePhotoIds?: readonly string[];
+    printSpecIds?: readonly string[];
+    placementNotes?: string;
+    widthInches?: number;
+    heightInches?: number;
   }): Promise<{ mockupAssetId: string }>;
 
   recordMockupJobState(input: {

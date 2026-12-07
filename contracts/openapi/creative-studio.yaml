@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: Creative Studio Service API
-  version: 0.2.0
-  description: Print-profile registry, artwork 300+ DPI pre-flight, content-addressed MinIO/S3 storage, and hybrid 2D + Gemini lifestyle mockup generation.
+  version: 0.5.0
+  description: Print-profile registry, artwork 300+ DPI pre-flight, content-addressed MinIO/S3 storage, product reference photos, print-spec guides, and hybrid 2D + Gemini multimodal mockup generation.
 paths:
   /health:
     get:
@@ -83,13 +83,28 @@ paths:
   /v1/studio-bases:
     get:
       operationId: listStudioBlankBases
-      summary: List curated studio blank bases used for deterministic 2D mockup compositing
+      summary: List studio blank bases (calibrated DB packs and baseline category fallbacks)
       parameters:
         - name: category
           in: query
           required: false
           schema:
             $ref: '#/components/schemas/BlankCategory'
+        - name: blankFamilyKey
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: view
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: textilePattern
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/TextilePattern'
       responses:
         '200':
           description: Studio blank bases
@@ -105,6 +120,304 @@ paths:
                       $ref: '#/components/schemas/StudioBlankBaseDto'
         '401':
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      operationId: createStudioBlankBase
+      summary: Upload and calibrate a photoreal studio blank base photo into a BlankAssetPack
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, category, view, title, blankFamilyKey, textilePattern, tintMode]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                category:
+                  $ref: '#/components/schemas/BlankCategory'
+                view:
+                  type: string
+                title:
+                  type: string
+                blankFamilyKey:
+                  type: string
+                textilePattern:
+                  $ref: '#/components/schemas/TextilePattern'
+                tintMode:
+                  $ref: '#/components/schemas/BlankTintMode'
+                colorSlug:
+                  type: string
+                printZone:
+                  type: string
+                  description: Optional JSON-serialized StudioPrintZoneDto override
+      responses:
+        '201':
+          description: Calibrated and persisted studio blank base
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudioBlankBaseDto'
+        '200':
+          description: Idempotent replay of existing calibrated studio blank base
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudioBlankBaseDto'
+        '400':
+          description: Invalid multipart payload or corrupt image
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Idempotency-Key conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Invalid studio background or dimensions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/studio-bases/readiness:
+    post:
+      operationId: getStudioBlankReadiness
+      summary: Compute blank calibration readiness and per-colorway textile resolutions for product families
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BlankFamilyReadinessRequest'
+      responses:
+        '200':
+          description: Blank readiness summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BlankFamilyReadinessResponseDto'
+        '400':
+          description: Invalid readiness request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/studio-bases/{id}:
+    get:
+      operationId: getStudioBlankBase
+      summary: Get a studio blank base by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Studio blank base details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudioBlankBaseDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      operationId: deleteStudioBlankBase
+      summary: Delete or deactivate a calibrated studio blank base (admin only)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/studio-bases/{id}/image:
+    get:
+      operationId: getStudioBlankBaseImage
+      summary: Stream a layer PNG (base, mask, lighting, displacement) from a calibrated BlankAssetPack
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: layer
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [base, mask, lighting, displacement]
+      responses:
+        '200':
+          description: BlankAssetPack layer PNG binary
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/studio-bases/{id}/calibration:
+    patch:
+      operationId: updateStudioBlankCalibration
+      summary: Update printZone and geometryCalibration for a calibrated studio blank base
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateStudioBlankCalibrationRequest'
+      responses:
+        '200':
+          description: Updated studio blank base
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StudioBlankBaseDto'
+        '400':
+          description: Invalid calibration payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/studio-bases/{id}/preview:
+    post:
+      operationId: previewStudioBlankBase
+      summary: Render an ephemeral swatch and optional artwork preview for calibration verification
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PreviewStudioBlankRequest'
+      responses:
+        '200':
+          description: Rendered ephemeral preview image
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PreviewStudioBlankResponseDto'
+        '400':
+          description: Invalid preview payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Not found
           content:
             application/json:
               schema:
@@ -526,6 +839,418 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /v1/print-specs/parse:
+    post:
+      operationId: parsePrintSpecDocument
+      summary: Upload and automatically parse a supplier print-spec document (PDF/PNG/JPEG/WebP) into physical dimensions and alignment preview
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                category:
+                  $ref: '#/components/schemas/BlankCategory'
+                placement:
+                  $ref: '#/components/schemas/PrintPlacement'
+                file:
+                  type: string
+                  format: binary
+      responses:
+        '201':
+          description: Parsed and persisted PrintSpecDocument
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrintSpecDocumentDto'
+        '200':
+          description: Idempotent replay of existing PrintSpecDocument
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrintSpecDocumentDto'
+        '400':
+          description: Invalid multipart payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Idempotency-Key conflict with different file payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Corrupt, encrypted, or unsupported print-spec document
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/print-specs/{id}:
+    get:
+      operationId: getPrintSpecDocument
+      summary: Get parsed PrintSpecDocument metadata and detected print areas
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: PrintSpecDocument metadata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrintSpecDocumentDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Print spec document not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/print-specs/{id}/preview:
+    get:
+      operationId: getPrintSpecPreview
+      summary: Stream normalized PNG alignment preview for an uploaded PrintSpecDocument
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Alignment overlay PNG image
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Print spec preview not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/print-specs:
+    get:
+      operationId: listPrintSpecs
+      summary: List parsed PrintSpecDocuments optionally filtered by comma-separated IDs
+      parameters:
+        - name: ids
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: PrintSpecDocument list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/PrintSpecDocumentDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/reference-photos:
+    get:
+      operationId: listProductReferencePhotos
+      summary: List product reference photos on any background filtered by family, view, or IDs
+      parameters:
+        - name: blankFamilyKey
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: view
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: ids
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Product reference photos
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ProductReferencePhotoDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      operationId: uploadProductReferencePhoto
+      summary: Upload a product reference photo (any background) for guided AI mockup generation
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, blankFamilyKey, category, view]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                blankFamilyKey:
+                  type: string
+                category:
+                  $ref: '#/components/schemas/BlankCategory'
+                view:
+                  type: string
+                label:
+                  type: string
+                notes:
+                  type: string
+      responses:
+        '201':
+          description: Stored product reference photo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductReferencePhotoDto'
+        '200':
+          description: Idempotent replay of existing product reference photo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductReferencePhotoDto'
+        '400':
+          description: Invalid multipart payload or image
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Idempotency-Key conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Invalid image dimensions or unsupported format
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/reference-photos/{id}:
+    get:
+      operationId: getProductReferencePhoto
+      summary: Get a product reference photo by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Product reference photo metadata
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductReferencePhotoDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    delete:
+      operationId: deleteProductReferencePhoto
+      summary: Delete a product reference photo record
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Deleted
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/reference-photos/{id}/image:
+    get:
+      operationId: getProductReferencePhotoImage
+      summary: Stream original normalized product reference photo binary
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Reference photo image bytes
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+            image/webp:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/mockups/guided-preview:
+    post:
+      operationId: generateGuidedMockupPreview
+      summary: Generate an ephemeral multimodal mockup preview using reference photos, print guides, and artwork
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerateGuidedMockupPreviewRequest'
+      responses:
+        '200':
+          description: Generated guided mockup preview
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GenerateGuidedMockupPreviewResponseDto'
+        '400':
+          description: Invalid guided preview request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Artwork package or reference photo not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Guided mockup generation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 components:
   schemas:
     BlankCategory:
@@ -636,6 +1361,7 @@ components:
           items: { $ref: '#/components/schemas/ArtworkPreflightCheckDto' }
         uploadedBy: { type: string }
         createdAt: { type: string, format: date-time }
+        opaqueBackgroundWarning: { type: boolean }
     PaginatedArtworkPackagesResponseDto:
       type: object
       additionalProperties: false
@@ -648,6 +1374,48 @@ components:
         limit: { type: integer }
         offset: { type: integer }
         hasMore: { type: boolean }
+    TextilePattern:
+      type: string
+      enum: [SOLID, HEATHER, GARMENT_DYED, PATTERNED, RIGID]
+    BlankTintMode:
+      type: string
+      enum: [NONE, RECOLOR, SVG]
+    BlankReadinessStatus:
+      type: string
+      enum: [PHOTOREAL_READY, PARTIAL, SVG_FALLBACK]
+    BlankInkProfile:
+      type: string
+      enum: [LIGHT, DARK, AUTO]
+    BlankAssetPackKeysDto:
+      type: object
+      additionalProperties: false
+      required: [baseImageKey, maskImageKey, displacementMapKey, lightingMapKey]
+      properties:
+        baseImageKey: { type: string }
+        maskImageKey: { type: string }
+        displacementMapKey: { type: string }
+        lightingMapKey: { type: string }
+    BlankGeometryCalibrationDto:
+      type: object
+      additionalProperties: false
+      required:
+        - centerXSlope
+        - centerXIntercept
+        - widthSlope
+        - widthIntercept
+        - refWidthPx
+        - drapeCurveFactor
+        - wrinkleScalePx
+        - inkProfile
+      properties:
+        centerXSlope: { type: number }
+        centerXIntercept: { type: number }
+        widthSlope: { type: number }
+        widthIntercept: { type: number }
+        refWidthPx: { type: number }
+        drapeCurveFactor: { type: number }
+        wrinkleScalePx: { type: number }
+        inkProfile: { $ref: '#/components/schemas/BlankInkProfile' }
     StudioPrintZoneDto:
       type: object
       additionalProperties: false
@@ -669,6 +1437,133 @@ components:
         title: { type: string }
         printZone: { $ref: '#/components/schemas/StudioPrintZoneDto' }
         outputSizePx: { type: integer }
+        blankFamilyKey: { type: [string, 'null'] }
+        textilePattern: { $ref: '#/components/schemas/TextilePattern' }
+        colorSlug: { type: [string, 'null'] }
+        tintMode: { $ref: '#/components/schemas/BlankTintMode' }
+        assetPackKeys:
+          oneOf:
+            - $ref: '#/components/schemas/BlankAssetPackKeysDto'
+            - type: 'null'
+        geometryCalibration:
+          oneOf:
+            - $ref: '#/components/schemas/BlankGeometryCalibrationDto'
+            - type: 'null'
+        calibrationVersion: { type: integer }
+        isActive: { type: boolean }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    UpdateStudioBlankCalibrationRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        title: { type: string }
+        textilePattern: { $ref: '#/components/schemas/TextilePattern' }
+        colorSlug: { type: [string, 'null'] }
+        tintMode: { $ref: '#/components/schemas/BlankTintMode' }
+        printZone: { $ref: '#/components/schemas/StudioPrintZoneDto' }
+        geometryCalibration: { $ref: '#/components/schemas/BlankGeometryCalibrationDto' }
+    PreviewStudioBlankRequest:
+      type: object
+      additionalProperties: false
+      required: [colorHex]
+      properties:
+        colorHex: { type: string }
+        artworkPackageId: { type: string }
+        xOffsetPx: { type: integer }
+        yOffsetPx: { type: integer }
+        scale: { type: number }
+        printZone: { $ref: '#/components/schemas/StudioPrintZoneDto' }
+        geometryCalibration: { $ref: '#/components/schemas/BlankGeometryCalibrationDto' }
+    PreviewStudioBlankResponseDto:
+      type: object
+      additionalProperties: false
+      required: [previewBase64, mimeType, widthPx, heightPx, resolvedTintMode]
+      properties:
+        previewBase64: { type: string }
+        mimeType: { type: string, enum: [image/webp, image/png] }
+        widthPx: { type: integer }
+        heightPx: { type: integer }
+        resolvedTintMode: { $ref: '#/components/schemas/BlankTintMode' }
+        warning: { type: [string, 'null'] }
+    BlankReadinessColorInputDto:
+      type: object
+      additionalProperties: false
+      required: [colorHex]
+      properties:
+        colorHex: { type: string }
+        colorName: { type: string }
+        colorSlug: { type: string }
+        fabricType: { type: string }
+        textilePattern: { $ref: '#/components/schemas/TextilePattern' }
+    BlankFamilyReadinessInputDto:
+      type: object
+      additionalProperties: false
+      required: [blankFamilyKey, category]
+      properties:
+        blankFamilyKey: { type: string }
+        category: { $ref: '#/components/schemas/BlankCategory' }
+        views:
+          type: array
+          items: { type: string }
+        colors:
+          type: array
+          items: { $ref: '#/components/schemas/BlankReadinessColorInputDto' }
+    BlankFamilyReadinessRequest:
+      type: object
+      additionalProperties: false
+      required: [families]
+      properties:
+        families:
+          type: array
+          items: { $ref: '#/components/schemas/BlankFamilyReadinessInputDto' }
+    BlankColorwayResolutionDto:
+      type: object
+      additionalProperties: false
+      required: [colorHex, inferredPattern, resolvedTier, missingPatternOverride]
+      properties:
+        colorHex: { type: string }
+        colorName: { type: string }
+        colorSlug: { type: string }
+        inferredPattern: { $ref: '#/components/schemas/TextilePattern' }
+        resolvedTier: { $ref: '#/components/schemas/BlankTintMode' }
+        resolvedBaseId: { type: [string, 'null'] }
+        missingPatternOverride: { type: boolean }
+    BlankFamilyReadinessItemDto:
+      type: object
+      additionalProperties: false
+      required:
+        - blankFamilyKey
+        - category
+        - status
+        - calibratedViews
+        - calibratedPatterns
+        - missingPatternColorSlugs
+        - colorResolutions
+      properties:
+        blankFamilyKey: { type: string }
+        category: { $ref: '#/components/schemas/BlankCategory' }
+        status: { $ref: '#/components/schemas/BlankReadinessStatus' }
+        calibratedViews:
+          type: array
+          items: { type: string }
+        calibratedPatterns:
+          type: array
+          items: { $ref: '#/components/schemas/TextilePattern' }
+        missingPatternColorSlugs:
+          type: array
+          items: { type: string }
+        colorResolutions:
+          type: array
+          items: { $ref: '#/components/schemas/BlankColorwayResolutionDto' }
+    BlankFamilyReadinessResponseDto:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/BlankFamilyReadinessItemDto' }
     MockupKind:
       type: string
       enum: [STUDIO_2D, AI_LIFESTYLE]
@@ -727,6 +1622,9 @@ components:
       properties:
         colorHex: { type: string }
         label: { type: string }
+        colorName: { type: string }
+        colorSlug: { type: string }
+        textilePattern: { $ref: '#/components/schemas/TextilePattern' }
     CreateMockupRenderJobRequest:
       type: object
       additionalProperties: false
@@ -735,6 +1633,7 @@ components:
         targetType: { $ref: '#/components/schemas/MockupRenderTargetType' }
         targetId: { type: string }
         category: { $ref: '#/components/schemas/BlankCategory' }
+        blankFamilyKey: { type: [string, 'null'] }
         artworkPackageId: { type: string }
         printProfileId: { type: string }
         placement: { $ref: '#/components/schemas/PrintPlacement' }
@@ -750,7 +1649,18 @@ components:
         aiScenePresets:
           type: array
           items: { $ref: '#/components/schemas/MockupScenePreset' }
+        aiHeroColors:
+          type: array
+          items: { type: string }
         printProfile: { $ref: '#/components/schemas/PrintProfileDto' }
+        referencePhotoIds:
+          type: array
+          items: { type: string }
+        printSpecIds:
+          type: array
+          items: { type: string }
+        placementNotes: { type: [string, 'null'] }
+        useGuidedAi: { type: boolean }
     MockupRenderJobDto:
       type: object
       additionalProperties: false
@@ -774,3 +1684,150 @@ components:
       properties:
         code: { type: string }
         message: { type: string }
+    PrintSpecParseConfidence:
+      type: string
+      enum: [HIGH, MEDIUM, LOW]
+    PrintSpecExtractedAreaDto:
+      type: object
+      additionalProperties: false
+      required:
+        - placement
+        - widthInches
+        - heightInches
+        - widthCm
+        - heightCm
+        - requiredWidthPx
+        - requiredHeightPx
+        - minDpi
+        - confidence
+      properties:
+        placement: { $ref: '#/components/schemas/PrintPlacement' }
+        label: { type: string }
+        widthInches: { type: number }
+        heightInches: { type: number }
+        widthCm: { type: number }
+        heightCm: { type: number }
+        requiredWidthPx: { type: integer }
+        requiredHeightPx: { type: integer }
+        minDpi: { type: integer }
+        confidence: { $ref: '#/components/schemas/PrintSpecParseConfidence' }
+    PrintSpecDocumentDto:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - contentHash
+        - sourceFilename
+        - sourceMimeType
+        - pageCount
+        - previewStorageKey
+        - previewUrl
+        - detectedAreas
+        - confidence
+        - parserNotes
+        - createdBy
+        - createdAt
+      properties:
+        id: { type: string }
+        contentHash: { type: string }
+        sourceFilename: { type: string }
+        sourceMimeType: { type: string }
+        pageCount: { type: integer }
+        previewStorageKey: { type: string }
+        previewUrl: { type: string }
+        detectedAreas:
+          type: array
+          items: { $ref: '#/components/schemas/PrintSpecExtractedAreaDto' }
+        confidence: { $ref: '#/components/schemas/PrintSpecParseConfidence' }
+        parserNotes:
+          type: array
+          items: { type: string }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+    ProductReferencePhotoDto:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - blankFamilyKey
+        - category
+        - view
+        - label
+        - contentHash
+        - storageKey
+        - mimeType
+        - widthPx
+        - heightPx
+        - imageUrl
+        - createdBy
+        - createdAt
+      properties:
+        id: { type: string }
+        blankFamilyKey: { type: string }
+        category: { $ref: '#/components/schemas/BlankCategory' }
+        view: { type: string }
+        label: { type: string }
+        notes: { type: [string, 'null'] }
+        contentHash: { type: string }
+        storageKey: { type: string }
+        mimeType: { type: string, enum: [image/png, image/jpeg, image/webp] }
+        widthPx: { type: integer }
+        heightPx: { type: integer }
+        imageUrl: { type: string }
+        createdBy: { type: string }
+        createdAt: { type: string, format: date-time }
+    GenerateGuidedMockupPreviewRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - category
+        - view
+        - placement
+        - artworkPackageId
+        - referencePhotoIds
+      properties:
+        category: { $ref: '#/components/schemas/BlankCategory' }
+        view: { type: string }
+        placement: { $ref: '#/components/schemas/PrintPlacement' }
+        artworkPackageId: { type: string }
+        referencePhotoIds:
+          type: array
+          items: { type: string }
+        printSpecIds:
+          type: array
+          items: { type: string }
+        widthInches: { type: number }
+        heightInches: { type: number }
+        placementNotes: { type: [string, 'null'] }
+        colorHex: { type: string }
+        colorName: { type: string }
+        textilePattern: { $ref: '#/components/schemas/TextilePattern' }
+        scenePreset:
+          oneOf:
+            - $ref: '#/components/schemas/MockupScenePreset'
+            - type: 'null'
+        customPrompt: { type: string }
+    GenerateGuidedMockupPreviewResponseDto:
+      type: object
+      additionalProperties: false
+      required:
+        - previewBase64
+        - mimeType
+        - widthPx
+        - heightPx
+        - view
+        - placement
+        - referencePhotoCount
+        - printGuideCount
+        - engine
+      properties:
+        previewBase64: { type: string }
+        mimeType: { type: string, enum: [image/webp, image/png] }
+        widthPx: { type: integer }
+        heightPx: { type: integer }
+        view: { type: string }
+        placement: { $ref: '#/components/schemas/PrintPlacement' }
+        referencePhotoCount: { type: integer }
+        printGuideCount: { type: integer }
+        engine: { type: string, enum: [GEMINI_MULTIMODAL, GEMINI_MOCK] }
+        notes: { type: [string, 'null'] }

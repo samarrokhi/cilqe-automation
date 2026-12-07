@@ -35,14 +35,14 @@ export function AppHeader({ user }: AppHeaderProps) {
             <Link href="/" className="text-slate-300 transition hover:text-white">
               Overview
             </Link>
-            <Link href="/raw-products" className="text-slate-300 transition hover:text-white">
-              Raw Products
+            <Link href="/product-templates" className="text-slate-300 transition hover:text-white">
+              Product Templates
+            </Link>
+            <Link href="/studio" className="text-slate-300 transition hover:text-white">
+              Artwork Library
             </Link>
             <Link href="/offers" className="text-slate-300 transition hover:text-white">
               Offers &amp; Bundles
-            </Link>
-            <Link href="/studio" className="text-slate-300 transition hover:text-white">
-              Creative Studio
             </Link>
             {isAdmin && (
               <Link href="/admin/users" className="text-slate-300 transition hover:text-white">

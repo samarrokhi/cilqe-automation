@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: Supplier Catalog Service API
-  version: 0.5.0
-  description: Live supplier catalog discovery, family-paginated search, family variant loading, and chunked per-SKU pricing.
+  version: 0.6.0
+  description: Live supplier catalog discovery, family-paginated search, family variant loading, print-zone discovery, and chunked per-SKU pricing.
 paths:
   /health:
     get:
@@ -225,6 +225,52 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /v1/providers/{provider}/catalogs/{catalogUid}/print-zones:
+    post:
+      operationId: getProviderCatalogFamilyPrintZones
+      summary: Discover all print zones supported by the supplier for a product blank family
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProviderId'
+        - name: catalogUid
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CatalogFamilyPrintZonesRequest'
+      responses:
+        '200':
+          description: Available supplier print zones for the product family
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CatalogFamilyPrintZonesResponseDto'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Catalog or family not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
   /v1/providers/{provider}/prices:
     post:
       operationId: getProviderVariantPrices
@@ -280,6 +326,9 @@ components:
     BlankCategory:
       type: string
       enum: [mug, t-shirt, hoodie, poster, tote, phone-case, pillow, uncategorized]
+    PrintPlacement:
+      type: string
+      enum: [default, back, sleeve_left, sleeve_right, neck_outer, neck_inner]
     ErrorResponse:
       type: object
       required:
@@ -752,3 +801,54 @@ components:
           type: array
           items:
             type: string
+    SupplierPrintZoneDto:
+      type: object
+      additionalProperties: false
+      required: [placement, view, label, sourceCodes, includedInSelectedFamily]
+      properties:
+        placement:
+          $ref: '#/components/schemas/PrintPlacement'
+        view:
+          type: string
+        label:
+          type: string
+        sourceCodes:
+          type: array
+          items:
+            type: string
+        includedInSelectedFamily:
+          type: boolean
+        widthInches:
+          type: number
+        heightInches:
+          type: number
+        minDpi:
+          type: integer
+    CatalogFamilyPrintZonesRequest:
+      type: object
+      additionalProperties: false
+      required: [familyKey]
+      properties:
+        familyKey:
+          type: string
+        familyAttributes:
+          type: object
+          additionalProperties:
+            type: string
+        sampleProductUid:
+          type: string
+    CatalogFamilyPrintZonesResponseDto:
+      type: object
+      additionalProperties: false
+      required: [provider, catalogUid, familyKey, zones]
+      properties:
+        provider:
+          $ref: '#/components/schemas/ProviderId'
+        catalogUid:
+          type: string
+        familyKey:
+          type: string
+        zones:
+          type: array
+          items:
+            $ref: '#/components/schemas/SupplierPrintZoneDto'

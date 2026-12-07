@@ -86,6 +86,109 @@ describe('mockupRenderWorkflow determinism & orchestration', () => {
       expect.objectContaining({ jobId: 'job-partial', status: 'PARTIAL_SUCCESS' }),
     );
 
+    // Verify blankFamilyKey, textile metadata, and aiHeroColors propagation
+    renderStudioComposite.mockClear();
+    generateAiLifestyleScene.mockClear();
+    const heroResult = await mockupRenderWorkflow({
+      jobId: 'job-hero',
+      targetType: 'OFFER',
+      targetId: 'offer-hero',
+      category: 't-shirt',
+      blankFamilyKey: 'gelato-sttu200',
+      artworkPackageId: 'art-1',
+      printProfileId: 't-shirt-front',
+      placement: 'default',
+      colors: [
+        {
+          colorHex: '#25282A',
+          colorName: 'Black',
+          colorSlug: 'black',
+          textilePattern: 'SOLID',
+        },
+        {
+          colorHex: '#8D9089',
+          colorName: 'Heather Grey',
+          colorSlug: 'heather-grey',
+          textilePattern: 'HEATHER',
+        },
+      ],
+      views: ['front'],
+      xOffsetPx: 0,
+      yOffsetPx: 0,
+      scale: 1,
+      aiScenePresets: ['minimal-studio-model', 'cafe-tabletop'],
+      aiHeroColors: ['#8D9089'],
+      requestedBy: 'op-1',
+    });
+
+    expect(heroResult.status).toBe('COMPLETED');
+    expect(renderStudioComposite).toHaveBeenCalledWith(
+      expect.objectContaining({
+        blankFamilyKey: 'gelato-sttu200',
+        colorHex: '#8D9089',
+        colorName: 'Heather Grey',
+        colorSlug: 'heather-grey',
+        textilePattern: 'HEATHER',
+      }),
+    );
+    expect(generateAiLifestyleScene).toHaveBeenCalledWith(
+      expect.objectContaining({
+        referenceMockupAssetId: 'studio-#8D9089',
+        colorHex: '#8D9089',
+        colorName: 'Heather Grey',
+        textilePattern: 'HEATHER',
+        scenePreset: 'minimal-studio-model',
+      }),
+    );
+
+    // Verify Spec 008 guided AI inputs propagation
+    renderStudioComposite.mockClear();
+    generateAiLifestyleScene.mockClear();
+    const guidedResult = await mockupRenderWorkflow({
+      jobId: 'job-guided',
+      targetType: 'OFFER',
+      targetId: 'offer-guided',
+      category: 't-shirt',
+      blankFamilyKey: 'gelato-sttu200',
+      artworkPackageId: 'art-1',
+      printProfileId: 't-shirt-front',
+      placement: 'default',
+      colors: [{ colorHex: '#18181B', colorName: 'Black' }],
+      views: ['front'],
+      xOffsetPx: 0,
+      yOffsetPx: 0,
+      scale: 1,
+      aiScenePresets: ['minimal-studio-model'],
+      referencePhotoIds: ['photo-1', 'photo-2'],
+      printSpecIds: ['spec-1'],
+      placementNotes: '3 inches below collar',
+      widthInches: 12,
+      heightInches: 16,
+      useGuidedAi: true,
+      requestedBy: 'op-1',
+    });
+    expect(guidedResult.status).toBe('COMPLETED');
+    expect(renderStudioComposite).toHaveBeenCalledWith(
+      expect.objectContaining({
+        referencePhotoIds: ['photo-1', 'photo-2'],
+        printSpecIds: ['spec-1'],
+        placementNotes: '3 inches below collar',
+        widthInches: 12,
+        heightInches: 16,
+        useGuidedAi: true,
+      }),
+    );
+    expect(generateAiLifestyleScene).toHaveBeenCalledWith(
+      expect.objectContaining({
+        blankFamilyKey: 'gelato-sttu200',
+        referencePhotoIds: ['photo-1', 'photo-2'],
+        printSpecIds: ['spec-1'],
+        placementNotes: '3 inches below collar',
+        widthInches: 12,
+        heightInches: 16,
+      }),
+    );
+
     vi.doUnmock('@temporalio/workflow');
   });
 });

@@ -52,6 +52,31 @@ export default async function RawProductsPage({
           </p>
         </header>
 
+        <div
+          data-testid="legacy-wizard-banner"
+          className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-700/50 bg-emerald-950/30 px-4 py-2.5 text-xs text-emerald-200"
+        >
+          <span>
+            Supplier browsing is now built directly into Step 1 of the guided{' '}
+            <strong>Cilqe Product Template Wizard</strong> (product details, size guide &amp;
+            print-zone calibration in one flow).
+          </span>
+          <div className="flex items-center gap-3">
+            <Link
+              href="/product-templates"
+              className="font-semibold text-emerald-300 underline hover:text-emerald-100"
+            >
+              Open Product Templates &rarr;
+            </Link>
+            <Link
+              href="/product-templates/new"
+              className="rounded bg-emerald-600 px-2.5 py-1 font-semibold text-white hover:bg-emerald-500"
+            >
+              Start New Template Wizard &rarr;
+            </Link>
+          </div>
+        </div>
+
         <RawProductsClient
           initialCountry={initialCountry}
           initialCurrency={initialCurrency}

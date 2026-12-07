@@ -3,6 +3,9 @@
 import type {
   ArtworkPackageDto,
   BlankCategory,
+  BlankFamilyReadinessItemDto,
+  BlankFamilyReadinessResponseDto,
+  CilqeProductTemplateDto,
   MockupAssetDto,
   MockupRenderJobDto,
   MockupScenePreset,
@@ -18,6 +21,7 @@ import { resolveSwatchHex } from '@/components/ProductFamilyVisual';
 
 export interface OfferDetailClientProps {
   readonly initialOffer: ProductOfferDto;
+  readonly initialTemplate?: CilqeProductTemplateDto | null;
   readonly userRoles: readonly Role[];
 }
 
@@ -55,6 +59,7 @@ function inferCategoryFromOffer(offer: ProductOfferDto): BlankCategory {
 
 export function OfferDetailClient({
   initialOffer,
+  initialTemplate = null,
   userRoles,
 }: OfferDetailClientProps) {
   const router = useRouter();
@@ -119,6 +124,8 @@ export function OfferDetailClient({
     initialOffer.creativeBinding?.placements[0]?.scale ?? 1.0,
   );
   const [selectedAiPresets, setSelectedAiPresets] = useState<MockupScenePreset[]>([]);
+  const [selectedAiHeroColors, setSelectedAiHeroColors] = useState<string[]>([]);
+  const [blankReadiness, setBlankReadiness] = useState<BlankFamilyReadinessItemDto | null>(null);
   const [primaryMockupId, setPrimaryMockupId] = useState<string | null>(
     initialOffer.creativeBinding?.primaryMockupAssetId ?? null,
   );
@@ -127,14 +134,31 @@ export function OfferDetailClient({
   const category = useMemo(() => inferCategoryFromOffer(offer), [offer]);
 
   const uniqueColors = useMemo(() => {
-    const map = new Map<string, string>();
+    const map = new Map<
+      string,
+      { colorHex: string; label: string; colorName: string; colorSlug: string }
+    >();
     for (const v of offer.variants) {
       const hex = resolveSwatchHex(v.title, v.colorHex);
+      const colorName =
+        v.options?.GarmentColor ??
+        v.options?.Color ??
+        v.title.split('/')[0]?.trim() ??
+        v.title;
+      const colorSlug = colorName
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/^-+|-+$/g, '');
       if (!map.has(hex)) {
-        map.set(hex, v.title);
+        map.set(hex, {
+          colorHex: hex,
+          label: v.title,
+          colorName,
+          ...(colorSlug ? { colorSlug } : { colorSlug: hex.slice(1).toLowerCase() }),
+        });
       }
     }
-    return [...map.entries()].map(([colorHex, label]) => ({ colorHex, label }));
+    return [...map.values()];
   }, [offer.variants]);
 
   const activeProfile = useMemo(
@@ -228,6 +252,34 @@ export function OfferDetailClient({
           setPrimaryMockupId((prev) => prev || firstMockupId);
         }
       }
+
+      const fabricType =
+        offer.familyAttributes['Primary fabric type'] ??
+        offer.familyAttributes['Primaryfabrictype'];
+      const readinessRes = await fetch('/api/creative/studio-bases/readiness', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          families: [
+            {
+              blankFamilyKey: offer.externalFamilyKey,
+              category,
+              views: ['front'],
+              colors: uniqueColors.map((c) => ({
+                colorHex: c.colorHex,
+                colorName: c.colorName,
+                colorSlug: c.colorSlug,
+                ...(fabricType ? { fabricType } : {}),
+              })),
+            },
+          ],
+        }),
+        cache: 'no-store',
+      }).catch(() => null);
+      if (active && readinessRes?.ok) {
+        const rData = (await readinessRes.json()) as BlankFamilyReadinessResponseDto;
+        setBlankReadiness(rData.items[0] ?? null);
+      }
     }
     void loadCreativeData();
     return () => {
@@ -237,10 +289,12 @@ export function OfferDetailClient({
     category,
     offer.id,
     offer.catalogUid,
+    offer.externalFamilyKey,
     offer.familyName,
     offer.printPlacementLabel,
     offer.familyAttributes,
     offer.variants,
+    uniqueColors,
   ]);
 
   const liveDetailHref =
@@ -400,6 +454,24 @@ export function OfferDetailClient({
     setFeedback(null);
 
     try {
+      const matchedZone =
+        initialTemplate?.printZones.find((pz) => pz.placement === activeProfile.placement) ??
+        initialTemplate?.printZones[0];
+      const guidedPhotoIds = [
+        ...new Set([
+          ...(matchedZone?.referencePhotoIds ?? []),
+          ...(initialTemplate?.referencePhotoIds ?? []),
+        ]),
+      ];
+      const guidedSpecIds = [
+        ...new Set([
+          ...(matchedZone?.printSpecIds ?? []),
+          ...(matchedZone?.printSpecId ? [matchedZone.printSpecId] : []),
+          ...(initialTemplate?.printSpecIds ?? []),
+        ]),
+      ];
+      const guidedNotes = matchedZone?.placementNotes ?? null;
+
       const res = await fetch('/api/creative/mockup-jobs', {
         method: 'POST',
         headers: {
@@ -410,15 +482,38 @@ export function OfferDetailClient({
           targetType: 'OFFER',
           targetId: offer.id,
           category,
+          blankFamilyKey: offer.externalFamilyKey,
           artworkPackageId: selectedArtworkId,
           printProfileId: activeProfile.id,
           printProfile: activeProfile,
           placement: activeProfile.placement,
-          colors: uniqueColors.slice(0, 12),
+          ...(guidedPhotoIds.length > 0
+            ? {
+                referencePhotoIds: guidedPhotoIds.slice(0, 12),
+                printSpecIds: guidedSpecIds.slice(0, 8),
+                placementNotes: guidedNotes,
+                useGuidedAi: true,
+              }
+            : {}),
+          colors: uniqueColors.slice(0, 12).map((c) => {
+            const resolved = blankReadiness?.colorResolutions.find(
+              (r) => r.colorHex.toLowerCase() === c.colorHex.toLowerCase(),
+            );
+            return {
+              colorHex: c.colorHex,
+              label: c.label,
+              colorName: c.colorName,
+              colorSlug: c.colorSlug,
+              ...(resolved ? { textilePattern: resolved.inferredPattern } : {}),
+            };
+          }),
           xOffsetPx,
           yOffsetPx,
           scale,
           aiScenePresets: selectedAiPresets,
+          ...(selectedAiPresets.length > 0 && selectedAiHeroColors.length > 0
+            ? { aiHeroColors: selectedAiHeroColors }
+            : {}),
         }),
       });
 
@@ -597,6 +692,24 @@ export function OfferDetailClient({
             >
               {offer.status}
             </span>
+            {offer.productTemplateId ? (
+              <Link
+                href={`/product-templates/${encodeURIComponent(offer.productTemplateId)}`}
+                data-testid="offer-template-badge"
+                className="rounded-full border border-sky-500/40 bg-sky-500/10 px-2.5 py-0.5 text-xs font-medium text-sky-300 hover:border-sky-400 hover:text-sky-200"
+              >
+                From Template ↗
+              </Link>
+            ) : null}
+            {(initialTemplate?.referencePhotoIds?.length ?? 0) > 0 ? (
+              <span
+                data-testid="offer-guided-ai-badge"
+                className="rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-300"
+              >
+                Guided AI Ready &middot; {initialTemplate?.referencePhotoIds?.length ?? 0} photo(s) &middot;{' '}
+                {initialTemplate?.printSpecIds?.length ?? 0} guide(s)
+              </span>
+            ) : null}
           </div>
           <p className="mt-1 text-xs text-slate-400">
             {offer.familyName} &bull; {offer.provider.toUpperCase()} &bull;{' '}
@@ -1009,6 +1122,129 @@ export function OfferDetailClient({
             );
           })}
         </div>
+
+        {selectedAiPresets.length > 0 && uniqueColors.length > 0 ? (
+          <div
+            data-testid="ai-hero-colors-picker"
+            className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs"
+          >
+            <span className="text-slate-400">Hero Colorways for AI Scenes (max 2):</span>
+            {uniqueColors.slice(0, 12).map((c) => {
+              const selected = selectedAiHeroColors.includes(c.colorHex);
+              return (
+                <button
+                  key={c.colorHex}
+                  type="button"
+                  disabled={!canOperate}
+                  onClick={() => {
+                    setSelectedAiHeroColors((prev) =>
+                      prev.includes(c.colorHex)
+                        ? prev.filter((h) => h !== c.colorHex)
+                        : prev.length < 2
+                          ? [...prev, c.colorHex]
+                          : [prev[1]!, c.colorHex],
+                    );
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] ${
+                    selected
+                      ? 'border-emerald-400 bg-emerald-950/60 text-emerald-200'
+                      : 'border-slate-700 bg-slate-900 text-slate-300'
+                  }`}
+                >
+                  <span
+                    className="h-2.5 w-2.5 rounded-full border border-slate-600"
+                    style={{ backgroundColor: c.colorHex }}
+                  />
+                  <span>{c.colorName}</span>
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+
+        {blankReadiness ? (
+          <div
+            data-testid="offer-textile-readiness"
+            className="mt-3 space-y-2 rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-slate-200">Blank Textile Readiness:</span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                    blankReadiness.status === 'PHOTOREAL_READY'
+                      ? 'bg-emerald-500/15 text-emerald-300'
+                      : blankReadiness.status === 'PARTIAL'
+                        ? 'bg-amber-500/15 text-amber-300'
+                        : 'bg-slate-800 text-slate-400'
+                  }`}
+                >
+                  {blankReadiness.status === 'PHOTOREAL_READY'
+                    ? 'Photoreal Ready'
+                    : blankReadiness.status === 'PARTIAL'
+                      ? 'Partial'
+                      : 'SVG Fallback'}
+                </span>
+              </div>
+              <Link
+                href={`/studio/blanks?blankFamilyKey=${encodeURIComponent(offer.externalFamilyKey)}&category=${encodeURIComponent(category)}&title=${encodeURIComponent(offer.familyName)}`}
+                className="text-[11px] font-medium text-emerald-300 hover:underline"
+              >
+                Calibrate Blank &rarr;
+              </Link>
+            </div>
+
+            {blankReadiness.colorResolutions.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5">
+                {blankReadiness.colorResolutions.map((cr) => (
+                  <span
+                    key={`${cr.colorHex}-${cr.colorSlug ?? cr.colorName ?? ''}`}
+                    className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] ${
+                      cr.missingPatternOverride
+                        ? 'border-amber-500/50 bg-amber-950/40 text-amber-200'
+                        : 'border-slate-800 bg-slate-900 text-slate-300'
+                    }`}
+                  >
+                    <span
+                      className="h-2 w-2 rounded-full"
+                      style={{ backgroundColor: cr.colorHex }}
+                    />
+                    <span>{cr.colorName ?? cr.colorHex}</span>
+                    <span className="text-slate-500">
+                      ({cr.inferredPattern} &rarr; {cr.resolvedTier})
+                    </span>
+                  </span>
+                ))}
+              </div>
+            ) : null}
+
+            {blankReadiness.missingPatternColorSlugs.length > 0 ? (
+              <div
+                data-testid="missing-pattern-warning"
+                className="flex flex-wrap items-center justify-between gap-2 rounded border border-amber-600/60 bg-amber-950/40 px-3 py-2 text-[11px] text-amber-200"
+              >
+                <span>
+                  Patterned colorway(s) missing exact photo:{' '}
+                  <strong>{blankReadiness.missingPatternColorSlugs.join(', ')}</strong>. Upload an
+                  exact blank photo to avoid SVG fallback.
+                </span>
+                <Link
+                  href={`/studio/blanks?blankFamilyKey=${encodeURIComponent(offer.externalFamilyKey)}&category=${encodeURIComponent(category)}&textilePattern=PATTERNED&tintMode=NONE&colorSlug=${encodeURIComponent(blankReadiness.missingPatternColorSlugs[0] ?? '')}`}
+                  className="font-semibold text-amber-300 underline hover:text-amber-100"
+                >
+                  Upload Exact Photo &rarr;
+                </Link>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        {selectedArtwork?.opaqueBackgroundWarning && activeProfile?.requireAlpha ? (
+          <div className="mt-3 rounded-lg border border-amber-600/50 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
+            Heads up: this artwork has &gt;95% opaque pixels. On light or patterned DTG garments
+            it will print as a full rectangular box unless background transparency is added.
+          </div>
+        ) : null}
 
         {canOperate ? (
           <div className="mt-4 flex flex-wrap gap-3">

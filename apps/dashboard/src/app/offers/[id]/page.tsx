@@ -1,4 +1,4 @@
-import type { ProductOfferDto } from '@cilqe/generated-types';
+import type { CilqeProductTemplateDto, ProductOfferDto } from '@cilqe/generated-types';
 import { cookies } from 'next/headers';
 import { notFound, redirect } from 'next/navigation';
 import { AppHeader } from '@/components/AppHeader';
@@ -46,11 +46,29 @@ export default async function OfferDetailPage({
 
   const offer = (await res.json()) as ProductOfferDto;
 
+  let initialTemplate: CilqeProductTemplateDto | null = null;
+  if (offer.productTemplateId) {
+    const tplRes = await fetch(
+      `${getMerchandisingServiceUrl()}/v1/product-templates/${encodeURIComponent(offer.productTemplateId)}`,
+      {
+        headers: { authorization: `Bearer ${exchanged.token}` },
+        cache: 'no-store',
+      },
+    ).catch(() => null);
+    if (tplRes?.ok) {
+      initialTemplate = (await tplRes.json()) as CilqeProductTemplateDto;
+    }
+  }
+
   return (
     <>
       <AppHeader user={session.user} />
       <main className="mx-auto max-w-6xl px-6 py-10">
-        <OfferDetailClient initialOffer={offer} userRoles={session.user.roles} />
+        <OfferDetailClient
+          initialOffer={offer}
+          initialTemplate={initialTemplate}
+          userRoles={session.user.roles}
+        />
       </main>
     </>
   );

@@ -1,7 +1,21 @@
-import type { OfferVariantSnapshotDto } from '@cilqe/generated-types';
+import type { OfferVariantSnapshotDto, TemplateVariantSnapshotDto } from '@cilqe/generated-types';
 import { describe, expect, it } from 'vitest';
 import { ProductBundle } from '../entities/product-bundle.js';
 import { ProductOffer } from '../entities/product-offer.js';
+import { CilqeProductTemplate } from '../entities/product-template.js';
+
+function makeTemplateVariant(uid: string): TemplateVariantSnapshotDto {
+  return {
+    externalProductUid: uid,
+    title: `Black / ${uid}`,
+    options: { GarmentColor: 'black', GarmentSize: uid },
+    colorHex: '#111111',
+    weightGrams: 180,
+    dimensions: [],
+    supportedCountries: ['DE', 'US'],
+    notSupportedCountries: [],
+  };
+}
 
 function makeVariant(uid: string, cents = 1200, currency = 'EUR'): OfferVariantSnapshotDto {
   return {
@@ -315,5 +329,113 @@ describe('Merchandising Domain Aggregates', () => {
     });
     expect(bundle.transitionStatus('READY_FOR_REVIEW').ok).toBe(true);
     expect(bundle.status).toBe('READY_FOR_REVIEW');
+  });
+
+  it('supports DRAFT leniency and enforces calibrated photoreal blank photos on ACTIVE publish (AC-04, AC-05)', () => {
+    const draftRes = CilqeProductTemplate.create({
+      title: 'Heavyweight Crew Tee',
+      provider: 'gelato',
+      catalogUid: 't-shirts',
+      externalFamilyKey: 't-shirts::heavy-crew',
+      familyName: 'Heavyweight Tee',
+      category: 't-shirt',
+      wizardStep: 1,
+      variants: [makeTemplateVariant('sku-m')],
+      createdBy: 'op-1',
+    });
+    expect(draftRes.ok).toBe(true);
+    if (!draftRes.ok) return;
+    const tpl = draftRes.value;
+    expect(tpl.status).toBe('DRAFT');
+
+    // Cannot publish ACTIVE without printZones & calibrated photoreal studioBlankBaseIds
+    const uncalibratedPublish = tpl.update({
+      status: 'ACTIVE',
+      printZones: [
+        {
+          placement: 'default',
+          view: 'front',
+          widthInches: 12,
+          heightInches: 16,
+          minDpi: 300,
+          studioBlankBaseIds: [],
+        },
+      ],
+    });
+    expect(uncalibratedPublish.ok).toBe(false);
+    if (!uncalibratedPublish.ok) {
+      expect(uncalibratedPublish.error.code).toBe('TEMPLATE_INCOMPLETE');
+    }
+
+    // Adding calibrated studioBlankBaseId allows transition to ACTIVE
+    const published = tpl.update({
+      status: 'ACTIVE',
+      wizardStep: 5,
+      printZones: [
+        {
+          placement: 'default',
+          view: 'front',
+          widthInches: 12,
+          heightInches: 16,
+          minDpi: 300,
+          printSpecId: 'spec-1',
+          studioBlankBaseIds: ['base-front-1'],
+        },
+      ],
+    });
+    expect(published.ok).toBe(true);
+    if (published.ok) {
+      expect(published.value.publishedTransition).toBe(true);
+    }
+    expect(tpl.status).toBe('ACTIVE');
+    expect(tpl.toDto().studioBlankBaseIds).toEqual(['base-front-1']);
+  });
+
+  it('publishes ACTIVE with referencePhotoIds, multiple printSpecIds, and placementNotes (Spec 008)', () => {
+    const tplRes = CilqeProductTemplate.create({
+      title: 'Multimodal Guided Hoodie',
+      provider: 'gelato',
+      catalogUid: 'hoodies',
+      externalFamilyKey: 'hoodies::guided-1',
+      familyName: 'Guided Hoodie',
+      category: 'hoodie',
+      wizardStep: 4,
+      variants: [makeTemplateVariant('sku-l')],
+      printZones: [
+        {
+          placement: 'default',
+          view: 'front',
+          widthInches: 12,
+          heightInches: 14,
+          minDpi: 300,
+          printSpecIds: ['spec-front-pdf', 'spec-front-png'],
+          referencePhotoIds: ['photo-front-1', 'photo-front-2'],
+          placementNotes: 'Center chest above pocket',
+          studioBlankBaseIds: [],
+        },
+        {
+          placement: 'back',
+          view: 'back',
+          widthInches: 12,
+          heightInches: 16,
+          minDpi: 300,
+          printSpecIds: ['spec-back-pdf'],
+          referencePhotoIds: ['photo-back-1'],
+          placementNotes: '3 in below hood seam',
+          studioBlankBaseIds: [],
+        },
+      ],
+      status: 'ACTIVE',
+      createdBy: 'op-1',
+    });
+    expect(tplRes.ok).toBe(true);
+    if (!tplRes.ok) return;
+
+    const dto = tplRes.value.toDto();
+    expect(dto.status).toBe('ACTIVE');
+    expect(dto.referencePhotoIds).toEqual(['photo-front-1', 'photo-front-2', 'photo-back-1']);
+    expect(dto.printSpecIds).toEqual(['spec-front-pdf', 'spec-front-png', 'spec-back-pdf']);
+    expect(dto.printZones[0]?.printSpecId).toBe('spec-front-pdf');
+    expect(dto.printZones[0]?.placementNotes).toBe('Center chest above pocket');
   });
 });

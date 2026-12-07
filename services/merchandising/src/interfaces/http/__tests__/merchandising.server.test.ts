@@ -1,8 +1,11 @@
 import { issueMockInternalJwt } from '@cilqe/auth';
 import type {
+  CilqeProductTemplateDto,
   OfferVariantSnapshotDto,
+  PaginatedProductTemplatesResponseDto,
   ProductBundleDto,
   ProductOfferDto,
+  TemplateVariantSnapshotDto,
 } from '@cilqe/generated-types';
 import { describe, expect, it } from 'vitest';
 import {
@@ -426,5 +429,207 @@ describe('merchandising HTTP API & RBAC', () => {
     });
     expect(refreshRes.statusCode).toBe(200);
     expect((refreshRes.json() as ProductOfferDto).status).toBe('DRAFT');
+  });
+
+  it('manages CilqeProductTemplate lifecycle, enforces photoreal publish gate, stamps multi-market Offers & Bundles, and enforces RBAC (AC-04..06, AC-11)', async () => {
+    const app = buildServer({
+      offerRepository: new InMemoryProductOfferRepository(),
+      bundleRepository: new InMemoryProductBundleRepository(),
+      auth: { allowMockKey: true },
+    });
+    const viewer = await issueMockInternalJwt({ roles: ['viewer'], sub: 'viewer-1' });
+    const operator = await issueMockInternalJwt({ roles: ['operator'], sub: 'op-1' });
+    const admin = await issueMockInternalJwt({ roles: ['admin'], sub: 'admin-1' });
+
+    const tplVariant: TemplateVariantSnapshotDto = {
+      externalProductUid: 'sku-tee-m',
+      title: 'Black / M',
+      options: { GarmentColor: 'Black', GarmentSize: 'M' },
+      colorHex: '#25282A',
+      weightGrams: 185,
+      dimensions: [],
+      supportedCountries: ['DE', 'US'],
+      notSupportedCountries: [],
+    };
+
+    // Viewer cannot create templates
+    const viewerCreate = await app.inject({
+      method: 'POST',
+      url: '/v1/product-templates',
+      headers: { authorization: `Bearer ${viewer.token}` },
+      payload: {
+        title: 'Organic Crew Tee',
+        provider: 'gelato',
+        catalogUid: 't-shirts',
+        externalFamilyKey: 't-shirts::organic',
+        familyName: 'Organic Tee',
+      },
+    });
+    expect(viewerCreate.statusCode).toBe(403);
+
+    // Operator creates market-agnostic DRAFT with Idempotency-Key
+    const draftPayload = {
+      title: 'Cilqe Heavyweight Crew Tee',
+      category: 't-shirt' as const,
+      wizardStep: 2,
+      provider: 'gelato' as const,
+      catalogUid: 't-shirts',
+      externalFamilyKey: 't-shirts::heavy-crew',
+      familyName: 'Heavyweight Tee',
+      variants: [tplVariant],
+      details: {
+        description: 'Premium organic cotton tee.',
+        bulletHighlights: ['220 GSM organic cotton'],
+      },
+    };
+    const createRes = await app.inject({
+      method: 'POST',
+      url: '/v1/product-templates',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'idempotency-key': 'tpl-idem-1',
+      },
+      payload: draftPayload,
+    });
+    expect(createRes.statusCode).toBe(201);
+    const created = createRes.json() as CilqeProductTemplateDto;
+    expect(created.status).toBe('DRAFT');
+    expect(created.wizardStep).toBe(2);
+
+    // Idempotent replay -> 200
+    const replayRes = await app.inject({
+      method: 'POST',
+      url: '/v1/product-templates',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'idempotency-key': 'tpl-idem-1',
+      },
+      payload: draftPayload,
+    });
+    expect(replayRes.statusCode).toBe(200);
+    expect((replayRes.json() as CilqeProductTemplateDto).id).toBe(created.id);
+
+    // Stamping DRAFT template into Offer -> 409 TEMPLATE_NOT_ACTIVE
+    const draftStamp = await app.inject({
+      method: 'POST',
+      url: `/v1/product-templates/${created.id}/create-offer`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        country: 'DE',
+        currency: 'EUR',
+        variants: [makeVariant('sku-tee-m', 1200, 'EUR')],
+      },
+    });
+    expect(draftStamp.statusCode).toBe(409);
+    expect((draftStamp.json() as { code: string }).code).toBe('TEMPLATE_NOT_ACTIVE');
+
+    // Publishing without calibrated studioBlankBaseIds -> 422 TEMPLATE_INCOMPLETE
+    const failPublish = await app.inject({
+      method: 'PATCH',
+      url: `/v1/product-templates/${created.id}`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        status: 'ACTIVE',
+        printZones: [
+          {
+            placement: 'default',
+            view: 'front',
+            widthInches: 12,
+            heightInches: 16,
+            minDpi: 300,
+            studioBlankBaseIds: [],
+          },
+        ],
+      },
+    });
+    expect(failPublish.statusCode).toBe(422);
+    expect((failPublish.json() as { code: string }).code).toBe('TEMPLATE_INCOMPLETE');
+
+    // Save Size Guide + Calibrated Print Zone and publish ACTIVE
+    const publishRes = await app.inject({
+      method: 'PATCH',
+      url: `/v1/product-templates/${created.id}`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        status: 'ACTIVE',
+        wizardStep: 5,
+        sizeGuide: {
+          unit: 'cm',
+          columns: ['M'],
+          rows: [{ label: 'Chest Width', values: { M: '52' } }],
+        },
+        printZones: [
+          {
+            placement: 'default',
+            view: 'front',
+            widthInches: 12,
+            heightInches: 16,
+            minDpi: 300,
+            printSpecId: 'spec-1',
+            studioBlankBaseIds: ['base-1'],
+          },
+        ],
+      },
+    });
+    expect(publishRes.statusCode).toBe(200);
+    const activeTpl = publishRes.json() as CilqeProductTemplateDto;
+    expect(activeTpl.status).toBe('ACTIVE');
+
+    // Viewer lists active templates
+    const listRes = await app.inject({
+      method: 'GET',
+      url: '/v1/product-templates?status=ACTIVE',
+      headers: { authorization: `Bearer ${viewer.token}` },
+    });
+    expect(listRes.statusCode).toBe(200);
+    expect((listRes.json() as PaginatedProductTemplatesResponseDto).total).toBe(1);
+
+    // Stamp Offer in DE/EUR and Bundle in US/USD from the same market-agnostic template
+    const offerRes = await app.inject({
+      method: 'POST',
+      url: `/v1/product-templates/${created.id}/create-offer`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        country: 'DE',
+        currency: 'EUR',
+        variants: [makeVariant('sku-tee-m', 1150, 'EUR')],
+      },
+    });
+    expect(offerRes.statusCode).toBe(201);
+    const stampedOffer = offerRes.json() as ProductOfferDto;
+    expect(stampedOffer.productTemplateId).toBe(created.id);
+    expect(stampedOffer.country).toBe('DE');
+
+    const bundleRes = await app.inject({
+      method: 'POST',
+      url: `/v1/product-templates/${created.id}/add-to-bundle`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        newBundleTitle: 'US Drop Bundle',
+        quantity: 2,
+        country: 'US',
+        currency: 'USD',
+        variants: [makeVariant('sku-tee-m', 1290, 'USD')],
+      },
+    });
+    expect(bundleRes.statusCode).toBe(201);
+    const stampedBundle = bundleRes.json() as ProductBundleDto;
+    expect(stampedBundle.items[0]?.productTemplateId).toBe(created.id);
+    expect(stampedBundle.country).toBe('US');
+
+    // Delete RBAC: operator -> 403, admin -> 204
+    const opDel = await app.inject({
+      method: 'DELETE',
+      url: `/v1/product-templates/${created.id}`,
+      headers: { authorization: `Bearer ${operator.token}` },
+    });
+    expect(opDel.statusCode).toBe(403);
+
+    const adminDel = await app.inject({
+      method: 'DELETE',
+      url: `/v1/product-templates/${created.id}`,
+      headers: { authorization: `Bearer ${admin.token}` },
+    });
+    expect(adminDel.statusCode).toBe(204);
   });
 });

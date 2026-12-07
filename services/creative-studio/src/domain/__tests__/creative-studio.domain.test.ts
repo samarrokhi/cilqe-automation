@@ -10,6 +10,12 @@ import {
   evaluateArtworkPreflight,
   resolveDynamicPrintProfiles,
 } from '../entities/print-profile.js';
+import {
+  evaluateBlankFamilyReadiness,
+  inferTextilePattern,
+  normalizeColorSlug,
+  resolveStudioBlankBaseFromPool,
+} from '../entities/studio-blank-base.js';
 
 describe('creative-studio Domain Layer', () => {
   it('validates 300 DPI and alpha transparency against PrintProfiles (INV-PRINT-01 / INV-PRINT-02)', () => {
@@ -220,5 +226,155 @@ describe('creative-studio Domain Layer', () => {
     expect(fallbackProfiles).toHaveLength(1);
     expect(fallbackProfiles[0]!.source).toBe('CATEGORY_FALLBACK');
     expect(fallbackProfiles[0]!.id).toBe('tote-front');
+  });
+
+  it('infers TextilePattern, resolves 3-tier StudioBlankBase hierarchy, and evaluates family readiness', () => {
+    expect(inferTextilePattern({ category: 'mug', colorName: 'White' })).toBe('RIGID');
+    expect(inferTextilePattern({ category: 't-shirt', colorName: 'Sport Heather Grey' })).toBe(
+      'HEATHER',
+    );
+    expect(inferTextilePattern({ category: 't-shirt', colorName: 'Woodland Camo' })).toBe(
+      'PATTERNED',
+    );
+    expect(inferTextilePattern({ category: 't-shirt', colorName: 'Garment-Dyed Sage' })).toBe(
+      'GARMENT_DYED',
+    );
+    expect(inferTextilePattern({ category: 't-shirt', colorName: 'Pitch Black' })).toBe('SOLID');
+    expect(normalizeColorSlug('Heather Navy')).toBe('heather-navy');
+
+    const pool = [
+      {
+        id: 'sb-solid',
+        blankFamilyKey: 'gelato-sttu200',
+        category: 't-shirt' as const,
+        view: 'front',
+        title: 'Solid White Base',
+        textilePattern: 'SOLID' as const,
+        colorSlug: null,
+        tintMode: 'RECOLOR' as const,
+        printZone: { xPx: 327, yPx: 230, widthPx: 345, heightPx: 460, rotationDeg: 0 },
+        outputSizePx: 1000,
+        isActive: true,
+      },
+      {
+        id: 'sb-heather',
+        blankFamilyKey: 'gelato-sttu200',
+        category: 't-shirt' as const,
+        view: 'front',
+        title: 'Heather Grey Base',
+        textilePattern: 'HEATHER' as const,
+        colorSlug: null,
+        tintMode: 'RECOLOR' as const,
+        printZone: { xPx: 327, yPx: 230, widthPx: 345, heightPx: 460, rotationDeg: 0 },
+        outputSizePx: 1000,
+        isActive: true,
+      },
+      {
+        id: 'sb-camo',
+        blankFamilyKey: 'gelato-sttu200',
+        category: 't-shirt' as const,
+        view: 'front',
+        title: 'Woodland Camo Base',
+        textilePattern: 'PATTERNED' as const,
+        colorSlug: 'woodland-camo',
+        tintMode: 'NONE' as const,
+        printZone: { xPx: 327, yPx: 230, widthPx: 345, heightPx: 460, rotationDeg: 0 },
+        outputSizePx: 1000,
+        isActive: true,
+      },
+    ];
+
+    const solidRes = resolveStudioBlankBaseFromPool(
+      {
+        category: 't-shirt',
+        view: 'front',
+        blankFamilyKey: 'gelato-sttu200',
+        colorName: 'Black',
+      },
+      pool,
+    );
+    expect(solidRes.base.id).toBe('sb-solid');
+    expect(solidRes.resolvedTier).toBe('RECOLOR');
+    expect(solidRes.missingPatternOverride).toBe(false);
+
+    const heatherRes = resolveStudioBlankBaseFromPool(
+      {
+        category: 't-shirt',
+        view: 'front',
+        blankFamilyKey: 'gelato-sttu200',
+        colorName: 'Heather Forest',
+      },
+      pool,
+    );
+    expect(heatherRes.base.id).toBe('sb-heather');
+    expect(heatherRes.resolvedTier).toBe('RECOLOR');
+
+    const camoExact = resolveStudioBlankBaseFromPool(
+      {
+        category: 't-shirt',
+        view: 'front',
+        blankFamilyKey: 'gelato-sttu200',
+        colorName: 'Woodland Camo',
+      },
+      pool,
+    );
+    expect(camoExact.base.id).toBe('sb-camo');
+    expect(camoExact.resolvedTier).toBe('NONE');
+
+    // Uncalibrated patterned colorway flags missingPatternOverride instead of solid recolor
+    const tieDyeMissing = resolveStudioBlankBaseFromPool(
+      {
+        category: 't-shirt',
+        view: 'front',
+        blankFamilyKey: 'gelato-sttu200',
+        colorName: 'Ocean Tie-Dye',
+      },
+      pool,
+    );
+    expect(tieDyeMissing.resolvedTier).toBe('SVG');
+    expect(tieDyeMissing.missingPatternOverride).toBe(true);
+
+    const readiness = evaluateBlankFamilyReadiness(
+      [
+        {
+          blankFamilyKey: 'gelato-sttu200',
+          category: 't-shirt',
+          views: ['front'],
+          colors: [
+            { colorHex: '#25282A', colorName: 'Black' },
+            { colorHex: '#8C9089', colorName: 'Heather Grey' },
+            { colorHex: '#4A5D3F', colorName: 'Woodland Camo' },
+          ],
+        },
+        {
+          blankFamilyKey: 'gelato-tie-dye-missing',
+          category: 't-shirt',
+          views: ['front'],
+          colors: [{ colorHex: '#00AAFF', colorName: 'Rainbow Tie-Dye' }],
+        },
+      ],
+      pool,
+    );
+    expect(readiness[0]!.status).toBe('PHOTOREAL_READY');
+    expect(readiness[0]!.missingPatternColorSlugs).toEqual([]);
+    expect(readiness[1]!.status).toBe('SVG_FALLBACK');
+    expect(readiness[1]!.missingPatternColorSlugs).toEqual(['rainbow-tie-dye']);
+
+    const partialReadiness = evaluateBlankFamilyReadiness(
+      [
+        {
+          blankFamilyKey: 'gelato-sttu200',
+          category: 't-shirt',
+          views: ['front'],
+          colors: [
+            { colorHex: '#25282A', colorName: 'Black' },
+            { colorHex: '#00AAFF', colorName: 'Ocean Tie-Dye' },
+          ],
+        },
+      ],
+      pool,
+    );
+    expect(partialReadiness[0]!.status).toBe('PARTIAL');
+    expect(partialReadiness[0]!.missingPatternColorSlugs).toEqual(['ocean-tie-dye']);
   });
 });

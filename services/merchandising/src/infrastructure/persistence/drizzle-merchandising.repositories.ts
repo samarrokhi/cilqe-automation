@@ -3,6 +3,7 @@ import { and, asc, desc, eq, ilike, inArray, or, sql, type SQL } from 'drizzle-o
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { ProductBundle } from '../../domain/entities/product-bundle.js';
 import { ProductOffer } from '../../domain/entities/product-offer.js';
+import { CilqeProductTemplate } from '../../domain/entities/product-template.js';
 import type {
   ProductBundleFilter,
   ProductBundlePage,
@@ -13,10 +14,17 @@ import type {
   ProductOfferPage,
   ProductOfferRepository,
 } from '../../domain/ports/product-offer.repository.js';
+import type {
+  ProductTemplateFilter,
+  ProductTemplatePage,
+  ProductTemplateRepository,
+  StoredProductTemplateRecord,
+} from '../../domain/ports/product-template.repository.js';
 import {
   productBundleItemsTable,
   productBundlesTable,
   productOffersTable,
+  productTemplatesTable,
 } from './schema.js';
 import type * as schema from './schema.js';
 
@@ -86,6 +94,7 @@ export class DrizzleProductOfferRepository implements ProductOfferRepository {
         pricing: r.pricing ?? null,
         marginSummary: null,
         creativeBinding: r.creativeBinding ?? null,
+        productTemplateId: r.productTemplateId ?? null,
         createdBy: r.createdBy,
         createdAt: toIso(r.createdAt),
         updatedAt: toIso(r.updatedAt),
@@ -130,6 +139,7 @@ export class DrizzleProductOfferRepository implements ProductOfferRepository {
       pricing: row.pricing ?? null,
       marginSummary: null,
       creativeBinding: row.creativeBinding ?? null,
+      productTemplateId: row.productTemplateId ?? null,
       createdBy: row.createdBy,
       createdAt: toIso(row.createdAt),
       updatedAt: toIso(row.updatedAt),
@@ -160,6 +170,7 @@ export class DrizzleProductOfferRepository implements ProductOfferRepository {
         variants: dto.variants,
         pricing: dto.pricing,
         creativeBinding: dto.creativeBinding,
+        productTemplateId: dto.productTemplateId ?? null,
         createdBy: dto.createdBy,
         createdAt: dto.createdAt,
         updatedAt: dto.updatedAt,
@@ -251,6 +262,7 @@ export class DrizzleProductBundleRepository implements ProductBundleRepository {
         variantAxes: row.variantAxes,
         variants: row.variants,
         creativeBinding: row.creativeBinding ?? null,
+        productTemplateId: row.productTemplateId ?? null,
         createdAt: toIso(row.createdAt),
         updatedAt: toIso(row.updatedAt),
       });
@@ -321,6 +333,7 @@ export class DrizzleProductBundleRepository implements ProductBundleRepository {
         variantAxes: row.variantAxes,
         variants: row.variants,
         creativeBinding: row.creativeBinding ?? null,
+        productTemplateId: row.productTemplateId ?? null,
         createdAt: toIso(row.createdAt),
         updatedAt: toIso(row.updatedAt),
       })),
@@ -383,6 +396,7 @@ export class DrizzleProductBundleRepository implements ProductBundleRepository {
             variantAxes: item.variantAxes,
             variants: item.variants,
             creativeBinding: item.creativeBinding,
+            productTemplateId: item.productTemplateId ?? null,
             createdAt: item.createdAt,
             updatedAt: item.updatedAt,
           })),
@@ -396,6 +410,176 @@ export class DrizzleProductBundleRepository implements ProductBundleRepository {
       .delete(productBundlesTable)
       .where(eq(productBundlesTable.id, id))
       .returning({ id: productBundlesTable.id });
+    return deleted.length > 0;
+  }
+}
+
+function mapTemplateRow(
+  row: typeof productTemplatesTable.$inferSelect,
+): CilqeProductTemplate {
+  const res = CilqeProductTemplate.rehydrate({
+    id: row.id,
+    title: row.title,
+    slug: row.slug ?? null,
+    status: row.status,
+    wizardStep: row.wizardStep,
+    category: row.category,
+    provider: row.provider,
+    catalogUid: row.catalogUid,
+    externalFamilyKey: row.externalFamilyKey,
+    familyName: row.familyName,
+    brand: row.brand ?? null,
+    printPlacementLabel: row.printPlacementLabel ?? null,
+    fabricSummary: row.fabricSummary ?? null,
+    familyAttributes: row.familyAttributes,
+    variantAxes: row.variantAxes,
+    variants: row.variants,
+    details: row.details,
+    sizeGuide: row.sizeGuide,
+    printZones: row.printZones,
+    studioBlankBaseIds: row.studioBlankBaseIds,
+    createdBy: row.createdBy,
+    createdAt: toIso(row.createdAt),
+    updatedAt: toIso(row.updatedAt),
+  });
+  if (!res.ok) throw res.error;
+  return res.value;
+}
+
+export class DrizzleProductTemplateRepository implements ProductTemplateRepository {
+  public constructor(private readonly db: MerchandisingDb) {}
+
+  public async findPage(filter?: ProductTemplateFilter): Promise<ProductTemplatePage> {
+    const limit = Math.min(100, Math.max(1, filter?.limit ?? 24));
+    const offset = Math.max(0, filter?.offset ?? 0);
+
+    const conditions: SQL[] = [];
+    if (filter?.status) {
+      conditions.push(eq(productTemplatesTable.status, filter.status));
+    }
+    if (filter?.q?.trim()) {
+      const pattern = `%${filter.q.trim()}%`;
+      conditions.push(
+        or(
+          ilike(productTemplatesTable.title, pattern),
+          ilike(productTemplatesTable.familyName, pattern),
+          ilike(productTemplatesTable.brand, pattern),
+        )!,
+      );
+    }
+
+    const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+    const [countRow] = await this.db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(productTemplatesTable)
+      .where(whereClause);
+    const total = countRow?.count ?? 0;
+
+    const rows = await this.db
+      .select()
+      .from(productTemplatesTable)
+      .where(whereClause)
+      .orderBy(desc(productTemplatesTable.updatedAt))
+      .limit(limit)
+      .offset(offset);
+
+    return {
+      items: rows.map(mapTemplateRow),
+      total,
+      limit,
+      offset,
+      hasMore: offset + rows.length < total,
+    };
+  }
+
+  public async findById(id: string): Promise<CilqeProductTemplate | null> {
+    const [row] = await this.db
+      .select()
+      .from(productTemplatesTable)
+      .where(eq(productTemplatesTable.id, id))
+      .limit(1);
+    return row ? mapTemplateRow(row) : null;
+  }
+
+  public async findByIdempotencyKey(
+    idempotencyKey: string,
+  ): Promise<StoredProductTemplateRecord | null> {
+    const [row] = await this.db
+      .select()
+      .from(productTemplatesTable)
+      .where(eq(productTemplatesTable.idempotencyKey, idempotencyKey))
+      .limit(1);
+    if (!row) return null;
+    return {
+      template: mapTemplateRow(row),
+      idempotencyKey: row.idempotencyKey,
+      requestHash: row.requestHash,
+    };
+  }
+
+  public async save(
+    template: CilqeProductTemplate,
+    meta?: { idempotencyKey?: string | null; requestHash?: string | null },
+  ): Promise<void> {
+    const dto = template.toDto();
+    await this.db
+      .insert(productTemplatesTable)
+      .values({
+        id: dto.id,
+        title: dto.title,
+        slug: dto.slug ?? null,
+        status: dto.status,
+        wizardStep: dto.wizardStep,
+        category: dto.category,
+        provider: dto.provider,
+        catalogUid: dto.catalogUid,
+        externalFamilyKey: dto.externalFamilyKey,
+        familyName: dto.familyName,
+        brand: dto.brand,
+        printPlacementLabel: dto.printPlacementLabel,
+        fabricSummary: dto.fabricSummary,
+        familyAttributes: dto.familyAttributes,
+        variantAxes: dto.variantAxes,
+        variants: dto.variants,
+        details: dto.details,
+        sizeGuide: dto.sizeGuide,
+        printZones: dto.printZones,
+        studioBlankBaseIds: dto.studioBlankBaseIds,
+        idempotencyKey: meta?.idempotencyKey ?? null,
+        requestHash: meta?.requestHash ?? null,
+        createdBy: dto.createdBy,
+        createdAt: dto.createdAt,
+        updatedAt: dto.updatedAt,
+      })
+      .onConflictDoUpdate({
+        target: productTemplatesTable.id,
+        set: {
+          title: dto.title,
+          slug: dto.slug ?? null,
+          status: dto.status,
+          wizardStep: dto.wizardStep,
+          category: dto.category,
+          familyName: dto.familyName,
+          brand: dto.brand,
+          printPlacementLabel: dto.printPlacementLabel,
+          fabricSummary: dto.fabricSummary,
+          familyAttributes: dto.familyAttributes,
+          variantAxes: dto.variantAxes,
+          variants: dto.variants,
+          details: dto.details,
+          sizeGuide: dto.sizeGuide,
+          printZones: dto.printZones,
+          studioBlankBaseIds: dto.studioBlankBaseIds,
+          updatedAt: dto.updatedAt,
+        },
+      });
+  }
+
+  public async deleteById(id: string): Promise<boolean> {
+    const deleted = await this.db
+      .delete(productTemplatesTable)
+      .where(eq(productTemplatesTable.id, id))
+      .returning({ id: productTemplatesTable.id });
     return deleted.length > 0;
   }
 }

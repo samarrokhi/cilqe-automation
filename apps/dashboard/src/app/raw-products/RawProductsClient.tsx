@@ -1,6 +1,8 @@
 'use client';
 
 import type {
+  BlankFamilyReadinessItemDto,
+  BlankFamilyReadinessResponseDto,
   CatalogColorOptionDto,
   CatalogFamilyBasePriceDto,
   CatalogSearchFamilyPreviewDto,
@@ -183,6 +185,10 @@ export function RawProductsClient({
   const [activeSwatchByFamily, setActiveSwatchByFamily] = useState<
     Record<string, CatalogColorOptionDto>
   >({});
+  const [readinessByFamily, setReadinessByFamily] = useState<
+    Record<string, BlankFamilyReadinessItemDto>
+  >({});
+  const [photorealOnly, setPhotorealOnly] = useState(false);
 
   const hydratedByKeyRef = useRef(hydratedByKey);
   hydratedByKeyRef.current = hydratedByKey;
@@ -372,6 +378,54 @@ export function RawProductsClient({
     };
   }, [provider, searchResult, selectedMarket]);
 
+  // Fetch Blank Readiness status for visible families
+  useEffect(() => {
+    const families = searchResult?.families ?? [];
+    if (families.length === 0) {
+      setReadinessByFamily({});
+      return;
+    }
+
+    const controller = new AbortController();
+    async function loadReadiness() {
+      try {
+        const res = await fetch('/api/creative/studio-bases/readiness', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            families: families.map((fam) => {
+              const hydrated = hydratedByKeyRef.current[`${fam.familyKey}::${selectedMarket.id}`];
+              const colorOpts = hydrated?.colorOptions ?? fam.colorOptions;
+              return {
+                blankFamilyKey: fam.familyKey,
+                category: fam.inferredCategory,
+                views: ['front'],
+                colors: colorOpts.map((c) => ({
+                  colorHex: resolveSwatchHex(c.name, c.hex),
+                  colorName: c.name,
+                })),
+              };
+            }),
+          }),
+        });
+        if (!res.ok || controller.signal.aborted) return;
+        const data = (await res.json()) as BlankFamilyReadinessResponseDto;
+        const map: Record<string, BlankFamilyReadinessItemDto> = {};
+        for (const item of data.items) {
+          map[item.blankFamilyKey] = item;
+        }
+        setReadinessByFamily(map);
+      } catch {
+        // Best-effort readiness lookup
+      }
+    }
+    void loadReadiness();
+    return () => {
+      controller.abort();
+    };
+  }, [searchResult, selectedMarket.id, hydratedByKey]);
+
   const visibleCatalogs = useMemo(() => {
     const q = catalogListFilter.trim().toLowerCase();
     if (!q) return catalogs;
@@ -463,7 +517,13 @@ export function RawProductsClient({
     router.push(buildDetailHref(family));
   }
 
-  const catalogPageFamilies = searchResult?.families ?? [];
+  const rawCatalogPageFamilies = searchResult?.families ?? [];
+  const catalogPageFamilies = useMemo(() => {
+    if (!photorealOnly) return rawCatalogPageFamilies;
+    return rawCatalogPageFamilies.filter(
+      (fam) => readinessByFamily[fam.familyKey]?.status === 'PHOTOREAL_READY',
+    );
+  }, [photorealOnly, rawCatalogPageFamilies, readinessByFamily]);
   const catalogTotalEstimated = searchResult?.totalEstimated ?? 0;
   const catalogTotalFamilies = searchResult?.totalFamilies ?? null;
   const catalogRangeStart =
@@ -649,10 +709,20 @@ export function RawProductsClient({
                 ? `Showing products ${catalogRangeStart}–${catalogRangeEnd} of ${catalogTotalFamilies} (${catalogTotalEstimated.toLocaleString()} active SKUs)`
                 : `Showing products ${catalogRangeStart}–${catalogRangeEnd} (${catalogTotalEstimated.toLocaleString()} active SKUs matching)`}
           </span>
-          <span className="text-slate-400">
-            {catalogTotalPages !== null
-              ? `Page ${catalogCurrentPage} of ${catalogTotalPages}`
-              : `Page ${catalogCurrentPage}`}
+          <span className="flex items-center gap-4 text-slate-400">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-300">
+              <input
+                type="checkbox"
+                checked={photorealOnly}
+                onChange={(e) => setPhotorealOnly(e.target.checked)}
+              />
+              <span>Photoreal Ready Only</span>
+            </label>
+            <span>
+              {catalogTotalPages !== null
+                ? `Page ${catalogCurrentPage} of ${catalogTotalPages}`
+                : `Page ${catalogCurrentPage}`}
+            </span>
           </span>
         </div>
 
@@ -705,6 +775,12 @@ export function RawProductsClient({
                 null;
               const sizeRange = formatSizeRange(displaySizes);
               const detailHref = buildDetailHref(fam);
+              const readiness = readinessByFamily[fam.familyKey];
+              const readinessStatus = readiness?.status ?? 'SVG_FALLBACK';
+              const calibrateHref =
+                `/studio/blanks?blankFamilyKey=${encodeURIComponent(fam.familyKey)}` +
+                `&category=${encodeURIComponent(fam.inferredCategory)}` +
+                `&title=${encodeURIComponent(fam.familyTitle)}`;
 
               return (
                 <article
@@ -737,6 +813,30 @@ export function RawProductsClient({
                         <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400/90">
                           {fam.brand ?? 'Live Supplier Blank'}
                         </span>
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            data-testid="blank-readiness-badge"
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                              readinessStatus === 'PHOTOREAL_READY'
+                                ? 'bg-emerald-500/15 text-emerald-300'
+                                : readinessStatus === 'PARTIAL'
+                                  ? 'bg-amber-500/15 text-amber-300'
+                                  : 'bg-slate-800 text-slate-400'
+                            }`}
+                          >
+                            {readinessStatus === 'PHOTOREAL_READY'
+                              ? 'Photoreal Ready'
+                              : readinessStatus === 'PARTIAL'
+                                ? 'Partial'
+                                : 'SVG Fallback'}
+                          </span>
+                          <Link
+                            href={calibrateHref}
+                            className="text-[10px] font-medium text-slate-400 underline hover:text-emerald-300"
+                          >
+                            Calibrate
+                          </Link>
+                        </div>
                       </div>
 
                       <Link

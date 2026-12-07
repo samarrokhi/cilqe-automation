@@ -21,11 +21,15 @@ import {
   toNonEmptySnapshots,
 } from './variant-snapshot.js';
 
+export type AddBundleItemInput = AddBundleItemRequest & {
+  readonly productTemplateId?: string | null;
+};
+
 export interface CreateProductBundleInput {
   readonly title: string;
   readonly country: string;
   readonly currency: string;
-  readonly initialItem?: AddBundleItemRequest;
+  readonly initialItem?: AddBundleItemInput;
   readonly createdBy: string;
 }
 
@@ -111,6 +115,7 @@ export class ProductBundle {
         variantAxes: [...item.variantAxes],
         variants: variantsRes.value,
         creativeBinding: item.creativeBinding ? structuredClone(item.creativeBinding) : null,
+        productTemplateId: item.productTemplateId ?? null,
       });
     }
     items.sort((a, b) => a.position - b.position);
@@ -145,7 +150,7 @@ export class ProductBundle {
     return ok(undefined);
   }
 
-  public addItem(input: AddBundleItemRequest): Result<ProductBundleItemDto> {
+  public addItem(input: AddBundleItemInput): Result<ProductBundleItemDto> {
     const itemMarket = normalizeMarketCode(input.country, input.currency);
     if (!itemMarket.ok) return itemMarket;
 
@@ -207,6 +212,7 @@ export class ProductBundle {
       variantAxes: [...input.variantAxes],
       variants: normalizedVariants.value,
       creativeBinding: null,
+      productTemplateId: input.productTemplateId ?? null,
       createdAt: now,
       updatedAt: now,
     };

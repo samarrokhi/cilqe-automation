@@ -11,10 +11,12 @@ import type {
   CatalogVariantDetailDto,
   CatalogVariantStatus,
   HydratedCatalogFamilySummaryDto,
+  PrintPlacement,
   ProviderCatalogAttributeDto,
   ProviderCatalogAttributeValueDto,
   ProviderCatalogDetailDto,
   ProviderCatalogSummaryDto,
+  SupplierPrintZoneDto,
 } from '@cilqe/generated-types';
 import { ProviderAdapterError } from '../../../domain/ports/provider-catalog.adapter.js';
 
@@ -970,4 +972,166 @@ export function mapHydratedFamilySummary(input: {
     fabricSummary,
     basePrice: input.basePrice,
   };
+}
+
+const PRINT_PLACEMENT_ORDER: readonly PrintPlacement[] = [
+  'default',
+  'back',
+  'sleeve_left',
+  'sleeve_right',
+  'neck_inner',
+  'neck_outer',
+];
+
+const PLACEMENT_META: Record<
+  PrintPlacement,
+  { view: string; label: string; defaultW: number; defaultH: number }
+> = {
+  default: { view: 'front', label: 'Front', defaultW: 12, defaultH: 16 },
+  back: { view: 'back', label: 'Back', defaultW: 12, defaultH: 16 },
+  sleeve_left: { view: 'sleeve_left', label: 'Left Sleeve', defaultW: 4, defaultH: 4 },
+  sleeve_right: { view: 'sleeve_right', label: 'Right Sleeve', defaultW: 4, defaultH: 4 },
+  neck_inner: { view: 'neck_inner', label: 'Neck Inner', defaultW: 3, defaultH: 3 },
+  neck_outer: { view: 'neck_outer', label: 'Neck Outer', defaultW: 3, defaultH: 3 },
+};
+
+export function extractPlacementsFromGelatoCode(rawCode: string): PrintPlacement[] {
+  const normalized = rawCode.trim().toLowerCase();
+  if (!normalized || isPlaceholderNone(normalized)) return [];
+
+  const found = new Set<PrintPlacement>();
+  const parts = normalized.split('_');
+  const basePart = parts[0] ?? '';
+
+  if (
+    basePart === '4-0' ||
+    basePart === '4-0-0' ||
+    basePart === '1-0' ||
+    basePart === '4-4' ||
+    basePart === '4-1' ||
+    basePart === '1-4' ||
+    /\bfront\b/.test(normalized)
+  ) {
+    found.add('default');
+  }
+  if (
+    basePart === '0-4' ||
+    basePart === '0-1' ||
+    basePart === '4-4' ||
+    basePart === '4-1' ||
+    basePart === '1-4' ||
+    /\bback\b/.test(normalized)
+  ) {
+    found.add('back');
+  }
+  if (parts.includes('lslv') || parts.includes('slv') || /\bleft[\s_-]*sleeve\b/.test(normalized)) {
+    found.add('sleeve_left');
+  }
+  if (parts.includes('rslv') || parts.includes('slv') || /\bright[\s_-]*sleeve\b/.test(normalized)) {
+    found.add('sleeve_right');
+  }
+  if (parts.includes('inlbl') || /\binner[\s_-]*label\b/.test(normalized)) {
+    found.add('neck_inner');
+  }
+  if (parts.includes('outlbl') || /\bouter[\s_-]*label\b/.test(normalized)) {
+    found.add('neck_outer');
+  }
+  if (found.size === 0) {
+    found.add('default');
+  }
+
+  return [...found];
+}
+
+export function mapGelatoPrintZonesFromCodes(input: {
+  catalogUid: string;
+  familyAttributes: Record<string, string>;
+  discoveredCodes: readonly string[];
+}): SupplierPrintZoneDto[] {
+  const category = inferBlankCategory([
+    input.catalogUid,
+    ...Object.values(input.familyAttributes),
+  ]);
+
+  const selectedCodes = [
+    input.familyAttributes.GarmentPrint,
+    input.familyAttributes.ColorType,
+  ].filter((c): c is string => !isPlaceholderNone(c));
+
+  const selectedPlacements = new Set<PrintPlacement>();
+  for (const code of selectedCodes) {
+    for (const p of extractPlacementsFromGelatoCode(code)) {
+      selectedPlacements.add(p);
+    }
+  }
+  if (selectedPlacements.size === 0) {
+    selectedPlacements.add('default');
+  }
+
+  const codesByPlacement = new Map<PrintPlacement, Set<string>>();
+  for (const code of [...selectedCodes, ...input.discoveredCodes]) {
+    const trimmed = code.trim();
+    if (!trimmed || isPlaceholderNone(trimmed)) continue;
+    for (const placement of extractPlacementsFromGelatoCode(trimmed)) {
+      const set = codesByPlacement.get(placement) ?? new Set<string>();
+      set.add(trimmed);
+      codesByPlacement.set(placement, set);
+    }
+  }
+
+  // Always guarantee Front ('default') exists
+  if (!codesByPlacement.has('default')) {
+    codesByPlacement.set('default', new Set(selectedCodes.length > 0 ? selectedCodes : ['default']));
+  }
+
+  // For flat/rigid categories (mug, poster, phone-case, pillow), only primary surface applies
+  if (
+    category === 'mug' ||
+    category === 'poster' ||
+    category === 'phone-case' ||
+    category === 'pillow'
+  ) {
+    const w =
+      category === 'mug' ? 8.5 : category === 'poster' ? 18 : category === 'phone-case' ? 3.5 : 16;
+    const h =
+      category === 'mug' ? 3.8 : category === 'poster' ? 24 : category === 'phone-case' ? 6.5 : 16;
+    return [
+      {
+        placement: 'default',
+        view: 'front',
+        label: 'Front',
+        sourceCodes: [...(codesByPlacement.get('default') ?? ['default'])],
+        includedInSelectedFamily: true,
+        widthInches: w,
+        heightInches: h,
+        minDpi: 300,
+      },
+    ];
+  }
+
+  const zones: SupplierPrintZoneDto[] = [];
+  for (const placement of PRINT_PLACEMENT_ORDER) {
+    const codeSet = codesByPlacement.get(placement);
+    if (!codeSet) continue;
+    const meta = PLACEMENT_META[placement];
+    const defaultH =
+      category === 'hoodie' && placement === 'default'
+        ? 14
+        : category === 'tote' && placement === 'default'
+          ? 12
+          : meta.defaultH;
+    const defaultW = category === 'tote' && placement === 'default' ? 12 : meta.defaultW;
+    zones.push({
+      placement,
+      view: meta.view,
+      label: meta.label,
+      sourceCodes: [...codeSet].sort(),
+      includedInSelectedFamily: selectedPlacements.has(placement),
+      widthInches: defaultW,
+      heightInches: defaultH,
+      minDpi: 300,
+    });
+  }
+
+  return zones;
 }

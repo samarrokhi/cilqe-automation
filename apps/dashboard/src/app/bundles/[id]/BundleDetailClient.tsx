@@ -3,6 +3,7 @@
 import type {
   ArtworkPackageDto,
   BlankCategory,
+  CilqeProductTemplateDto,
   MockupAssetDto,
   MockupRenderJobDto,
   PrintProfileDto,
@@ -17,6 +18,7 @@ import { resolveSwatchHex } from '@/components/ProductFamilyVisual';
 
 export interface BundleDetailClientProps {
   readonly initialBundle: ProductBundleDto;
+  readonly templatesById?: Readonly<Record<string, CilqeProductTemplateDto>>;
   readonly userRoles: readonly Role[];
 }
 
@@ -47,6 +49,7 @@ function inferCategory(item: ProductBundleItemDto): BlankCategory {
 
 export function BundleDetailClient({
   initialBundle,
+  templatesById = {},
   userRoles,
 }: BundleDetailClientProps) {
   const router = useRouter();
@@ -295,11 +298,50 @@ export function BundleDetailClient({
     setError(null);
     setFeedback(null);
     try {
-      const colorMap = new Map<string, string>();
+      const colorMap = new Map<
+        string,
+        { colorHex: string; label: string; colorName: string; colorSlug: string }
+      >();
       for (const v of item.variants) {
         const hex = resolveSwatchHex(v.title, v.colorHex);
-        if (!colorMap.has(hex)) colorMap.set(hex, v.title);
+        const colorName =
+          v.options?.GarmentColor ??
+          v.options?.Color ??
+          v.title.split('/')[0]?.trim() ??
+          v.title;
+        const colorSlug = colorName
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '');
+        if (!colorMap.has(hex)) {
+          colorMap.set(hex, {
+            colorHex: hex,
+            label: v.title,
+            colorName,
+            colorSlug: colorSlug || hex.slice(1).toLowerCase(),
+          });
+        }
       }
+
+      const linkedTemplate = item.productTemplateId
+        ? templatesById[item.productTemplateId]
+        : undefined;
+      const matchedZone =
+        linkedTemplate?.printZones.find((pz) => pz.placement === activeProfile.placement) ??
+        linkedTemplate?.printZones[0];
+      const guidedPhotoIds = [
+        ...new Set([
+          ...(matchedZone?.referencePhotoIds ?? []),
+          ...(linkedTemplate?.referencePhotoIds ?? []),
+        ]),
+      ];
+      const guidedSpecIds = [
+        ...new Set([
+          ...(matchedZone?.printSpecIds ?? []),
+          ...(matchedZone?.printSpecId ? [matchedZone.printSpecId] : []),
+          ...(linkedTemplate?.printSpecIds ?? []),
+        ]),
+      ];
 
       const res = await fetch('/api/creative/mockup-jobs', {
         method: 'POST',
@@ -311,13 +353,20 @@ export function BundleDetailClient({
           targetType: 'BUNDLE_ITEM',
           targetId: item.id,
           category,
+          blankFamilyKey: item.externalFamilyKey,
           artworkPackageId: draft.artworkPackageId,
           printProfileId: activeProfile.id,
           printProfile: activeProfile,
           placement: activeProfile.placement,
-          colors: [...colorMap.entries()]
-            .slice(0, 12)
-            .map(([colorHex, label]) => ({ colorHex, label })),
+          ...(guidedPhotoIds.length > 0
+            ? {
+                referencePhotoIds: guidedPhotoIds.slice(0, 12),
+                printSpecIds: guidedSpecIds.slice(0, 8),
+                placementNotes: matchedZone?.placementNotes ?? null,
+                useGuidedAi: true,
+              }
+            : {}),
+          colors: [...colorMap.values()].slice(0, 12),
         }),
       });
       const job = (await res.json().catch(() => ({}))) as MockupRenderJobDto & {
@@ -876,8 +925,17 @@ export function BundleDetailClient({
                       Item #{idx + 1} &bull; {item.brand ?? item.catalogUid} &bull;{' '}
                       {item.familyName}
                     </span>
-                    <h2 className="mt-1 text-base font-semibold text-white">
-                      {item.label}
+                    <h2 className="mt-1 flex flex-wrap items-center gap-2 text-base font-semibold text-white">
+                      <span>{item.label}</span>
+                      {item.productTemplateId ? (
+                        <Link
+                          href={`/product-templates/${encodeURIComponent(item.productTemplateId)}`}
+                          data-testid={`bundle-item-template-badge-${idx}`}
+                          className="rounded-full border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-300 hover:border-sky-400 hover:text-sky-200"
+                        >
+                          From Template ↗
+                        </Link>
+                      ) : null}
                     </h2>
                     <p className="mt-0.5 text-xs text-slate-400">
                       {item.variants.length} selected variant(s) &bull; Quantity:{' '}

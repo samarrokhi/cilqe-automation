@@ -1,23 +1,24 @@
 import { createHash } from 'node:crypto';
-import type { MockupScenePreset } from '@cilqe/generated-types';
+import type { MockupScenePreset, TextilePattern } from '@cilqe/generated-types';
 import { resolveProviderConfig, type ProviderMode } from '@cilqe/observability';
 import { GoogleGenAI } from '@google/genai';
 import sharp from 'sharp';
 import type {
   AiMockupGeneratorPort,
   GenerateAiLifestyleInput,
+  GenerateGuidedMockupInput,
 } from '../../../domain/ports/ai-mockup-generator.port.js';
 import type { RenderedImageResult } from '../../../domain/ports/mockup-compositor.port.js';
 
 const SCENE_PROMPTS: Record<MockupScenePreset, string> = {
   'minimal-studio-model':
-    'Editorial minimal Scandinavian studio product photography. Keep the printed artwork and product silhouette completely faithful to the reference image, soft natural daylight, neutral concrete backdrop.',
+    'Editorial minimal Scandinavian studio product photography. Keep the printed artwork and product silhouette completely faithful to the reference images, soft natural daylight, neutral concrete backdrop.',
   'cafe-tabletop':
     'Warm artisan cafe tabletop lifestyle photograph with natural morning sunlight, soft depth of field, wooden counter, keeping the printed product and artwork sharp and unmodified.',
   'gallery-wall-frame':
     'Contemporary minimalist living room interior with soft gallery lighting, linen sofa below, keeping the product artwork crisp, undistorted, and color-accurate.',
   'urban-streetwear':
-    'Clean architectural outdoor lifestyle photography in soft overcast daylight, concrete steps and warm stone textures, keeping the apparel color and printed artwork exact.',
+    'Clean architectural outdoor lifestyle photography in soft overcast daylight, concrete steps and warm stone textures, keeping the apparel color, fabric finish, and printed artwork exact.',
 };
 
 const MOCK_BG_THEMES: Record<MockupScenePreset, { top: string; bottom: string; label: string }> = {
@@ -26,6 +27,41 @@ const MOCK_BG_THEMES: Record<MockupScenePreset, { top: string; bottom: string; l
   'gallery-wall-frame': { top: '#ede9fe', bottom: '#c4b5fd', label: 'GALLERY WALL' },
   'urban-streetwear': { top: '#cbd5e1', bottom: '#475569', label: 'URBAN STREETWEAR' },
 };
+
+function clampByte(v: number): number {
+  return v <= 0 ? 0 : v >= 255 ? 255 : Math.round(v);
+}
+
+function clampVal(v: number, min: number, max: number): number {
+  return v < min ? min : v > max ? max : v;
+}
+
+function parseHexRgb(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '');
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return [
+    Number.isFinite(r) ? r : 255,
+    Number.isFinite(g) ? g : 255,
+    Number.isFinite(b) ? b : 255,
+  ];
+}
+
+function describeTextileFinish(pattern?: TextilePattern): string {
+  switch (pattern) {
+    case 'HEATHER':
+      return 'heather marled cotton knit';
+    case 'GARMENT_DYED':
+      return 'garment-dyed vintage-washed cotton';
+    case 'PATTERNED':
+      return 'patterned specialty textile matching Reference Image 1 exactly';
+    case 'RIGID':
+      return 'smooth matte/ceramic hard-surface finish';
+    default:
+      return 'solid combed cotton';
+  }
+}
 
 export interface GeminiMockupAdapterConfig {
   readonly mode?: ProviderMode;
@@ -55,21 +91,47 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
     }
 
     const ai = new GoogleGenAI({ apiKey: this.apiKey });
-    const prompt = [
-      SCENE_PROMPTS[input.scenePreset],
-      `Product category: ${input.category}, color: ${input.colorHex}, view: ${input.view}.`,
-      'Preserve the exact artwork design, colors, and typography on the product.',
-    ].join(' ');
+    const colorDesc = input.colorName?.trim()
+      ? `${input.colorName.trim()} (${input.colorHex})`
+      : input.colorHex;
+    const textileDesc = describeTextileFinish(input.textilePattern);
 
-    const base64Composite = Buffer.from(input.studioCompositeBytes).toString('base64');
+    const promptParts = [
+      SCENE_PROMPTS[input.scenePreset],
+      `Product category: ${input.category}, colorway: ${colorDesc}, textile finish: ${textileDesc}, view: ${input.view}.`,
+      'Reference Image 1 defines the exact garment silhouette, textile texture/pattern, color, and print placement scale.',
+      ...(input.artworkBytes
+        ? [
+            'Reference Image 2 provides the high-resolution original artwork; preserve its exact fine details, colors, proportions, and typography without distortion.',
+          ]
+        : ['Preserve the exact artwork design, colors, and typography on the product.']),
+      'Keep the printed area completely unobstructed by arms, hair, bags, or accessories.',
+    ];
+
+    const interactionInput: Array<
+      | { type: 'text'; text: string }
+      | { type: 'image'; data: string; mime_type: string }
+    > = [
+      { type: 'text', text: promptParts.join(' ') },
+      {
+        type: 'image',
+        data: Buffer.from(input.studioCompositeBytes).toString('base64'),
+        mime_type: 'image/webp',
+      },
+    ];
+
+    if (input.artworkBytes && input.artworkBytes.byteLength > 0) {
+      interactionInput.push({
+        type: 'image',
+        data: Buffer.from(input.artworkBytes).toString('base64'),
+        mime_type: input.artworkMimeType ?? 'image/png',
+      });
+    }
 
     const interaction = await ai.interactions.create({
       model: 'gemini-nano-banana-2.1',
       response_modalities: ['image'],
-      input: [
-        { type: 'text', text: prompt },
-        { type: 'image', data: base64Composite, mime_type: 'image/webp' },
-      ],
+      input: interactionInput,
     });
 
     const imageData = interaction.output_image?.data;
@@ -100,6 +162,14 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
     input: GenerateAiLifestyleInput,
   ): Promise<RenderedImageResult> {
     const theme = MOCK_BG_THEMES[input.scenePreset];
+    const colorLabel = input.colorName?.trim() || input.colorHex;
+    const patternSuffix = input.textilePattern ? ` · ${input.textilePattern}` : '';
+    const dualRefTag = input.artworkBytes ? ' · DUAL-REF' : '';
+    const caption = `${theme.label} · ${colorLabel}${patternSuffix}${dualRefTag}`
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+
     const backdropSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200" viewBox="0 0 1200 1200">
       <defs>
         <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -109,7 +179,7 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
       </defs>
       <rect width="1200" height="1200" fill="url(#bg)"/>
       <rect x="80" y="80" width="1040" height="1040" rx="32" fill="#ffffff" fill-opacity="0.35"/>
-      <text x="600" y="1145" text-anchor="middle" font-family="sans-serif" font-size="24" font-weight="700" fill="#0f172a" fill-opacity="0.7">${theme.label} · ${input.colorHex}</text>
+      <text x="600" y="1145" text-anchor="middle" font-family="sans-serif" font-size="22" font-weight="700" fill="#0f172a" fill-opacity="0.72">${caption}</text>
     </svg>`;
 
     const foreground = await sharp(Buffer.from(input.studioCompositeBytes))
@@ -129,6 +199,379 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
       contentHash,
       widthPx: 1200,
       heightPx: 1200,
+      mimeType: 'image/webp',
+    };
+  }
+
+  public async generateGuidedMockup(
+    input: GenerateGuidedMockupInput,
+  ): Promise<RenderedImageResult> {
+    if (input.referencePhotos.length === 0) {
+      throw new Error('At least one product reference photo is required for guided mockup generation.');
+    }
+
+    if (this.mode === 'mock') {
+      return this.generateGuidedMockScene(input);
+    }
+
+    if (!this.apiKey) {
+      throw new Error(
+        `GEMINI_API_KEY is required when PROVIDER_MODE=${this.mode} for guided AI mockups.`,
+      );
+    }
+
+    const ai = new GoogleGenAI({ apiKey: this.apiKey });
+    const photos = input.referencePhotos.slice(0, 5);
+    const guides = input.printGuides.slice(0, 4);
+
+    const dimsText =
+      input.widthInches && input.heightInches
+        ? `${input.widthInches} x ${input.heightInches} in (${(input.widthInches * 2.54).toFixed(1)} x ${(input.heightInches * 2.54).toFixed(1)} cm)`
+        : 'standard category print dimensions';
+
+    const promptLines: string[] = [
+      `Create a photorealistic product mockup for a ${input.category} (${input.view} view, placement: ${input.placement}).`,
+      `Target print size: ${dimsText}.`,
+    ];
+    if (input.placementNotes?.trim()) {
+      promptLines.push(`Operator placement instructions: ${input.placementNotes.trim()}.`);
+    }
+    let colorSwatchPng: Buffer | null = null;
+    if (input.colorName?.trim() || input.colorHex) {
+      const colorDesc = input.colorName?.trim()
+        ? `${input.colorName.trim()}${input.colorHex ? ` (${input.colorHex})` : ''}`
+        : input.colorHex!;
+      if (input.colorHex && /^#[0-9A-Fa-f]{6}$/.test(input.colorHex)) {
+        const [sr, sg, sb] = parseHexRgb(input.colorHex);
+        colorSwatchPng = await sharp({
+          create: {
+            width: 128,
+            height: 128,
+            channels: 3,
+            background: { r: sr, g: sg, b: sb },
+          },
+        })
+          .png()
+          .toBuffer();
+      }
+      promptLines.push(
+        `COLOR RECOLORING REQUIREMENT: Recolor ONLY the product/garment surface to ${colorDesc} (${describeTextileFinish(input.textilePattern)})${colorSwatchPng ? ' matching the attached Target Color Swatch image' : ''}. Preserve natural fabric folds, shadows, seams, background, and lighting, and keep the printed artwork colors 100% unmodified.`,
+      );
+    } else {
+      promptLines.push('Keep the product color matching the Product Reference Photos.');
+    }
+    if (input.scenePreset) {
+      promptLines.push(SCENE_PROMPTS[input.scenePreset]);
+    } else if (!input.colorName?.trim() && !input.colorHex) {
+      promptLines.push(
+        'Preserve the exact product silhouette, garment folds, lighting, camera angle, and background from the Product Reference Photos.',
+      );
+    } else {
+      promptLines.push(
+        'Preserve the exact product silhouette, camera angle, and background from the Product Reference Photos.',
+      );
+    }
+    if (input.customPrompt?.trim()) {
+      promptLines.push(`Additional styling instructions: ${input.customPrompt.trim()}.`);
+    }
+
+    promptLines.push(
+      `Attachments (${photos.length} Product Reference Photo(s), ${guides.length} Print Guide(s), and 1 Final Artwork Image):`,
+      ...photos.map(
+        (p, idx) =>
+          `- Product Reference Photo ${idx + 1} (${p.view}): ${p.label}${p.notes ? ` — ${p.notes}` : ''}`,
+      ),
+      ...guides.map(
+        (g, idx) => `- Print Placement Guide ${idx + 1} (${g.filename}): ${g.summary}`,
+      ),
+      ...(colorSwatchPng
+        ? ['- Target Color Swatch Image: Exact solid target color for the product surface.']
+        : []),
+      '- Final Image: The print artwork to place onto the product.',
+      'Strict rules: Place the artwork at the exact position, orientation, and relative scale indicated by the Print Guides and Product Reference Photos. Preserve 100% of the artwork shapes, colors, and typography without hallucinating extra text. Blend ink realistically into the fabric/surface texture, seams, and lighting. Do NOT draw guide boxes, measurement numbers, arrows, or ruler lines on the final mockup.',
+    );
+
+    const interactionInput: Array<
+      | { type: 'text'; text: string }
+      | {
+          type: 'image';
+          data: string;
+          mime_type: 'image/png' | 'image/jpeg' | 'image/webp';
+        }
+      | { type: 'document'; data: string; mime_type: 'application/pdf' }
+    > = [{ type: 'text', text: promptLines.join('\n') }];
+
+    for (const photo of photos) {
+      interactionInput.push({
+        type: 'image',
+        data: Buffer.from(photo.bytes).toString('base64'),
+        mime_type: photo.mimeType,
+      });
+    }
+
+    const MAX_INLINE_PDF_BYTES = 10 * 1024 * 1024;
+    for (const guide of guides) {
+      if (
+        guide.mimeType === 'application/pdf' &&
+        guide.bytes.byteLength <= MAX_INLINE_PDF_BYTES
+      ) {
+        interactionInput.push({
+          type: 'document',
+          data: Buffer.from(guide.bytes).toString('base64'),
+          mime_type: 'application/pdf',
+        });
+      } else if (guide.previewPngBytes && guide.previewPngBytes.byteLength > 0) {
+        interactionInput.push({
+          type: 'image',
+          data: Buffer.from(guide.previewPngBytes).toString('base64'),
+          mime_type: 'image/png',
+        });
+      } else if (
+        guide.mimeType === 'image/png' ||
+        guide.mimeType === 'image/jpeg' ||
+        guide.mimeType === 'image/webp'
+      ) {
+        interactionInput.push({
+          type: 'image',
+          data: Buffer.from(guide.bytes).toString('base64'),
+          mime_type: guide.mimeType,
+        });
+      }
+    }
+
+    if (colorSwatchPng) {
+      interactionInput.push({
+        type: 'image',
+        data: colorSwatchPng.toString('base64'),
+        mime_type: 'image/png',
+      });
+    }
+
+    interactionInput.push({
+      type: 'image',
+      data: Buffer.from(input.artworkBytes).toString('base64'),
+      mime_type: input.artworkMimeType,
+    });
+
+    const interaction = await ai.interactions.create({
+      model: 'gemini-nano-banana-2.1',
+      response_modalities: ['image'],
+      input: interactionInput,
+    });
+
+    const imageData = interaction.output_image?.data;
+    if (!imageData) {
+      throw new Error(
+        `Gemini interaction ${interaction.id ?? 'unknown'} did not return an output_image.`,
+      );
+    }
+
+    const rawBytes = Buffer.from(imageData, 'base64');
+    const normalizedWebp = await sharp(rawBytes)
+      .resize(1200, 1200, { fit: 'cover' })
+      .webp({ quality: 88 })
+      .toBuffer();
+
+    const contentHash = createHash('sha256').update(normalizedWebp).digest('hex');
+
+    return {
+      bytes: normalizedWebp,
+      contentHash,
+      widthPx: 1200,
+      heightPx: 1200,
+      mimeType: 'image/webp',
+    };
+  }
+
+  private async generateGuidedMockScene(
+    input: GenerateGuidedMockupInput,
+  ): Promise<RenderedImageResult> {
+    const canvasSize = 1200;
+    const primaryPhoto = input.referencePhotos[0]!;
+    const viewNorm = input.view.trim().toLowerCase();
+
+    const rawResized = await sharp(Buffer.from(primaryPhoto.bytes))
+      .toColorspace('srgb')
+      .ensureAlpha()
+      .resize(canvasSize, canvasSize, {
+        fit: 'contain',
+        background: { r: 248, g: 250, b: 252, alpha: 0 },
+      })
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+
+    const pixels = rawResized.data;
+    const totalPixels = canvasSize * canvasSize;
+    const outRgb = Buffer.allocUnsafe(totalPixels * 3);
+
+    const shouldRecolor =
+      Boolean(input.colorHex && /^#[0-9A-Fa-f]{6}$/.test(input.colorHex)) &&
+      input.textilePattern !== 'PATTERNED';
+
+    // Detect if photo has transparent cutout or uniform near-white studio backdrop
+    let transparentBorders = 0;
+    let whiteBorders = 0;
+    let borderSamples = 0;
+    for (let x = 0; x < canvasSize; x += 24) {
+      for (const y of [4, canvasSize - 5]) {
+        const idx = (y * canvasSize + x) * 4;
+        const r = pixels[idx]!;
+        const g = pixels[idx + 1]!;
+        const b = pixels[idx + 2]!;
+        const a = pixels[idx + 3]!;
+        borderSamples++;
+        if (a < 200) transparentBorders++;
+        else if (r >= 235 && g >= 235 && b >= 235) whiteBorders++;
+      }
+    }
+    const hasAlphaCutout = transparentBorders > borderSamples * 0.25;
+    const hasWhiteBackdrop = !hasAlphaCutout && whiteBorders > borderSamples * 0.6;
+
+    // Collect foreground luminances when recoloring
+    let medianLum = 128;
+    if (shouldRecolor) {
+      const fgLums: number[] = [];
+      for (let p = 0; p < totalPixels; p += 8) {
+        const si = p * 4;
+        const r = pixels[si]!;
+        const g = pixels[si + 1]!;
+        const b = pixels[si + 2]!;
+        const a = pixels[si + 3]!;
+        if (a < 32) continue;
+        if (hasWhiteBackdrop && r >= 236 && g >= 236 && b >= 236) continue;
+        fgLums.push(0.299 * r + 0.587 * g + 0.114 * b);
+      }
+      if (fgLums.length > 0) {
+        fgLums.sort((a, b) => a - b);
+        medianLum = Math.max(24, fgLums[Math.floor(fgLums.length / 2)]!);
+      }
+    }
+
+    const [tr, tg, tb] = shouldRecolor ? parseHexRgb(input.colorHex!) : [255, 255, 255];
+    const targetLum = (0.299 * tr + 0.587 * tg + 0.114 * tb) / 255;
+
+    for (let p = 0; p < totalPixels; p++) {
+      const si = p * 4;
+      const ri = p * 3;
+      const r = pixels[si]!;
+      const g = pixels[si + 1]!;
+      const b = pixels[si + 2]!;
+      const a = pixels[si + 3]!;
+
+      // Transparent region composites onto #f8fafc studio backdrop
+      if (a < 8) {
+        outRgb[ri] = 248;
+        outRgb[ri + 1] = 250;
+        outRgb[ri + 2] = 252;
+        continue;
+      }
+
+      const alpha = a / 255;
+      let fgR = r;
+      let fgG = g;
+      let fgB = b;
+
+      if (shouldRecolor) {
+        let fgWeight = 1;
+        if (hasWhiteBackdrop) {
+          const distWhite = Math.sqrt(
+            (255 - r) * (255 - r) + (255 - g) * (255 - g) + (255 - b) * (255 - b),
+          );
+          fgWeight = clampVal((distWhite - 10) / 26, 0, 1);
+        }
+
+        if (fgWeight > 0.01) {
+          const origLum = 0.299 * r + 0.587 * g + 0.114 * b;
+          const relL = origLum / medianLum;
+          let gain: number;
+          if (targetLum < 0.25) {
+            gain = clampVal(0.32 + 0.68 * relL + 0.9 * (relL - 1.0), 0.48, 1.45);
+          } else if (targetLum > 0.78) {
+            gain = clampVal(0.86 + 0.14 * relL + 0.35 * (relL - 1.0), 0.72, 1.06);
+          } else {
+            gain = clampVal(0.55 + 0.45 * relL + 0.75 * (relL - 1.0), 0.55, 1.32);
+          }
+          const recoloredR = clampByte(tr * gain);
+          const recoloredG = clampByte(tg * gain);
+          const recoloredB = clampByte(tb * gain);
+
+          fgR = r * (1 - fgWeight) + recoloredR * fgWeight;
+          fgG = g * (1 - fgWeight) + recoloredG * fgWeight;
+          fgB = b * (1 - fgWeight) + recoloredB * fgWeight;
+        }
+      }
+
+      outRgb[ri] = clampByte(248 * (1 - alpha) + fgR * alpha);
+      outRgb[ri + 1] = clampByte(250 * (1 - alpha) + fgG * alpha);
+      outRgb[ri + 2] = clampByte(252 * (1 - alpha) + fgB * alpha);
+    }
+
+    const baseBg = await sharp(outRgb, {
+      raw: { width: canvasSize, height: canvasSize, channels: 3 },
+    })
+      .png()
+      .toBuffer();
+
+    const isSmallZone =
+      viewNorm.includes('sleeve') ||
+      viewNorm.includes('neck') ||
+      input.placement.startsWith('sleeve') ||
+      input.placement.startsWith('neck');
+
+    const maxArtW = isSmallZone ? 210 : 420;
+    const maxArtH = isSmallZone ? 210 : 520;
+    const widthIn = input.widthInches && input.widthInches > 0 ? input.widthInches : 12;
+    const heightIn = input.heightInches && input.heightInches > 0 ? input.heightInches : 16;
+    const ratio = widthIn / heightIn;
+    const targetW =
+      ratio >= maxArtW / maxArtH ? maxArtW : Math.max(80, Math.round(maxArtH * ratio));
+    const targetH =
+      ratio >= maxArtW / maxArtH ? Math.max(80, Math.round(maxArtW / ratio)) : maxArtH;
+
+    const resizedArtwork = await sharp(Buffer.from(input.artworkBytes))
+      .resize(targetW, targetH, {
+        fit: 'contain',
+        background: { r: 0, g: 0, b: 0, alpha: 0 },
+      })
+      .png()
+      .toBuffer();
+
+    const left = Math.round((canvasSize - targetW) / 2);
+    const top = isSmallZone
+      ? Math.round(canvasSize * 0.34)
+      : viewNorm === 'back'
+        ? Math.round(canvasSize * 0.25)
+        : Math.round(canvasSize * 0.28);
+
+    const dimsText = `${widthIn}x${heightIn}in`;
+    const scenePart = input.scenePreset ? ` · ${input.scenePreset}` : '';
+    const colorPart = input.colorName?.trim() ? ` · ${input.colorName.trim()}` : '';
+    const pillText =
+      `GUIDED AI · ${input.view.toUpperCase()} · ${input.referencePhotos.length} photo(s) · ${input.printGuides.length} guide(s) · ${dimsText}${colorPart}${scenePart}`
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+
+    const pillSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${canvasSize}" height="64" viewBox="0 0 ${canvasSize} 64">
+      <rect x="40" y="8" width="${canvasSize - 80}" height="46" rx="12" fill="#0f172a" fill-opacity="0.82"/>
+      <text x="${canvasSize / 2}" y="37" text-anchor="middle" font-family="sans-serif" font-size="18" font-weight="700" fill="#f8fafc">${pillText}</text>
+    </svg>`;
+
+    const bytes = await sharp(baseBg)
+      .composite([
+        { input: resizedArtwork, left, top },
+        { input: Buffer.from(pillSvg), left: 0, top: canvasSize - 74 },
+      ])
+      .webp({ quality: 86 })
+      .toBuffer();
+
+    const contentHash = createHash('sha256').update(bytes).digest('hex');
+
+    return {
+      bytes,
+      contentHash,
+      widthPx: canvasSize,
+      heightPx: canvasSize,
       mimeType: 'image/webp',
     };
   }

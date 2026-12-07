@@ -3,6 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type {
   CatalogFamilyBasePriceDto,
+  CatalogFamilyPrintZonesRequest,
+  CatalogFamilyPrintZonesResponseDto,
   CatalogFamilyVariantsRequest,
   CatalogFamilyVariantsResponseDto,
   CatalogSearchRequest,
@@ -27,6 +29,7 @@ import {
   mapGelatoCatalogsResponse,
   mapGelatoFamilyVariantsResponse,
   mapGelatoPricesResponse,
+  mapGelatoPrintZonesFromCodes,
   mapHydratedFamilySummary,
   materializeFamilyPreview,
   mergeGelatoProductsIntoFamilyIndex,
@@ -65,11 +68,17 @@ interface FamilyIndexState {
   attributeHits: Record<string, Record<string, number>>;
 }
 
+const DEFAULT_MAX_RETRIES = 2;
+const DEFAULT_RETRY_BASE_DELAY_MS = 350;
+const MAX_RETRY_AFTER_MS = 5000;
+
 export interface GelatoCatalogAdapterOptions {
   readonly mode?: ProviderMode;
   readonly apiKey?: string;
   readonly fetchFn?: typeof fetch;
   readonly fixturesDir?: string;
+  readonly maxRetries?: number;
+  readonly retryBaseDelayMs?: number;
 }
 
 export class GelatoCatalogAdapter implements ProviderCatalogAdapter {
@@ -78,6 +87,8 @@ export class GelatoCatalogAdapter implements ProviderCatalogAdapter {
   private readonly apiKey: string | undefined;
   private readonly fetchFn: typeof fetch;
   private readonly fixturesDir: string;
+  private readonly maxRetries: number;
+  private readonly retryBaseDelayMs: number;
   private readonly catalogListCache = new Map<
     string,
     CacheEntry<ProviderCatalogSummaryDto[]>
@@ -110,6 +121,11 @@ export class GelatoCatalogAdapter implements ProviderCatalogAdapter {
     this.apiKey = options.apiKey ?? process.env.GELATO_API_KEY;
     this.fetchFn = options.fetchFn ?? fetch;
     this.fixturesDir = options.fixturesDir ?? FIXTURES_DIR;
+    this.maxRetries = Math.max(0, options.maxRetries ?? DEFAULT_MAX_RETRIES);
+    this.retryBaseDelayMs = Math.max(
+      0,
+      options.retryBaseDelayMs ?? DEFAULT_RETRY_BASE_DELAY_MS,
+    );
 
     if (this.mode !== 'mock' && (!this.apiKey || this.apiKey.trim().length === 0)) {
       throw new ProviderAdapterError(
@@ -558,6 +574,96 @@ export class GelatoCatalogAdapter implements ProviderCatalogAdapter {
     return mapped;
   }
 
+  public async getFamilyPrintZones(
+    catalogUid: string,
+    request: CatalogFamilyPrintZonesRequest,
+  ): Promise<CatalogFamilyPrintZonesResponseDto> {
+    const trimmedCatalog = catalogUid.trim();
+    const familyKey = request.familyKey.trim();
+
+    let familyAttributes = { ...(request.familyAttributes ?? {}) };
+    if (Object.keys(familyAttributes).length === 0) {
+      familyAttributes = await this.resolveFamilyAttributesForKey(
+        trimmedCatalog,
+        familyKey,
+      );
+    }
+
+    // Query sibling products matching physical garment attributes (excluding GarmentPrint / ColorType)
+    const siblingFilters: Record<string, string[]> = { ProductStatus: ['activated'] };
+    for (const [k, v] of Object.entries(familyAttributes)) {
+      if (k === 'GarmentPrint' || k === 'ColorType') continue;
+      if (v && v.trim().length > 0) {
+        siblingFilters[k] = [v];
+      }
+    }
+
+    const discoveredCodes = new Set<string>();
+    const collectFromSearch = (payload: GelatoSearchProductsResponsePayload) => {
+      const printHits = payload.hits?.attributeHits?.GarmentPrint;
+      if (printHits) {
+        for (const code of Object.keys(printHits)) {
+          if (code.trim()) discoveredCodes.add(code.trim());
+        }
+      }
+      const colorTypeHits = payload.hits?.attributeHits?.ColorType;
+      if (colorTypeHits) {
+        for (const code of Object.keys(colorTypeHits)) {
+          if (code.trim()) discoveredCodes.add(code.trim());
+        }
+      }
+      for (const p of payload.products ?? []) {
+        const gp = p.attributes?.GarmentPrint;
+        if (gp?.trim()) discoveredCodes.add(gp.trim());
+        const ct = p.attributes?.ColorType;
+        if (ct?.trim()) discoveredCodes.add(ct.trim());
+      }
+    };
+
+    if (this.mode === 'mock') {
+      const { payload } = await this.loadMockSearchPayload(
+        trimmedCatalog,
+        siblingFilters,
+        100,
+        0,
+      );
+      collectFromSearch(payload);
+    } else {
+      const payload = await this.requestJson<GelatoSearchProductsResponsePayload>(
+        'POST',
+        `https://product.gelatoapis.com/v3/catalogs/${encodeURIComponent(trimmedCatalog)}/products:search`,
+        trimmedCatalog,
+        { attributeFilters: siblingFilters, limit: 100, offset: 0 },
+      ).catch(() => null);
+      if (payload) collectFromSearch(payload);
+    }
+
+    // Also include catalog-level GarmentPrint / ColorType attribute values when available
+    const catalogDetail = await this.getCatalog(trimmedCatalog).catch(() => null);
+    if (catalogDetail) {
+      for (const attr of catalogDetail.attributes) {
+        if (attr.attributeUid === 'GarmentPrint' || attr.attributeUid === 'ColorType') {
+          for (const val of attr.values) {
+            if (val.valueUid.trim()) discoveredCodes.add(val.valueUid.trim());
+          }
+        }
+      }
+    }
+
+    const zones = mapGelatoPrintZonesFromCodes({
+      catalogUid: trimmedCatalog,
+      familyAttributes,
+      discoveredCodes: [...discoveredCodes],
+    });
+
+    return {
+      provider: 'gelato',
+      catalogUid: trimmedCatalog,
+      familyKey,
+      zones,
+    };
+  }
+
   private async resolveFamilyAttributesForKey(
     catalogUid: string,
     familyKey: string,
@@ -775,68 +881,107 @@ export class GelatoCatalogAdapter implements ProviderCatalogAdapter {
     };
   }
 
+  private async sleepMs(delayMs: number): Promise<void> {
+    if (delayMs <= 0) return;
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, delayMs);
+    });
+  }
+
+  private computeRetryDelayMs(attempt: number, response?: Response): number {
+    if (this.retryBaseDelayMs === 0) return 0;
+    const retryAfterHeader = response?.headers.get('retry-after');
+    if (retryAfterHeader) {
+      const parsedSeconds = Number(retryAfterHeader);
+      if (Number.isFinite(parsedSeconds) && parsedSeconds >= 0) {
+        return Math.min(MAX_RETRY_AFTER_MS, Math.round(parsedSeconds * 1000));
+      }
+    }
+    return Math.min(MAX_RETRY_AFTER_MS, this.retryBaseDelayMs * 2 ** attempt);
+  }
+
   private async requestJson<T>(
     method: 'GET' | 'POST',
     url: string,
     targetId: string,
     body?: unknown,
   ): Promise<T> {
-    let response: Response;
-    try {
-      response = await this.fetchFn(url, {
-        method,
-        headers: {
-          'User-Agent': USER_AGENT,
-          'X-API-KEY': this.apiKey ?? '',
-          Accept: 'application/json',
-          ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-        },
-        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-      });
-    } catch (err) {
-      throw new ProviderAdapterError(
-        'PROVIDER_NETWORK_ERROR',
-        `Network error calling Gelato API for ${targetId}: ${(err as Error).message}`,
-        true,
-      );
+    for (let attempt = 0; attempt <= this.maxRetries; attempt += 1) {
+      let response: Response;
+      try {
+        response = await this.fetchFn(url, {
+          method,
+          headers: {
+            'User-Agent': USER_AGENT,
+            'X-API-KEY': this.apiKey ?? '',
+            Accept: 'application/json',
+            ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+          },
+          ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        });
+      } catch (err) {
+        if (attempt < this.maxRetries) {
+          await this.sleepMs(this.computeRetryDelayMs(attempt));
+          continue;
+        }
+        throw new ProviderAdapterError(
+          'PROVIDER_NETWORK_ERROR',
+          `Network error calling Gelato API for ${targetId}: ${(err as Error).message}`,
+          true,
+        );
+      }
+
+      if (response.status === 429) {
+        if (attempt < this.maxRetries) {
+          await this.sleepMs(this.computeRetryDelayMs(attempt, response));
+          continue;
+        }
+        throw new ProviderAdapterError(
+          'PROVIDER_RATE_LIMITED',
+          `Gelato API rate limited request for ${targetId}.`,
+          true,
+          429,
+        );
+      }
+
+      if (response.status >= 500) {
+        if (attempt < this.maxRetries) {
+          await this.sleepMs(this.computeRetryDelayMs(attempt, response));
+          continue;
+        }
+        throw new ProviderAdapterError(
+          'PROVIDER_UPSTREAM_ERROR',
+          `Gelato API upstream error (${response.status}) for ${targetId}.`,
+          true,
+          response.status,
+        );
+      }
+
+      if (response.status === 404) {
+        throw new ProviderAdapterError(
+          'PROVIDER_PRODUCT_NOT_FOUND',
+          `Gelato resource ${targetId} not found.`,
+          false,
+          404,
+        );
+      }
+
+      if (response.status >= 400) {
+        throw new ProviderAdapterError(
+          'PROVIDER_CLIENT_ERROR',
+          `Gelato API rejected request for ${targetId} (${response.status}).`,
+          false,
+          response.status,
+        );
+      }
+
+      return (await response.json()) as T;
     }
 
-    if (response.status === 429) {
-      throw new ProviderAdapterError(
-        'PROVIDER_RATE_LIMITED',
-        `Gelato API rate limited request for ${targetId}.`,
-        true,
-        429,
-      );
-    }
-
-    if (response.status >= 500) {
-      throw new ProviderAdapterError(
-        'PROVIDER_UPSTREAM_ERROR',
-        `Gelato API upstream error (${response.status}) for ${targetId}.`,
-        true,
-        response.status,
-      );
-    }
-
-    if (response.status === 404) {
-      throw new ProviderAdapterError(
-        'PROVIDER_PRODUCT_NOT_FOUND',
-        `Gelato resource ${targetId} not found.`,
-        false,
-        404,
-      );
-    }
-
-    if (response.status >= 400) {
-      throw new ProviderAdapterError(
-        'PROVIDER_CLIENT_ERROR',
-        `Gelato API rejected request for ${targetId} (${response.status}).`,
-        false,
-        response.status,
-      );
-    }
-
-    return (await response.json()) as T;
+    throw new ProviderAdapterError(
+      'PROVIDER_UPSTREAM_ERROR',
+      `Gelato API upstream retry limit reached for ${targetId}.`,
+      true,
+    );
   }
 }
