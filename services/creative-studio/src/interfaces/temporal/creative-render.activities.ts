@@ -205,6 +205,8 @@ export function createCreativeStudioActivities(
           : resolveStudioBlankBase(input.category, input.view);
         resolvedView = studioBase.view;
         const effectivePattern = input.textilePattern ?? resolvedResult?.inferredPattern;
+        const effWidth = input.widthInches ?? guidedCtx.widthInches;
+        const effHeight = input.heightInches ?? guidedCtx.heightInches;
         rendered = await deps.compositor.renderStudioComposite({
           studioBase,
           colorHex: input.colorHex,
@@ -213,6 +215,8 @@ export function createCreativeStudioActivities(
           xOffsetPx: input.xOffsetPx,
           yOffsetPx: input.yOffsetPx,
           scale: input.scale,
+          ...(effWidth !== undefined ? { widthInches: effWidth } : {}),
+          ...(effHeight !== undefined ? { heightInches: effHeight } : {}),
         });
       }
 

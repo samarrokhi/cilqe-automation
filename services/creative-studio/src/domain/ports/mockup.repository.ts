@@ -16,6 +16,8 @@ export interface ListMockupsQuery {
   readonly offerId?: string;
   readonly bundleItemId?: string;
   readonly artworkPackageId?: string;
+  readonly jobId?: string;
+  readonly latestOnly?: boolean;
 }
 
 export interface MockupRepository {

@@ -759,6 +759,16 @@ paths:
           required: false
           schema:
             type: string
+        - name: jobId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: latestOnly
+          in: query
+          required: false
+          schema:
+            type: boolean
       responses:
         '200':
           description: Mockup assets

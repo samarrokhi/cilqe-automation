@@ -1751,6 +1751,8 @@ export interface operations {
                 offerId?: string;
                 bundleItemId?: string;
                 artworkPackageId?: string;
+                jobId?: string;
+                latestOnly?: boolean;
             };
             header?: never;
             path?: never;

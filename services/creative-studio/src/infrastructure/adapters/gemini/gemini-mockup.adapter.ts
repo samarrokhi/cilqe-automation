@@ -9,6 +9,16 @@ import type {
   GenerateGuidedMockupInput,
 } from '../../../domain/ports/ai-mockup-generator.port.js';
 import type { RenderedImageResult } from '../../../domain/ports/mockup-compositor.port.js';
+import {
+  STUDIO_BACKDROP_RGB,
+  blendDtgInkPixel,
+  clampByte,
+  clampVal,
+  computeMaskAwareMaps,
+  parseHexRgb,
+  recolorFabricPixel,
+  srgbToLinear,
+} from '../imaging/textile-recolor.js';
 
 const SCENE_PROMPTS: Record<MockupScenePreset, string> = {
   'minimal-studio-model':
@@ -27,26 +37,6 @@ const MOCK_BG_THEMES: Record<MockupScenePreset, { top: string; bottom: string; l
   'gallery-wall-frame': { top: '#ede9fe', bottom: '#c4b5fd', label: 'GALLERY WALL' },
   'urban-streetwear': { top: '#cbd5e1', bottom: '#475569', label: 'URBAN STREETWEAR' },
 };
-
-function clampByte(v: number): number {
-  return v <= 0 ? 0 : v >= 255 ? 255 : Math.round(v);
-}
-
-function clampVal(v: number, min: number, max: number): number {
-  return v < min ? min : v > max ? max : v;
-}
-
-function parseHexRgb(hex: string): [number, number, number] {
-  const clean = hex.replace('#', '');
-  const r = parseInt(clean.slice(0, 2), 16);
-  const g = parseInt(clean.slice(2, 4), 16);
-  const b = parseInt(clean.slice(4, 6), 16);
-  return [
-    Number.isFinite(r) ? r : 255,
-    Number.isFinite(g) ? g : 255,
-    Number.isFinite(b) ? b : 255,
-  ];
-}
 
 function describeTextileFinish(pattern?: TextilePattern): string {
   switch (pattern) {
@@ -395,14 +385,16 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
       .ensureAlpha()
       .resize(canvasSize, canvasSize, {
         fit: 'contain',
-        background: { r: 248, g: 250, b: 252, alpha: 0 },
+        background: { r: 246, g: 247, b: 249, alpha: 0 },
       })
       .raw()
       .toBuffer({ resolveWithObject: true });
 
     const pixels = rawResized.data;
     const totalPixels = canvasSize * canvasSize;
-    const outRgb = Buffer.allocUnsafe(totalPixels * 3);
+    const lumBuf = new Uint8Array(totalPixels);
+    const maskAlpha = new Uint8Array(totalPixels);
+    const outRgb = new Uint8Array(totalPixels * 3);
 
     const shouldRecolor =
       Boolean(input.colorHex && /^#[0-9A-Fa-f]{6}$/.test(input.colorHex)) &&
@@ -427,90 +419,86 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
     const hasAlphaCutout = transparentBorders > borderSamples * 0.25;
     const hasWhiteBackdrop = !hasAlphaCutout && whiteBorders > borderSamples * 0.6;
 
-    // Collect foreground luminances when recoloring
-    let medianLum = 128;
-    if (shouldRecolor) {
-      const fgLums: number[] = [];
-      for (let p = 0; p < totalPixels; p += 8) {
-        const si = p * 4;
-        const r = pixels[si]!;
-        const g = pixels[si + 1]!;
-        const b = pixels[si + 2]!;
-        const a = pixels[si + 3]!;
-        if (a < 32) continue;
-        if (hasWhiteBackdrop && r >= 236 && g >= 236 && b >= 236) continue;
-        fgLums.push(0.299 * r + 0.587 * g + 0.114 * b);
-      }
-      if (fgLums.length > 0) {
-        fgLums.sort((a, b) => a - b);
-        medianLum = Math.max(24, fgLums[Math.floor(fgLums.length / 2)]!);
-      }
-    }
-
-    const [tr, tg, tb] = shouldRecolor ? parseHexRgb(input.colorHex!) : [255, 255, 255];
-    const targetLum = (0.299 * tr + 0.587 * tg + 0.114 * tb) / 255;
-
     for (let p = 0; p < totalPixels; p++) {
       const si = p * 4;
-      const ri = p * 3;
       const r = pixels[si]!;
       const g = pixels[si + 1]!;
       const b = pixels[si + 2]!;
       const a = pixels[si + 3]!;
+      lumBuf[p] = clampByte(0.299 * r + 0.587 * g + 0.114 * b);
 
-      // Transparent region composites onto #f8fafc studio backdrop
-      if (a < 8) {
-        outRgb[ri] = 248;
-        outRgb[ri + 1] = 250;
-        outRgb[ri + 2] = 252;
+      if (hasAlphaCutout) {
+        maskAlpha[p] = a;
+      } else if (hasWhiteBackdrop) {
+        const distWhite = Math.sqrt((255 - r) * (255 - r) + (255 - g) * (255 - g) + (255 - b) * (255 - b));
+        maskAlpha[p] = clampByte(clampVal((distWhite - 8) / 24, 0, 1) * a);
+      } else {
+        maskAlpha[p] = a;
+      }
+    }
+
+    const maps = await computeMaskAwareMaps(lumBuf, maskAlpha, canvasSize, canvasSize);
+
+    // Median chest luminance over central region for stable tone curve
+    const chestSamples: number[] = [];
+    for (let y = 300; y < 780; y += 6) {
+      for (let x = 360; x < 840; x += 6) {
+        const p = y * canvasSize + x;
+        if (maskAlpha[p]! > 128) chestSamples.push(maps.foldBuf[p]!);
+      }
+    }
+    if (chestSamples.length === 0) {
+      for (let p = 0; p < totalPixels; p += 16) {
+        if (maskAlpha[p]! > 64) chestSamples.push(maps.foldBuf[p]!);
+      }
+    }
+    chestSamples.sort((a, b) => a - b);
+    const medianChestLum =
+      chestSamples.length > 0 ? Math.max(32, chestSamples[Math.floor(chestSamples.length / 2)]!) : 140;
+
+    const [tr, tg, tb] = shouldRecolor ? parseHexRgb(input.colorHex!) : [255, 255, 255];
+    const targetLinearRgb: readonly [number, number, number] = [
+      srgbToLinear(tr),
+      srgbToLinear(tg),
+      srgbToLinear(tb),
+    ];
+    const targetLum = shouldRecolor ? (0.299 * tr + 0.587 * tg + 0.114 * tb) / 255 : 0.5;
+    const [bgR, bgG, bgB] = STUDIO_BACKDROP_RGB;
+    const targetPattern: TextilePattern = input.textilePattern ?? 'SOLID';
+
+    for (let p = 0; p < totalPixels; p++) {
+      const si = p * 4;
+      const ri = p * 3;
+      const alpha = maskAlpha[p]! / 255;
+
+      if (alpha <= 0.002) {
+        outRgb[ri] = bgR;
+        outRgb[ri + 1] = bgG;
+        outRgb[ri + 2] = bgB;
         continue;
       }
 
-      const alpha = a / 255;
-      let fgR = r;
-      let fgG = g;
-      let fgB = b;
+      let fgR = pixels[si]!;
+      let fgG = pixels[si + 1]!;
+      let fgB = pixels[si + 2]!;
 
       if (shouldRecolor) {
-        let fgWeight = 1;
-        if (hasWhiteBackdrop) {
-          const distWhite = Math.sqrt(
-            (255 - r) * (255 - r) + (255 - g) * (255 - g) + (255 - b) * (255 - b),
-          );
-          fgWeight = clampVal((distWhite - 10) / 26, 0, 1);
-        }
-
-        if (fgWeight > 0.01) {
-          const origLum = 0.299 * r + 0.587 * g + 0.114 * b;
-          const relL = origLum / medianLum;
-          let gain: number;
-          if (targetLum < 0.25) {
-            gain = clampVal(0.32 + 0.68 * relL + 0.9 * (relL - 1.0), 0.48, 1.45);
-          } else if (targetLum > 0.78) {
-            gain = clampVal(0.86 + 0.14 * relL + 0.35 * (relL - 1.0), 0.72, 1.06);
-          } else {
-            gain = clampVal(0.55 + 0.45 * relL + 0.75 * (relL - 1.0), 0.55, 1.32);
-          }
-          const recoloredR = clampByte(tr * gain);
-          const recoloredG = clampByte(tg * gain);
-          const recoloredB = clampByte(tb * gain);
-
-          fgR = r * (1 - fgWeight) + recoloredR * fgWeight;
-          fgG = g * (1 - fgWeight) + recoloredG * fgWeight;
-          fgB = b * (1 - fgWeight) + recoloredB * fgWeight;
-        }
+        [fgR, fgG, fgB] = recolorFabricPixel({
+          targetLinearRgb,
+          targetLum,
+          foldL: maps.foldBuf[p]!,
+          detailL: maps.detailBuf[p]!,
+          fineGrain: maps.fineGrainBuf[p]!,
+          medianChestLum,
+          targetPattern,
+          sourcePattern: 'SOLID',
+        });
       }
 
-      outRgb[ri] = clampByte(248 * (1 - alpha) + fgR * alpha);
-      outRgb[ri + 1] = clampByte(250 * (1 - alpha) + fgG * alpha);
-      outRgb[ri + 2] = clampByte(252 * (1 - alpha) + fgB * alpha);
+      outRgb[ri] = clampByte(bgR * (1 - alpha) + fgR * alpha);
+      outRgb[ri + 1] = clampByte(bgG * (1 - alpha) + fgG * alpha);
+      outRgb[ri + 2] = clampByte(bgB * (1 - alpha) + fgB * alpha);
     }
-
-    const baseBg = await sharp(outRgb, {
-      raw: { width: canvasSize, height: canvasSize, channels: 3 },
-    })
-      .png()
-      .toBuffer();
 
     const isSmallZone =
       viewNorm.includes('sleeve') ||
@@ -528,12 +516,15 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
     const targetH =
       ratio >= maxArtW / maxArtH ? Math.max(80, Math.round(maxArtW / ratio)) : maxArtH;
 
-    const resizedArtwork = await sharp(Buffer.from(input.artworkBytes))
+    const resizedArtworkRaw = await sharp(Buffer.from(input.artworkBytes))
+      .toColorspace('srgb')
+      .ensureAlpha()
       .resize(targetW, targetH, {
         fit: 'contain',
+        kernel: 'lanczos3',
         background: { r: 0, g: 0, b: 0, alpha: 0 },
       })
-      .png()
+      .raw()
       .toBuffer();
 
     const left = Math.round((canvasSize - targetW) / 2);
@@ -543,27 +534,58 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
         ? Math.round(canvasSize * 0.25)
         : Math.round(canvasSize * 0.28);
 
-    const dimsText = `${widthIn}x${heightIn}in`;
-    const scenePart = input.scenePreset ? ` · ${input.scenePreset}` : '';
-    const colorPart = input.colorName?.trim() ? ` · ${input.colorName.trim()}` : '';
-    const pillText =
-      `GUIDED AI · ${input.view.toUpperCase()} · ${input.referencePhotos.length} photo(s) · ${input.printGuides.length} guide(s) · ${dimsText}${colorPart}${scenePart}`
+    for (let ay = 0; ay < targetH; ay++) {
+      const cy = top + ay;
+      if (cy < 0 || cy >= canvasSize) continue;
+      for (let ax = 0; ax < targetW; ax++) {
+        const cx = left + ax;
+        if (cx < 0 || cx >= canvasSize) continue;
+        const p = cy * canvasSize + cx;
+        const gAlpha = maskAlpha[p]! / 255;
+        if (gAlpha <= 0.002) continue;
+
+        const ai = (ay * targetW + ax) * 4;
+        const artAlpha = (resizedArtworkRaw[ai + 3]! / 255) * gAlpha;
+        if (artAlpha <= 0.002) continue;
+
+        const [inkR, inkG, inkB] = blendDtgInkPixel({
+          artR: resizedArtworkRaw[ai]!,
+          artG: resizedArtworkRaw[ai + 1]!,
+          artB: resizedArtworkRaw[ai + 2]!,
+          targetLum,
+          foldL: maps.foldBuf[p]!,
+          fineGrain: maps.fineGrainBuf[p]!,
+          medianChestLum,
+        });
+
+        const ri = p * 3;
+        const invAlpha = 1 - artAlpha;
+        outRgb[ri] = clampByte(outRgb[ri]! * invAlpha + inkR * artAlpha);
+        outRgb[ri + 1] = clampByte(outRgb[ri + 1]! * invAlpha + inkG * artAlpha);
+        outRgb[ri + 2] = clampByte(outRgb[ri + 2]! * invAlpha + inkB * artAlpha);
+      }
+    }
+
+    let compositeChain = sharp(outRgb, {
+      raw: { width: canvasSize, height: canvasSize, channels: 3 },
+    });
+
+    if (input.scenePreset) {
+      const colorPart = input.colorName?.trim() ? ` · ${input.colorName.trim()}` : '';
+      const pillText = `${MOCK_BG_THEMES[input.scenePreset].label}${colorPart}`
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;');
+      const pillSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${canvasSize}" height="56" viewBox="0 0 ${canvasSize} 56">
+        <rect x="40" y="6" width="${canvasSize - 80}" height="42" rx="10" fill="#0f172a" fill-opacity="0.72"/>
+        <text x="${canvasSize / 2}" y="33" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="600" fill="#f8fafc">${pillText}</text>
+      </svg>`;
+      compositeChain = compositeChain.composite([
+        { input: Buffer.from(pillSvg), left: 0, top: canvasSize - 68 },
+      ]);
+    }
 
-    const pillSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${canvasSize}" height="64" viewBox="0 0 ${canvasSize} 64">
-      <rect x="40" y="8" width="${canvasSize - 80}" height="46" rx="12" fill="#0f172a" fill-opacity="0.82"/>
-      <text x="${canvasSize / 2}" y="37" text-anchor="middle" font-family="sans-serif" font-size="18" font-weight="700" fill="#f8fafc">${pillText}</text>
-    </svg>`;
-
-    const bytes = await sharp(baseBg)
-      .composite([
-        { input: resizedArtwork, left, top },
-        { input: Buffer.from(pillSvg), left: 0, top: canvasSize - 74 },
-      ])
-      .webp({ quality: 86 })
-      .toBuffer();
+    const bytes = await compositeChain.webp({ quality: 92 }).toBuffer();
 
     const contentHash = createHash('sha256').update(bytes).digest('hex');
 

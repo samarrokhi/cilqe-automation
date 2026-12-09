@@ -226,6 +226,27 @@ describe('creative-studio Domain Layer', () => {
     expect(fallbackProfiles).toHaveLength(1);
     expect(fallbackProfiles[0]!.source).toBe('CATEGORY_FALLBACK');
     expect(fallbackProfiles[0]!.id).toBe('tote-front');
+
+    // 6. Real Gelato Gildan 5000B dimensions ignore folded 5 mm Length/Thickness
+    const gildanProfiles = resolveDynamicPrintProfiles({
+      targetId: 'offer-gildan-5000b',
+      category: 't-shirt',
+      variants: [
+        {
+          externalProductUid: 'gildan-5000b-s',
+          dimensions: [
+            { key: 'Width', value: '350', measureUnit: 'mm' },
+            { key: 'Height', value: '440', measureUnit: 'mm' },
+            { key: 'Length', value: '5', measureUnit: 'mm' },
+            { key: 'Thickness', value: '5', measureUnit: 'mm' },
+            { key: 'Garmenthalfchest', value: '406', measureUnit: 'mm' },
+            { key: 'Garmentlength', value: '521', measureUnit: 'mm' },
+          ],
+        },
+      ],
+    });
+    expect(gildanProfiles[0]!.widthInches).toBeGreaterThanOrEqual(10);
+    expect(gildanProfiles[0]!.heightInches).toBeGreaterThanOrEqual(11);
   });
 
   it('infers TextilePattern, resolves 3-tier StudioBlankBase hierarchy, and evaluates family readiness', () => {
@@ -233,6 +254,7 @@ describe('creative-studio Domain Layer', () => {
     expect(inferTextilePattern({ category: 't-shirt', colorName: 'Sport Heather Grey' })).toBe(
       'HEATHER',
     );
+    expect(inferTextilePattern({ category: 't-shirt', colorName: 'sport-grey' })).toBe('HEATHER');
     expect(inferTextilePattern({ category: 't-shirt', colorName: 'Woodland Camo' })).toBe(
       'PATTERNED',
     );
@@ -376,5 +398,43 @@ describe('creative-studio Domain Layer', () => {
     );
     expect(partialReadiness[0]!.status).toBe('PARTIAL');
     expect(partialReadiness[0]!.missingPatternColorSlugs).toEqual(['ocean-tie-dye']);
+
+    // When only a HEATHER RECOLOR base is uploaded, SOLID colorways reuse it instead of SVG fallback
+    const heatherOnlyPool = [
+      {
+        ...pool[1]!,
+        id: 'sb-heather-only',
+        blankFamilyKey: 'gildan-5000b',
+      },
+    ];
+    const solidViaHeather = resolveStudioBlankBaseFromPool(
+      {
+        category: 't-shirt',
+        view: 'front',
+        blankFamilyKey: 'gildan-5000b',
+        colorName: 'Navy',
+      },
+      heatherOnlyPool,
+    );
+    expect(solidViaHeather.base.id).toBe('sb-heather-only');
+    expect(solidViaHeather.resolvedTier).toBe('RECOLOR');
+    expect(solidViaHeather.missingPatternOverride).toBe(false);
+
+    const heatherOnlyReadiness = evaluateBlankFamilyReadiness(
+      [
+        {
+          blankFamilyKey: 'gildan-5000b',
+          category: 't-shirt',
+          views: ['front'],
+          colors: [
+            { colorHex: '#C8C9C7', colorName: 'Ash' },
+            { colorHex: '#263147', colorName: 'Navy' },
+            { colorHex: '#25282A', colorName: 'Black' },
+          ],
+        },
+      ],
+      heatherOnlyPool,
+    );
+    expect(heatherOnlyReadiness[0]!.status).toBe('PHOTOREAL_READY');
   });
 });

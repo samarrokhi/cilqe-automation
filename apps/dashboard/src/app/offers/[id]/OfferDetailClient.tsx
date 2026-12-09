@@ -218,7 +218,7 @@ export function OfferDetailClient({
         fetch('/api/creative/artwork-packages?limit=50&offset=0', {
           cache: 'no-store',
         }),
-        fetch(`/api/creative/mockups?offerId=${encodeURIComponent(offer.id)}`, {
+        fetch(`/api/creative/mockups?offerId=${encodeURIComponent(offer.id)}&latestOnly=true`, {
           cache: 'no-store',
         }),
       ]);
@@ -226,7 +226,21 @@ export function OfferDetailClient({
 
       if (profRes.ok) {
         const pData = (await profRes.json()) as { items?: PrintProfileDto[] };
-        const items = pData.items ?? [];
+        const rawItems = pData.items ?? [];
+        const items = rawItems.map((p) => {
+          const tz = initialTemplate?.printZones.find((z) => z.placement === p.placement);
+          if (tz && tz.widthInches > 0 && tz.heightInches > 0) {
+            return {
+              ...p,
+              widthInches: tz.widthInches,
+              heightInches: tz.heightInches,
+              minDpi: tz.minDpi,
+              name: `${p.name.replace(/\([^)]*\)$/, '').trim()} (Template ${tz.widthInches}x${tz.heightInches} in)`,
+              derivationNote: `Using calibrated Product Template print zone (${tz.widthInches}" × ${tz.heightInches}" @ ${tz.minDpi} DPI).`,
+            };
+          }
+          return p;
+        });
         setProfiles(items);
         if (items[0]) {
           setSelectedProfileId((prev) =>
@@ -295,6 +309,7 @@ export function OfferDetailClient({
     offer.familyAttributes,
     offer.variants,
     uniqueColors,
+    initialTemplate,
   ]);
 
   const liveDetailHref =
@@ -495,7 +510,7 @@ export function OfferDetailClient({
                 useGuidedAi: true,
               }
             : {}),
-          colors: uniqueColors.slice(0, 12).map((c) => {
+          colors: uniqueColors.slice(0, 36).map((c) => {
             const resolved = blankReadiness?.colorResolutions.find(
               (r) => r.colorHex.toLowerCase() === c.colorHex.toLowerCase(),
             );
@@ -528,7 +543,7 @@ export function OfferDetailClient({
       let currentJob = job;
       for (
         let i = 0;
-        i < 30 && (currentJob.status === 'PENDING' || currentJob.status === 'RUNNING');
+        i < 90 && (currentJob.status === 'PENDING' || currentJob.status === 'RUNNING');
         i++
       ) {
         await new Promise((r) => setTimeout(r, 500));
@@ -542,14 +557,14 @@ export function OfferDetailClient({
       }
 
       const mockRes = await fetch(
-        `/api/creative/mockups?offerId=${encodeURIComponent(offer.id)}`,
+        `/api/creative/mockups?offerId=${encodeURIComponent(offer.id)}&latestOnly=true`,
         { cache: 'no-store' },
       );
       if (mockRes.ok) {
         const mData = (await mockRes.json()) as { items?: MockupAssetDto[] };
         const items = mData.items ?? [];
         setMockups(items);
-        if (items[0] && !primaryMockupId) {
+        if (items[0] && (!primaryMockupId || !items.some((m) => m.id === primaryMockupId))) {
           setPrimaryMockupId(items[0].id);
         }
       }
@@ -1129,7 +1144,7 @@ export function OfferDetailClient({
             className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-slate-800 bg-slate-950/60 p-3 text-xs"
           >
             <span className="text-slate-400">Hero Colorways for AI Scenes (max 2):</span>
-            {uniqueColors.slice(0, 12).map((c) => {
+            {uniqueColors.slice(0, 36).map((c) => {
               const selected = selectedAiHeroColors.includes(c.colorHex);
               return (
                 <button
@@ -1274,6 +1289,12 @@ export function OfferDetailClient({
           >
             {mockups.map((m) => {
               const isPrimary = primaryMockupId === m.id;
+              const matchedColor = uniqueColors.find(
+                (c) => c.colorHex.toLowerCase() === m.colorHex.toLowerCase(),
+              );
+              const studioLabel = matchedColor
+                ? `${matchedColor.colorName} · ${m.colorHex}`
+                : `Studio ${m.colorHex}`;
               return (
                 <div
                   key={m.id}
@@ -1290,8 +1311,8 @@ export function OfferDetailClient({
                     className="h-36 w-full rounded object-contain"
                   />
                   <div className="mt-2 flex items-center justify-between gap-2 text-[11px]">
-                    <span className="text-slate-300">
-                      {m.kind === 'AI_LIFESTYLE' ? m.scenePreset : `Studio ${m.colorHex}`}
+                    <span className="truncate text-slate-300" title={studioLabel}>
+                      {m.kind === 'AI_LIFESTYLE' ? m.scenePreset : studioLabel}
                     </span>
                     {canOperate ? (
                       <button

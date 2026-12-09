@@ -1351,7 +1351,7 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
         "colors": {
           "type": "array",
           "minItems": 1,
-          "maxItems": 12,
+          "maxItems": 36,
           "items": {
             "$ref": "#/definitions/CreateMockupRenderJobColorDto"
           }

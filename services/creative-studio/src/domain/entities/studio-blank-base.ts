@@ -163,7 +163,7 @@ export function inferTextilePattern(input: {
   ) {
     return 'PATTERNED';
   }
-  if (/heather|melange|marl|tri[-\s_]?blend|sport\s?grey|ash|oatmeal/i.test(combined)) {
+  if (/heather|melange|marl|tri[-\s_]?blend|sport[-\s_]?gr[ae]y|ash|oatmeal/i.test(combined)) {
     return 'HEATHER';
   }
   if (/garment[-\s_]?dyed|pigment|mineral|acid[-\s_]?wash|vintage\s?wash/i.test(combined)) {
@@ -238,7 +238,7 @@ export function resolveStudioBlankBaseFromPool(
     };
   }
 
-  // Tier 2 (RECOLOR): textile-finish base matching inferredPattern, or SOLID fallback for GARMENT_DYED
+  // Tier 2 (RECOLOR): textile-finish base matching inferredPattern, or SOLID / any RECOLOR base fallback
   if (activeFamilyBases.length > 0) {
     const exactPatternBase = activeFamilyBases.find(
       (b) => b.tintMode === 'RECOLOR' && b.textilePattern === inferredPattern,
@@ -252,18 +252,16 @@ export function resolveStudioBlankBaseFromPool(
       };
     }
 
-    if (inferredPattern === 'GARMENT_DYED') {
-      const solidFallback = activeFamilyBases.find(
-        (b) => b.tintMode === 'RECOLOR' && b.textilePattern === 'SOLID',
-      );
-      if (solidFallback) {
-        return {
-          base: solidFallback,
-          inferredPattern,
-          resolvedTier: 'RECOLOR',
-          missingPatternOverride: false,
-        };
-      }
+    const recolorFallback =
+      activeFamilyBases.find((b) => b.tintMode === 'RECOLOR' && b.textilePattern === 'SOLID') ??
+      activeFamilyBases.find((b) => b.tintMode === 'RECOLOR');
+    if (recolorFallback) {
+      return {
+        base: recolorFallback,
+        inferredPattern,
+        resolvedTier: 'RECOLOR',
+        missingPatternOverride: false,
+      };
     }
   }
 

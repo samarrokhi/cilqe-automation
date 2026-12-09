@@ -518,7 +518,7 @@ describe('creative-studio HTTP API', () => {
     expect(createdBase.blankFamilyKey).toBe('fam-tee-1');
     expect(createdBase.textilePattern).toBe('HEATHER');
     expect(createdBase.tintMode).toBe('RECOLOR');
-    expect(createdBase.calibrationVersion).toBe(1);
+    expect(createdBase.calibrationVersion).toBe(2);
     expect(createdBase.assetPackKeys?.baseImageKey).toContain('blanks/');
     expect(createdBase.geometryCalibration?.refWidthPx).toBeGreaterThan(200);
 
@@ -554,7 +554,7 @@ describe('creative-studio HTTP API', () => {
       },
     });
     expect(patchRes.statusCode).toBe(200);
-    expect((patchRes.json() as StudioBlankBaseDto).calibrationVersion).toBe(2);
+    expect((patchRes.json() as StudioBlankBaseDto).calibrationVersion).toBe(3);
 
     // Ephemeral preview renders without creating a persisted MockupAsset
     const previewRes = await app.inject({
@@ -1074,5 +1074,107 @@ describe('creative-studio HTTP API', () => {
       headers: { authorization: `Bearer ${operator.token}` },
     });
     expect(delRes.statusCode).toBe(204);
+  });
+
+  it('supports >12 colorways (up to 36) and latestOnly=true filtering on GET /v1/mockups', async () => {
+    const app = buildServer({ auth: { allowMockKey: true } });
+    const operator = await issueMockInternalJwt({ roles: ['operator'], sub: 'op-1' });
+    const viewer = await issueMockInternalJwt({ roles: ['viewer'], sub: 'view-1' });
+
+    const artPng = await sharp({
+      create: {
+        width: 3600,
+        height: 4800,
+        channels: 4,
+        background: { r: 34, g: 197, b: 94, alpha: 0.95 },
+      },
+    })
+      .png()
+      .toBuffer();
+    const mp = buildMultipartBody(
+      { title: 'Batch Colorway Test', targetProfileId: 't-shirt-front' },
+      { name: 'file', filename: 'art.png', contentType: 'image/png', bytes: artPng },
+    );
+    const artRes = await app.inject({
+      method: 'POST',
+      url: '/v1/artwork-packages',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'content-type': mp.contentType,
+      },
+      payload: mp.body,
+    });
+    expect(artRes.statusCode).toBe(201);
+    const artwork = artRes.json() as ArtworkPackageDto;
+
+    // Job 1 with 14 colors (> previous limit of 12)
+    const fourteenColors = Array.from({ length: 14 }, (_, idx) => ({
+      colorHex: `#${(0x112233 + idx * 0x080808).toString(16).padStart(6, '0').slice(0, 6)}`,
+      colorName: `Color ${idx + 1}`,
+    }));
+    const job1Res = await app.inject({
+      method: 'POST',
+      url: '/v1/mockup-jobs',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'idempotency-key': 'batch-14-colors-1',
+      },
+      payload: {
+        targetType: 'OFFER',
+        targetId: 'offer-latest-test',
+        category: 't-shirt',
+        artworkPackageId: artwork.id,
+        printProfileId: 't-shirt-front',
+        placement: 'default',
+        colors: fourteenColors,
+      },
+    });
+    expect(job1Res.statusCode).toBe(202);
+    const job1 = job1Res.json() as MockupRenderJobDto;
+    expect(job1.items.filter((i) => i.outcome === 'CREATED')).toHaveLength(14);
+
+    // Ensure distinct timestamp ordering for Job 2
+    await new Promise((r) => setTimeout(r, 15));
+
+    const job2Res = await app.inject({
+      method: 'POST',
+      url: '/v1/mockup-jobs',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'idempotency-key': 'batch-2-colors-2',
+      },
+      payload: {
+        targetType: 'OFFER',
+        targetId: 'offer-latest-test',
+        category: 't-shirt',
+        artworkPackageId: artwork.id,
+        printProfileId: 't-shirt-front',
+        placement: 'default',
+        colors: [
+          { colorHex: '#FFFFFF', colorName: 'White' },
+          { colorHex: '#000000', colorName: 'Black' },
+        ],
+      },
+    });
+    expect(job2Res.statusCode).toBe(202);
+    const job2 = job2Res.json() as MockupRenderJobDto;
+
+    const allRes = await app.inject({
+      method: 'GET',
+      url: '/v1/mockups?offerId=offer-latest-test',
+      headers: { authorization: `Bearer ${viewer.token}` },
+    });
+    expect(allRes.statusCode).toBe(200);
+    expect((allRes.json() as { items: MockupAssetDto[] }).items).toHaveLength(16);
+
+    const latestRes = await app.inject({
+      method: 'GET',
+      url: '/v1/mockups?offerId=offer-latest-test&latestOnly=true',
+      headers: { authorization: `Bearer ${viewer.token}` },
+    });
+    expect(latestRes.statusCode).toBe(200);
+    const latestItems = (latestRes.json() as { items: MockupAssetDto[] }).items;
+    expect(latestItems).toHaveLength(2);
+    expect(latestItems.every((m) => m.jobId === job2.jobId)).toBe(true);
   });
 });

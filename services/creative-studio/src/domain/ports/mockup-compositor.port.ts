@@ -8,6 +8,8 @@ export interface RenderStudioCompositeInput {
   readonly xOffsetPx: number;
   readonly yOffsetPx: number;
   readonly scale: number;
+  readonly widthInches?: number;
+  readonly heightInches?: number;
 }
 
 export interface RenderedImageResult {

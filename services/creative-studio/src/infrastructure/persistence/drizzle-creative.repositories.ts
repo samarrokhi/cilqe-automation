@@ -314,6 +314,9 @@ export class DrizzleMockupRepository implements MockupRepository {
     if (query.artworkPackageId) {
       conditions.push(eq(mockupAssetsTable.artworkPackageId, query.artworkPackageId));
     }
+    if (query.jobId) {
+      conditions.push(eq(mockupAssetsTable.jobId, query.jobId));
+    }
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
     const rows = await this.db
       .select()

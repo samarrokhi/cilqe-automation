@@ -823,14 +823,26 @@ export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance
   );
 
   app.get<{
-    Querystring: { offerId?: string; bundleItemId?: string; artworkPackageId?: string };
+    Querystring: {
+      offerId?: string;
+      bundleItemId?: string;
+      artworkPackageId?: string;
+      jobId?: string;
+      latestOnly?: string | boolean;
+    };
   }>('/v1/mockups', { preHandler: viewerOrAbove }, async (request) => {
+    const latestOnly =
+      request.query.latestOnly === true ||
+      request.query.latestOnly === 'true' ||
+      request.query.latestOnly === '1';
     const items = await listMockups.execute({
       ...(request.query.offerId ? { offerId: request.query.offerId } : {}),
       ...(request.query.bundleItemId ? { bundleItemId: request.query.bundleItemId } : {}),
       ...(request.query.artworkPackageId
         ? { artworkPackageId: request.query.artworkPackageId }
         : {}),
+      ...(request.query.jobId ? { jobId: request.query.jobId } : {}),
+      ...(latestOnly ? { latestOnly: true } : {}),
     });
     return { items };
   });

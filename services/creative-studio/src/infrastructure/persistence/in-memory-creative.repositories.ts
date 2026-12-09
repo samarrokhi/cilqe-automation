@@ -173,6 +173,9 @@ export class InMemoryMockupRepository implements MockupRepository {
     if (query.artworkPackageId) {
       items = items.filter((m) => m.artworkPackageId === query.artworkPackageId);
     }
+    if (query.jobId) {
+      items = items.filter((m) => m.jobId === query.jobId);
+    }
     items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     return structuredClone(items);
   }

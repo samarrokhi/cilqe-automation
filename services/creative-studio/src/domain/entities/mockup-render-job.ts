@@ -66,9 +66,9 @@ export class MockupRenderJob {
   public static createPending(input: CreateMockupRenderJobInput): Result<MockupRenderJob> {
     const req = input.request;
     const colors: readonly CreateMockupRenderJobRequest['colors'][number][] = req.colors;
-    if (colors.length === 0 || colors.length > 12) {
+    if (colors.length === 0 || colors.length > 36) {
       return err(
-        new DomainError('INVALID_COLOR_COUNT', 'colors must contain between 1 and 12 entries.'),
+        new DomainError('INVALID_COLOR_COUNT', 'colors must contain between 1 and 36 entries.'),
       );
     }
 

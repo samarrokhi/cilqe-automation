@@ -53,13 +53,13 @@ All terms follow [glossary.md](../../domain/glossary.md) and invariants in [inva
    - Given `(category, colorName, fabricType?)`, `inferTextilePattern`:
      - Returns `'RIGID'` for `'mug' | 'poster' | 'phone-case'`.
      - Returns `'PATTERNED'` if `colorName` matches `/camo|camouflage|tie[-\s_]?dye|stripe[ds]?|raglan|ringer|color[-\s_]?block|splatter|animal/i`.
-     - Returns `'HEATHER'` if `colorName` or `fabricType` matches `/heather|melange|marl|tri[-\s_]?blend|sport\s?grey|ash|oatmeal/i`.
+     - Returns `'HEATHER'` if `colorName` or `fabricType` matches `/heather|melange|marl|tri[-\s_]?blend|sport[-\s_]?gr[ae]y|ash|oatmeal/i`.
      - Returns `'GARMENT_DYED'` if `colorName` or `fabricType` matches `/garment[-\s_]?dyed|pigment|mineral|acid[-\s_]?wash|vintage\s?wash/i`.
      - Defaults to `'SOLID'`.
 2. **3-Tier Blank Resolution Priority (`resolveStudioBlankBase`):**
    - Given `(blankFamilyKey?, category, view, colorSlug?, textilePattern?)`:
      - **Tier 1 (`NONE`):** Persisted active base matching `(blankFamilyKey, view, colorSlug)` where `tintMode === 'NONE'`.
-     - **Tier 2 (`RECOLOR`):** Persisted active base matching `(blankFamilyKey, view, textilePattern)` where `tintMode === 'RECOLOR'` (or `(blankFamilyKey, view, 'SOLID')` if the requested finish is `'GARMENT_DYED'` and only `'SOLID'` exists—returning a soft warning; never silently using `'HEATHER'` or `'SOLID'` to render `'PATTERNED'` without flagging `missingPatternOverride: true`).
+     - **Tier 2 (`RECOLOR`):** Persisted active base matching `(blankFamilyKey, view, textilePattern)` where `tintMode === 'RECOLOR'`, falling back to `(blankFamilyKey, view, 'SOLID')` or any active `RECOLOR` base for that `(blankFamilyKey, view)` across non-`PATTERNED` finishes; never silently using `'HEATHER'` or `'SOLID'` to render `'PATTERNED'` without flagging `missingPatternOverride: true`.
      - **Tier 3 (`SVG`):** Static baseline category fallback from `STUDIO_BLANK_BASES` (`tintMode: 'SVG'`) so uncalibrated blanks remain renderable.
 3. **Studio Backdrop & Calibration Validation (`POST /v1/studio-bases`):**
    - Uploaded blank photos (`PNG`, `JPEG`, `WebP`, `<= 25 MB`, `>= 800×800` px) must have a clean uniform light studio background (corner luminance `>= 235` across outer border samples) or existing transparent alpha channel; opaque dark/busy backgrounds are rejected with `422 INVALID_BLANK_BACKGROUND`.
@@ -166,3 +166,34 @@ All terms follow [glossary.md](../../domain/glossary.md) and invariants in [inva
 - [x] Bead 4 (`cilqe-ql5.4`, `006-B4`, `services/workflows`): Propagate `blankFamilyKey`, `colorName`, `colorSlug`, and `textilePattern` in `mockupRenderWorkflow` + determinism tests (blocked by `cilqe-ql5.1`)
 - [x] Bead 5 (`cilqe-ql5.5`, `006-B5`, `apps/dashboard` Two-Loop UX & E2E): Add `/studio/blanks` calibration & preview workbench, `/raw-products` readiness badges, `/offers/[id]` & `/bundles/[id]` colorway textile resolution & hero AI selector + Playwright E2E (blocked by `cilqe-ql5.2`, `cilqe-ql5.3`, `cilqe-ql5.4`)
 - [x] Bead 6 (`cilqe-ql5.6`, `006-B6`, QA & Verification): Run `qa-verify` (`AC-01..AC-12` traceability, `pnpm verify`, and Docker Compose smoke test) (blocked by `cilqe-ql5.5`)
+
+---
+
+## 7. Image Generation Quality & Pipeline Refinements (v2)
+
+1. **Mask-Aware Normalized-Convolution Frequency Separation & Standardized `1200×1200` Canvas:**
+   - Replace unmasked Gaussian blurs in `SharpBlankCalibratorAdapter` with mask-aware normalized convolution (`blur(lum * maskNorm) / blur(maskNorm)`) across 4 explicit bands (`macroShade`, `fold`, `detail`, `fineGrain`), preventing exterior `#FFFFFF` studio pixels from bleeding into interior lighting/displacement maps and creating edge rim halos.
+   - Standardize calibrated blank canvas size to `OUTPUT_SIZE_PX = 1200` (matching SVG fallback and Guided AI outputs). Existing `calibrationVersion < 2` DB rows (`1000×1000`) remain backwards-compatible: `SharpMockupCompositorAdapter.loadAssetPack` recomputes clean mask-aware maps on cache miss, clamps `widthSlope` to `[-0.03, 0.02]` to eliminate trapezoidal flare, and caps `wrinkleScalePx` at `2.0`.
+   - New uploads record `calibrationVersion: 2`.
+
+2. **Linear-Light + Neutral-Specular Textile Recoloring & Cross-Pattern De-Heathering:**
+   - Perform textile shading in linear RGB (IEC 61966-2-1) using `2.2`-gamma linear irradiance (`relL^2.2`) plus a small neutral softbox specular lift, preserving collar occlusion and avoiding synthetic neon channel clipping.
+   - Apply soft near-white diffuse albedo compression (`maxChan > 0.82`) so `#FFFFFF` garments retain highlight headroom and visible collar ribbing/folds.
+   - Tier 2 (`RECOLOR`) falls back across non-`PATTERNED` finishes (`exactPattern` -> `SOLID` -> any active `RECOLOR` base; `PATTERNED` remains strictly guarded against silent fallback). When rendering `SOLID` from a `HEATHER` base, high-frequency heather yarn slub is suppressed while preserving fold shading and collar/shoulder seams (`|detailL - foldL|` threshold `1.5`), while `HEATHER` colorways (`ash`, `sport-grey`, etc.) preserve full marled heather texture.
+   - Studio composites render onto a neutral studio backdrop (`#ECEFF3`) so white garments (`#FFFFFF`) maintain crisp silhouette separation while `base.png` remains `#FFFFFF`-flattened.
+
+3. **Physically Continuous DTG Ink Model, Subpixel Anti-Aliased Edges, `1×` Lanczos3 Resampling & `PrintProfile` Aspect-Ratio Fitting:**
+   - Replace the discontinuous `targetLum < 0.28` ink cliff with a continuous linear-light DTG ink model using a neutral matte black ink floor (`~18` sRGB) and shared softbox specular/fold modulation so black ink stays neutral on dark garments (e.g., Navy) and exhibits natural garment fold shading on light/midtone tees.
+   - Resample artwork once with `lanczos3` at `1×` print-zone pixel resolution and a `2px` transparent border pad so displaced border coordinates anti-alias smoothly without hard-clip stairsteps or whisker aliasing.
+   - Fit `PrintProfile` physical dimensions (`widthInches × heightInches`) proportionally inside `studioBase.printZone` (centered horizontally, top-anchored).
+
+4. **Unified Mock-Mode Guided Reference Photo Rendering:**
+   - `GeminiMockupAdapter.generateGuidedMockScene` (`PROVIDER_MODE=mock`) shares the same mask-aware normalized-convolution recoloring and DTG ink helper and omits the baked-in `GUIDED AI` debug banner pill from `STUDIO_2D` mock outputs.
+
+5. **36-Colorway Batch Limit & Latest-Job Mockup Filtering:**
+   - Raise `CreateMockupRenderJobRequest.colors.maxItems` from `12` to `36` in `contracts/jsonschema/domain-primitives.json`.
+   - Add optional `jobId` and `latestOnly` query parameters to `GET /v1/mockups` (`contracts/openapi/creative-studio.yaml`) so Offer Studio displays the latest render batch by default instead of stacking historical SVG/v1 renders, while preserving backwards compatibility when `latestOnly` is omitted.
+
+6. **Gelato Apparel Dimension Filtering & Template Print-Zone Enrichment:**
+   - `resolveDynamicPrintProfiles` separates `Garmenthalfchest`, `Garmentlength`, `Height`, and `Length`, ignoring folded packaging thicknesses (`< 4 in`, such as `Length: 5 mm` / `Thickness: 5 mm`) for apparel/totes so front/back chest profiles derive accurate portrait dimensions.
+   - Offer Studio enriches resolved profiles with calibrated `initialTemplate.printZones` dimensions (`widthInches × heightInches`) when present so artwork renders at full template chest scale.

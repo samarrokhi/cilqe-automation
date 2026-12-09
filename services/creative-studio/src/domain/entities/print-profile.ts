@@ -414,6 +414,9 @@ export function resolveDynamicPrintProfiles(
   const printAreaHeights: ParsedDim[] = [];
   const rawWidths: ParsedDim[] = [];
   const rawHeights: ParsedDim[] = [];
+  const rawLengths: ParsedDim[] = [];
+  const garmentWidths: ParsedDim[] = [];
+  const garmentLengths: ParsedDim[] = [];
   const diameters: ParsedDim[] = [];
   const bleeds: ParsedDim[] = [];
 
@@ -426,10 +429,16 @@ export function resolveDynamicPrintProfiles(
         printAreaWidths.push(parsed);
       } else if (/print.?area.?height|printable.?height/.test(key)) {
         printAreaHeights.push(parsed);
+      } else if (key === 'garmenthalfchest') {
+        garmentWidths.push(parsed);
+      } else if (key === 'garmentlength') {
+        garmentLengths.push(parsed);
       } else if (key === 'width' || key === 'w') {
         rawWidths.push(parsed);
-      } else if (key === 'height' || key === 'h' || key === 'length') {
+      } else if (key === 'height' || key === 'h') {
         rawHeights.push(parsed);
+      } else if (key === 'length') {
+        rawLengths.push(parsed);
       } else if (key === 'diameter') {
         diameters.push(parsed);
       } else if (key === 'bleed') {
@@ -529,8 +538,19 @@ export function resolveDynamicPrintProfiles(
 
   // 3. DTG Apparel & Totes
   if (category === 't-shirt' || category === 'hoodie' || category === 'tote') {
-    const minW = rawWidths.length > 0 ? rawWidths.reduce((a, b) => (b.inches < a.inches ? b : a)) : null;
-    const minH = rawHeights.length > 0 ? rawHeights.reduce((a, b) => (b.inches < a.inches ? b : a)) : null;
+    const validBodyW = (garmentWidths.length > 0 ? garmentWidths : rawWidths).filter(
+      (d) => d.inches >= 4,
+    );
+    const validBodyH = (
+      garmentLengths.length > 0
+        ? garmentLengths
+        : rawHeights.some((d) => d.inches >= 4)
+          ? rawHeights
+          : rawLengths
+    ).filter((d) => d.inches >= 4);
+
+    const minW = validBodyW.length > 0 ? validBodyW.reduce((a, b) => (b.inches < a.inches ? b : a)) : null;
+    const minH = validBodyH.length > 0 ? validBodyH.reduce((a, b) => (b.inches < a.inches ? b : a)) : null;
 
     return placements.map((placement): PrintProfileDto => {
       if (placement === 'sleeve_left' || placement === 'sleeve_right') {
@@ -574,7 +594,7 @@ export function resolveDynamicPrintProfiles(
       if (minW && minH) {
         const floorHalf = (v: number) => Math.floor(v * 2) / 2;
         const widthInches = Math.min(platenMaxW, Math.max(6, floorHalf(minW.inches * 0.76)));
-        const heightInches = Math.min(platenMaxH, Math.max(6, floorHalf(minH.inches * 0.56)));
+        const heightInches = Math.min(platenMaxH, Math.max(8, floorHalf(minH.inches * 0.66)));
         return {
           id: buildDynamicId(request, category, placement, widthInches, heightInches),
           category,
@@ -604,10 +624,11 @@ export function resolveDynamicPrintProfiles(
   // 4. Flat-print / cut-to-size (poster, phone-case, pillow, uncategorized)
   const bleedIn = maxBleed?.inches ?? (category === 'pillow' ? 0.25 : 0.125);
   const bleedMarginPx = Math.round(bleedIn * 300);
+  const flatHeights = rawHeights.length > 0 ? rawHeights : rawLengths;
 
-  if (rawWidths.length > 0 && rawHeights.length > 0) {
+  if (rawWidths.length > 0 && flatHeights.length > 0) {
     const maxW = rawWidths.reduce((a, b) => (b.inches > a.inches ? b : a));
-    const maxH = rawHeights.reduce((a, b) => (b.inches > a.inches ? b : a));
+    const maxH = flatHeights.reduce((a, b) => (b.inches > a.inches ? b : a));
     const widthInches = round2(maxW.inches + 2 * bleedIn);
     const heightInches = round2(maxH.inches + 2 * bleedIn);
 

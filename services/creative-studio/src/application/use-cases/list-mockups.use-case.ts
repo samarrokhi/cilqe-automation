@@ -5,6 +5,11 @@ export class ListMockupsUseCase {
   public constructor(private readonly repository: MockupRepository) {}
 
   public async execute(query: ListMockupsQuery): Promise<MockupAssetDto[]> {
-    return this.repository.listMockups(query);
+    const items = await this.repository.listMockups(query);
+    if (query.latestOnly && !query.jobId && items.length > 0) {
+      const latestJobId = items[0]!.jobId;
+      return items.filter((m) => m.jobId === latestJobId);
+    }
+    return items;
   }
 }

@@ -11,8 +11,9 @@ import type {
   CalibrateBlankPhotoInput,
   CalibratedBlankAssetPack,
 } from '../../../domain/ports/blank-calibrator.port.js';
+import { clampByte, clampVal, computeMaskAwareMaps } from './textile-recolor.js';
 
-const OUTPUT_SIZE_PX = 1000;
+const OUTPUT_SIZE_PX = 1200;
 const MIN_BLANK_DIMENSION_PX = 800;
 
 function defaultPrintZoneFor(category: BlankCategory, view: string): StudioPrintZoneDto {
@@ -20,24 +21,24 @@ function defaultPrintZoneFor(category: BlankCategory, view: string): StudioPrint
   switch (category) {
     case 't-shirt':
       return v === 'back'
-        ? { xPx: 327, yPx: 205, widthPx: 345, heightPx: 460, rotationDeg: 0 }
-        : { xPx: 327, yPx: 230, widthPx: 345, heightPx: 460, rotationDeg: 0 };
+        ? { xPx: 392, yPx: 246, widthPx: 414, heightPx: 552, rotationDeg: 0 }
+        : { xPx: 392, yPx: 276, widthPx: 414, heightPx: 552, rotationDeg: 0 };
     case 'hoodie':
       return v === 'back'
-        ? { xPx: 330, yPx: 245, widthPx: 340, heightPx: 430, rotationDeg: 0 }
-        : { xPx: 342, yPx: 305, widthPx: 316, heightPx: 368, rotationDeg: 0 };
+        ? { xPx: 396, yPx: 294, widthPx: 408, heightPx: 516, rotationDeg: 0 }
+        : { xPx: 410, yPx: 366, widthPx: 379, heightPx: 442, rotationDeg: 0 };
     case 'mug':
-      return { xPx: 275, yPx: 300, widthPx: 400, heightPx: 380, rotationDeg: 0 };
+      return { xPx: 330, yPx: 360, widthPx: 480, heightPx: 456, rotationDeg: 0 };
     case 'poster':
-      return { xPx: 200, yPx: 100, widthPx: 600, heightPx: 800, rotationDeg: 0 };
+      return { xPx: 240, yPx: 120, widthPx: 720, heightPx: 960, rotationDeg: 0 };
     case 'tote':
-      return { xPx: 308, yPx: 365, widthPx: 384, heightPx: 384, rotationDeg: 0 };
+      return { xPx: 370, yPx: 438, widthPx: 460, heightPx: 460, rotationDeg: 0 };
     case 'phone-case':
-      return { xPx: 350, yPx: 150, widthPx: 300, heightPx: 700, rotationDeg: 0 };
+      return { xPx: 420, yPx: 180, widthPx: 360, heightPx: 840, rotationDeg: 0 };
     case 'pillow':
-      return { xPx: 215, yPx: 215, widthPx: 570, heightPx: 570, rotationDeg: 0 };
+      return { xPx: 258, yPx: 258, widthPx: 684, heightPx: 684, rotationDeg: 0 };
     default:
-      return { xPx: 250, yPx: 250, widthPx: 500, heightPx: 500, rotationDeg: 0 };
+      return { xPx: 300, yPx: 300, widthPx: 600, heightPx: 600, rotationDeg: 0 };
   }
 }
 
@@ -65,10 +66,6 @@ function fitLinearRegression(xs: number[], ys: number[]): { slope: number; inter
   const slope = (n * sumXY - sumX * sumY) / denom;
   const intercept = (sumY - slope * sumX) / n;
   return { slope, intercept };
-}
-
-function clampByte(v: number): number {
-  return v <= 0 ? 0 : v >= 255 ? 255 : Math.round(v);
 }
 
 export class SharpBlankCalibratorAdapter implements BlankCalibratorPort {
@@ -188,18 +185,20 @@ export class SharpBlankCalibratorAdapter implements BlankCalibratorPort {
       .png({ compressionLevel: 9 })
       .toBuffer();
 
-    // Fit torso contour for apparel (t-shirt / hoodie) across y=430..880
+    // Fit torso contour for apparel (t-shirt / hoodie) across proportional torso rows
     let centerXSlope = 0;
-    let centerXIntercept = 500;
+    let centerXIntercept = OUTPUT_SIZE_PX / 2;
     let widthSlope = 0;
-    let widthIntercept = 560;
-    let refWidthPx = 560;
+    let widthIntercept = Math.round(OUTPUT_SIZE_PX * 0.56);
+    let refWidthPx = Math.round(OUTPUT_SIZE_PX * 0.56);
 
     if (input.category === 't-shirt' || input.category === 'hoodie') {
       const ysMeas: number[] = [];
       const centers: number[] = [];
       const widths: number[] = [];
-      for (let y = 430; y <= 880; y += 10) {
+      const yStart = Math.round(OUTPUT_SIZE_PX * 0.43);
+      const yEnd = Math.round(OUTPUT_SIZE_PX * 0.88);
+      for (let y = yStart; y <= yEnd; y += 12) {
         const rowOff = y * OUTPUT_SIZE_PX;
         let left = -1;
         let right = -1;
@@ -209,7 +208,7 @@ export class SharpBlankCalibratorAdapter implements BlankCalibratorPort {
             right = x;
           }
         }
-        if (left !== -1 && right - left > 120) {
+        if (left !== -1 && right - left > 140) {
           ysMeas.push(y);
           centers.push(0.5 * (left + right));
           widths.push(right - left);
@@ -220,73 +219,30 @@ export class SharpBlankCalibratorAdapter implements BlankCalibratorPort {
         const wFit = fitLinearRegression(ysMeas, widths);
         centerXSlope = Number(cFit.slope.toFixed(6));
         centerXIntercept = Number(cFit.intercept.toFixed(2));
-        widthSlope = Number(wFit.slope.toFixed(6));
+        widthSlope = Number(clampVal(wFit.slope, -0.03, 0.02).toFixed(6));
         widthIntercept = Number(wFit.intercept.toFixed(2));
-        refWidthPx = Math.max(100, Number((widthSlope * 450 + widthIntercept).toFixed(2)));
+        refWidthPx = Math.max(
+          100,
+          Number((widthSlope * (OUTPUT_SIZE_PX * 0.45) + widthIntercept).toFixed(2)),
+        );
       }
     }
 
-    // 3-band luminance decomposition: broad (sigma~22), wrinkle (sigma~3), fine (sigma~1.2)
-    const [broadBuf, wrinkleBuf, fineBuf] = await Promise.all([
-      sharp(lumBuf, { raw: { width: OUTPUT_SIZE_PX, height: OUTPUT_SIZE_PX, channels: 1 } })
-        .blur(22)
-        .toColorspace('b-w')
-        .raw()
-        .toBuffer(),
-      sharp(lumBuf, { raw: { width: OUTPUT_SIZE_PX, height: OUTPUT_SIZE_PX, channels: 1 } })
-        .blur(3.2)
-        .toColorspace('b-w')
-        .raw()
-        .toBuffer(),
-      sharp(lumBuf, { raw: { width: OUTPUT_SIZE_PX, height: OUTPUT_SIZE_PX, channels: 1 } })
-        .blur(1.2)
-        .toColorspace('b-w')
-        .raw()
-        .toBuffer(),
-    ]);
-
-    const displacementRaw = Buffer.allocUnsafe(totalPixels * 3);
-    const lightingRaw = Buffer.allocUnsafe(totalPixels * 3);
-
-    for (let y = 0; y < OUTPUT_SIZE_PX; y++) {
-      const yPrev = y > 0 ? y - 1 : 0;
-      const yNext = y < OUTPUT_SIZE_PX - 1 ? y + 1 : OUTPUT_SIZE_PX - 1;
-      for (let x = 0; x < OUTPUT_SIZE_PX; x++) {
-        const xPrev = x > 0 ? x - 1 : 0;
-        const xNext = x < OUTPUT_SIZE_PX - 1 ? x + 1 : OUTPUT_SIZE_PX - 1;
-        const p = y * OUTPUT_SIZE_PX + x;
-        const ri = p * 3;
-
-        const wCenter = wrinkleBuf[p]! - broadBuf[p]!;
-        const wLeft = wrinkleBuf[y * OUTPUT_SIZE_PX + xPrev]! - broadBuf[y * OUTPUT_SIZE_PX + xPrev]!;
-        const wRight =
-          wrinkleBuf[y * OUTPUT_SIZE_PX + xNext]! - broadBuf[y * OUTPUT_SIZE_PX + xNext]!;
-        const wUp = wrinkleBuf[yPrev * OUTPUT_SIZE_PX + x]! - broadBuf[yPrev * OUTPUT_SIZE_PX + x]!;
-        const wDown =
-          wrinkleBuf[yNext * OUTPUT_SIZE_PX + x]! - broadBuf[yNext * OUTPUT_SIZE_PX + x]!;
-
-        const gx = 0.5 * (wRight - wLeft);
-        const gy = 0.5 * (wDown - wUp);
-
-        // Encode displacement deltas centered at 128 (scale factor 8)
-        displacementRaw[ri] = clampByte(128 + gx * 8);
-        displacementRaw[ri + 1] = clampByte(128 + gy * 8);
-        displacementRaw[ri + 2] = clampByte(128 + wCenter * 4);
-
-        const fineGrain = lumBuf[p]! - fineBuf[p]!;
-        lightingRaw[ri] = wrinkleBuf[p]!;
-        lightingRaw[ri + 1] = clampByte(128 + fineGrain * 2);
-        lightingRaw[ri + 2] = lumBuf[p]!;
-      }
-    }
+    // Mask-aware normalized-convolution frequency separation (zero background bleed)
+    const maps = await computeMaskAwareMaps(
+      lumBuf,
+      maskBlurredRaw,
+      OUTPUT_SIZE_PX,
+      OUTPUT_SIZE_PX,
+    );
 
     const [displacementPngBytes, lightingPngBytes] = await Promise.all([
-      sharp(displacementRaw, {
+      sharp(maps.displacementRgb, {
         raw: { width: OUTPUT_SIZE_PX, height: OUTPUT_SIZE_PX, channels: 3 },
       })
         .png({ compressionLevel: 9 })
         .toBuffer(),
-      sharp(lightingRaw, {
+      sharp(maps.lightingRgb, {
         raw: { width: OUTPUT_SIZE_PX, height: OUTPUT_SIZE_PX, channels: 3 },
       })
         .png({ compressionLevel: 9 })
@@ -301,8 +257,8 @@ export class SharpBlankCalibratorAdapter implements BlankCalibratorPort {
       widthSlope,
       widthIntercept,
       refWidthPx,
-      drapeCurveFactor: input.category === 't-shirt' || input.category === 'hoodie' ? 0.028 : 0,
-      wrinkleScalePx: input.category === 't-shirt' || input.category === 'hoodie' ? 3.5 : 1.5,
+      drapeCurveFactor: input.category === 't-shirt' || input.category === 'hoodie' ? 0.024 : 0,
+      wrinkleScalePx: input.category === 't-shirt' || input.category === 'hoodie' ? 1.8 : 1.0,
       inkProfile: 'AUTO',
     };
 
