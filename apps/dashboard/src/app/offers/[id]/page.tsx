@@ -63,7 +63,7 @@ export default async function OfferDetailPage({
   return (
     <>
       <AppHeader user={session.user} />
-      <main className="mx-auto max-w-6xl px-6 py-10">
+      <main className="mx-auto max-w-7xl px-6 py-8">
         <OfferDetailClient
           initialOffer={offer}
           initialTemplate={initialTemplate}

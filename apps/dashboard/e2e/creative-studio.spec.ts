@@ -135,6 +135,13 @@ test.describe('Creative Studio, Artwork Pre-Flight, Mockups & Retail Pricing E2E
     await page.getByRole('button', { name: 'Generate Studio Mockups' }).click();
     await expect(page.getByTestId('offer-mockup-gallery')).toBeVisible();
 
+    // Inspect generated mockup in full-size lightbox
+    await page.getByTestId('mockup-open-lightbox-btn').first().click();
+    await expect(page.getByTestId('mockup-lightbox')).toBeVisible();
+    await expect(page.getByTestId('mockup-lightbox-img')).toBeVisible();
+    await page.getByTestId('mockup-lightbox-close').click();
+    await expect(page.getByTestId('mockup-lightbox')).toBeHidden();
+
     await page.getByRole('button', { name: 'Save Creative Binding' }).click();
     await expect(page.getByText(/Saved artwork placement/i)).toBeVisible();
 
@@ -144,6 +151,7 @@ test.describe('Creative Studio, Artwork Pre-Flight, Mockups & Retail Pricing E2E
 
     // Clean up offer
     await page.getByRole('button', { name: 'Delete Offer' }).click();
+    await page.getByRole('button', { name: 'Confirm Delete Offer' }).click();
     await expect(page).toHaveURL(/\/offers/);
   });
 });

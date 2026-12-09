@@ -14,26 +14,22 @@ import type {
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { MockupLightbox, type LightboxMockupItem } from '@/components/MockupLightbox';
 import { resolveSwatchHex } from '@/components/ProductFamilyVisual';
+import {
+  computeLiveBundleMarginSummary,
+  computeMinRetailCentsForMarginFloor,
+  extractVariantDisplay,
+  formatFriendlyErrorMessage,
+  formatMoney,
+  roundUpToCharmPriceCents,
+  slugifyFilename,
+} from '@/lib/merchandising-ui-helpers';
 
 export interface BundleDetailClientProps {
   readonly initialBundle: ProductBundleDto;
   readonly templatesById?: Readonly<Record<string, CilqeProductTemplateDto>>;
   readonly userRoles: readonly Role[];
-}
-
-function formatMoney(cents: number, currency: string): string {
-  const amount = cents / 100;
-  try {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency,
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(amount);
-  } catch {
-    return `${amount.toFixed(2)} ${currency}`;
-  }
 }
 
 function inferCategory(item: ProductBundleItemDto): BlankCategory {
@@ -100,8 +96,35 @@ export function BundleDetailClient({
   >({});
 
   const [busy, setBusy] = useState(false);
+  const [deletingMockupId, setDeletingMockupId] = useState<string | null>(null);
+  const [confirmDeleteMockupId, setConfirmDeleteMockupId] = useState<string | null>(null);
+  const [deleteBundleModalOpen, setDeleteBundleModalOpen] = useState(false);
+  const [lightboxTarget, setLightboxTarget] = useState<{
+    itemId: string;
+    index: number;
+  } | null>(null);
+  const [toast, setToast] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = setTimeout(() => setToast(null), 5000);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  function notifySuccess(msg: string) {
+    setError(null);
+    setFeedback(msg);
+    setToast({ kind: 'success', message: msg });
+  }
+
+  function notifyError(msg: string) {
+    const clean = formatFriendlyErrorMessage(msg);
+    setFeedback(null);
+    setError(clean);
+    setToast({ kind: 'error', message: clean });
+  }
 
   function syncBundleState(next: ProductBundleDto) {
     setBundle(next);
@@ -196,6 +219,38 @@ export function BundleDetailClient({
     return { minSum, maxSum };
   }, [bundle.items]);
 
+  const draftBundlePricing = useMemo(
+    () => ({
+      bundleRetailPriceCents: Math.max(0, Math.round(Number(bundleRetailDollars || '0') * 100)),
+      estimatedShippingCents: Math.max(0, Math.round(Number(shippingDollars || '0') * 100)),
+      channelFeeBps: Math.max(0, Math.min(5000, Math.round(Number(channelFeePct || '0') * 100))),
+      fixedChannelFeeCents: Math.max(0, Math.round(Number(fixedFeeDollars || '0') * 100)),
+      targetMinMarginBps: Math.max(0, Math.min(9500, Math.round(Number(minMarginPct || '0') * 100))),
+    }),
+    [bundleRetailDollars, shippingDollars, channelFeePct, fixedFeeDollars, minMarginPct],
+  );
+
+  const liveBundleMargin = useMemo(
+    () => computeLiveBundleMarginSummary(bundle.items, draftBundlePricing, bundle.currency),
+    [bundle.items, draftBundlePricing, bundle.currency],
+  );
+
+  const bundleFloorCents = useMemo(() => {
+    if (!combinedCostRange) return null;
+    return computeMinRetailCentsForMarginFloor({
+      unitCostCents: combinedCostRange.maxSum,
+      estimatedShippingCents: draftBundlePricing.estimatedShippingCents,
+      channelFeeBps: draftBundlePricing.channelFeeBps,
+      fixedChannelFeeCents: draftBundlePricing.fixedChannelFeeCents,
+      targetMinMarginBps: draftBundlePricing.targetMinMarginBps,
+    });
+  }, [combinedCostRange, draftBundlePricing]);
+
+  const bundleCharmCents = useMemo(
+    () => (bundleFloorCents !== null ? roundUpToCharmPriceCents(bundleFloorCents) : null),
+    [bundleFloorCents],
+  );
+
   async function handleRenameBundle(e: FormEvent) {
     e.preventDefault();
     if (!title.trim()) return;
@@ -264,11 +319,11 @@ export function BundleDetailClient({
         message?: string;
       };
       if (!res.ok) {
-        setError(body.message ?? 'Failed to save bundle pricing.');
+        notifyError(body.message ?? 'Failed to save bundle pricing.');
         return;
       }
       syncBundleState(body);
-      setFeedback('Saved bundle retail pricing & recalculated worst-case margin.');
+      notifySuccess('Saved bundle retail pricing & recalculated worst-case margin.');
     } finally {
       setBusy(false);
     }
@@ -463,13 +518,135 @@ export function BundleDetailClient({
         message?: string;
       };
       if (!res.ok) {
-        setError(body.message ?? 'Failed to save item creative binding.');
+        notifyError(body.message ?? 'Failed to save item creative binding.');
         return;
       }
       syncBundleState(body);
-      setFeedback(`Saved creative binding for "${item.label}".`);
+      notifySuccess(`Saved creative binding for "${item.label}".`);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handleSetBundleItemPrimaryMockup(item: ProductBundleItemDto, mockupId: string) {
+    const resolvedForItem = itemProfiles[item.id] ?? [];
+    const defaultProfile =
+      resolvedForItem.find((p) => p.placement === 'default') ?? resolvedForItem[0];
+    const currentDraft = itemCreativeDrafts[item.id] ?? {
+      artworkPackageId:
+        item.creativeBinding?.placements[0]?.artworkPackageId ?? artworks[0]?.id ?? '',
+      printProfileId:
+        item.creativeBinding?.placements[0]?.printProfileId ?? defaultProfile?.id ?? '',
+      primaryMockupAssetId: item.creativeBinding?.primaryMockupAssetId ?? null,
+    };
+
+    setItemCreativeDrafts((prev) => ({
+      ...prev,
+      [item.id]: { ...currentDraft, primaryMockupAssetId: mockupId },
+    }));
+
+    if (item.creativeBinding) {
+      const mockupIds = (itemMockups[item.id] ?? []).map((m) => m.id);
+      const res = await fetch(
+        `/api/merchandising/bundles/${encodeURIComponent(bundle.id)}/items/${encodeURIComponent(item.id)}/creative`,
+        {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            placements: item.creativeBinding.placements,
+            mockupAssetIds: mockupIds.length > 0 ? mockupIds : item.creativeBinding.mockupAssetIds,
+            primaryMockupAssetId: mockupId,
+          }),
+        },
+      );
+      if (res.ok) {
+        syncBundleState((await res.json()) as ProductBundleDto);
+        notifySuccess(`Updated primary mockup for "${item.label}".`);
+      }
+    } else {
+      setToast({
+        kind: 'success',
+        message: `Selected primary mockup for "${item.label}". Click "Save Item Creative" to persist.`,
+      });
+    }
+  }
+
+  async function handleDeleteBundleItemMockup(item: ProductBundleItemDto, mockupId: string) {
+    setDeletingMockupId(mockupId);
+    try {
+      const res = await fetch(
+        `/api/creative/mockups/${encodeURIComponent(mockupId)}`,
+        { method: 'DELETE' },
+      );
+      if (!res.ok) {
+        notifyError('Failed to delete mockup.');
+        return;
+      }
+
+      const prevList = itemMockups[item.id] ?? [];
+      const nextList = prevList.filter((m) => m.id !== mockupId);
+      setItemMockups((prev) => ({ ...prev, [item.id]: nextList }));
+      setConfirmDeleteMockupId(null);
+
+      const currentPrimary =
+        itemCreativeDrafts[item.id]?.primaryMockupAssetId ??
+        item.creativeBinding?.primaryMockupAssetId ??
+        null;
+      const nextPrimary = currentPrimary === mockupId ? (nextList[0]?.id ?? null) : currentPrimary;
+
+      if (currentPrimary === mockupId) {
+        const resolvedForItem = itemProfiles[item.id] ?? [];
+        const defaultProfile =
+          resolvedForItem.find((p) => p.placement === 'default') ?? resolvedForItem[0];
+        const baseDraft = itemCreativeDrafts[item.id] ?? {
+          artworkPackageId:
+            item.creativeBinding?.placements[0]?.artworkPackageId ?? artworks[0]?.id ?? '',
+          printProfileId:
+            item.creativeBinding?.placements[0]?.printProfileId ?? defaultProfile?.id ?? '',
+          primaryMockupAssetId: null,
+        };
+        setItemCreativeDrafts((prev) => ({
+          ...prev,
+          [item.id]: { ...baseDraft, primaryMockupAssetId: nextPrimary },
+        }));
+      }
+
+      if (lightboxTarget?.itemId === item.id) {
+        if (nextList.length === 0) {
+          setLightboxTarget(null);
+        } else if (lightboxTarget.index >= nextList.length) {
+          setLightboxTarget({ itemId: item.id, index: nextList.length - 1 });
+        }
+      }
+
+      if (
+        item.creativeBinding &&
+        (item.creativeBinding.mockupAssetIds.includes(mockupId) ||
+          item.creativeBinding.primaryMockupAssetId === mockupId)
+      ) {
+        await fetch(
+          `/api/merchandising/bundles/${encodeURIComponent(bundle.id)}/items/${encodeURIComponent(item.id)}/creative`,
+          {
+            method: 'PUT',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              placements: item.creativeBinding.placements,
+              mockupAssetIds: nextList.map((m) => m.id),
+              primaryMockupAssetId: nextPrimary,
+            }),
+          },
+        )
+          .then(async (syncRes) => {
+            if (syncRes.ok) {
+              syncBundleState((await syncRes.json()) as ProductBundleDto);
+            }
+          })
+          .catch(() => null);
+      }
+
+      notifySuccess('Deleted bundle mockup.');
+    } finally {
+      setDeletingMockupId(null);
     }
   }
 
@@ -490,11 +667,11 @@ export function BundleDetailClient({
         message?: string;
       };
       if (!res.ok) {
-        setError(body.message ?? 'Cannot update bundle status.');
+        notifyError(body.message ?? 'Cannot update bundle status.');
         return;
       }
       syncBundleState(body);
-      setFeedback(
+      notifySuccess(
         body.status === 'READY_FOR_REVIEW'
           ? 'Bundle marked READY_FOR_REVIEW for Stage 3 HITL.'
           : 'Bundle returned to DRAFT.',
@@ -716,7 +893,7 @@ export function BundleDetailClient({
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => void handleDeleteBundle()}
+                onClick={() => setDeleteBundleModalOpen(true)}
                 className="rounded-md border border-rose-800/70 px-3 py-1.5 text-xs font-medium text-rose-300 hover:bg-rose-950/40 disabled:opacity-50"
               >
                 Delete Bundle
@@ -777,9 +954,14 @@ export function BundleDetailClient({
       {/* Bundle Retail Pricing & Worst-Case Margin */}
       <section className="rounded-xl border border-slate-800 bg-slate-900/60 p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-white">
-            Bundle Retail Pricing &amp; Worst-Case Margin (INV-MERCH-02)
-          </h2>
+          <div>
+            <h2 className="text-sm font-semibold text-white">
+              Bundle Retail Pricing &amp; Worst-Case Margin
+            </h2>
+            <p className="mt-0.5 text-xs text-slate-400">
+              Margin is checked against the highest-cost variant combination across all items.
+            </p>
+          </div>
           {bundle.marginSummary ? (
             <span
               className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
@@ -788,62 +970,64 @@ export function BundleDetailClient({
                   : 'bg-rose-500/15 text-rose-300'
               }`}
             >
-              Worst-Case Margin:{' '}
+              Saved Worst-Case:{' '}
               {(bundle.marginSummary.worstCaseGrossMarginBps / 100).toFixed(1)}% (Profit:{' '}
               {formatMoney(bundle.marginSummary.worstCaseNetProfitCents, bundle.currency)})
             </span>
           ) : null}
         </div>
 
-        <form onSubmit={(e) => void handleSaveBundlePricing(e)} className="mt-4 grid gap-3 sm:grid-cols-5">
-          <label className="text-xs text-slate-400">
-            Bundle Retail ({bundle.currency})
-            <input
-              type="number"
-              step="0.01"
-              min="0.01"
-              disabled={!canOperate}
-              value={bundleRetailDollars}
-              onChange={(e) => setBundleRetailDollars(e.target.value)}
-              className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
-            />
-          </label>
-          <label className="text-xs text-slate-400">
-            Est. Shipping ({bundle.currency})
-            <input
-              type="number"
-              step="0.01"
-              min="0"
-              disabled={!canOperate}
-              value={shippingDollars}
-              onChange={(e) => setShippingDollars(e.target.value)}
-              className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
-            />
-          </label>
-          <label className="text-xs text-slate-400">
-            Channel Fee (%)
-            <input
-              type="number"
-              step="0.01"
-              min="0"
-              disabled={!canOperate}
-              value={channelFeePct}
-              onChange={(e) => setChannelFeePct(e.target.value)}
-              className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
-            />
-          </label>
-          <label className="text-xs text-slate-400">
-            Fixed Fee ({bundle.currency}) &amp; Floor (%)
-            <div className="mt-1 flex gap-2">
+        {liveBundleMargin ? (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-950/70 px-3.5 py-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold text-slate-200">Live Worst-Case Preview:</span>
+              <span
+                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                  liveBundleMargin.meetsFloor
+                    ? 'bg-emerald-500/15 text-emerald-300'
+                    : 'bg-rose-500/15 text-rose-300'
+                }`}
+              >
+                {(liveBundleMargin.worstCaseGrossMarginBps / 100).toFixed(1)}%
+              </span>
+              <span className="text-slate-400">
+                {liveBundleMargin.meetsFloor
+                  ? `Meets ${(liveBundleMargin.targetMinMarginBps / 100).toFixed(1)}% floor`
+                  : `Below ${(liveBundleMargin.targetMinMarginBps / 100).toFixed(1)}% floor`}
+              </span>
+            </div>
+            <span className="text-slate-300">
+              Worst-case profit:{' '}
+              <strong
+                className={
+                  liveBundleMargin.worstCaseNetProfitCents >= 0
+                    ? 'text-emerald-300'
+                    : 'text-rose-300'
+                }
+              >
+                {formatMoney(liveBundleMargin.worstCaseNetProfitCents, bundle.currency)}
+              </strong>{' '}
+              (Max cost: {formatMoney(liveBundleMargin.worstCaseUnitCostCents, bundle.currency)})
+            </span>
+          </div>
+        ) : null}
+
+        <form onSubmit={(e) => void handleSaveBundlePricing(e)} className="mt-4 space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+            <label className="text-xs text-slate-300">
+              Bundle Retail ({bundle.currency})
               <input
                 type="number"
                 step="0.01"
-                min="0"
+                min="0.01"
                 disabled={!canOperate}
-                value={fixedFeeDollars}
-                onChange={(e) => setFixedFeeDollars(e.target.value)}
-                className="w-1/2 rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white"
+                value={bundleRetailDollars}
+                onChange={(e) => setBundleRetailDollars(e.target.value)}
+                className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
               />
+            </label>
+            <label className="text-xs text-slate-300">
+              Target Margin Floor (%)
               <input
                 type="number"
                 step="0.5"
@@ -852,16 +1036,74 @@ export function BundleDetailClient({
                 disabled={!canOperate}
                 value={minMarginPct}
                 onChange={(e) => setMinMarginPct(e.target.value)}
-                className="w-1/2 rounded border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white"
+                className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
               />
-            </div>
-          </label>
-          <div className="flex items-end">
+            </label>
+            <label className="text-xs text-slate-400">
+              Est. Shipping ({bundle.currency})
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                disabled={!canOperate}
+                value={shippingDollars}
+                onChange={(e) => setShippingDollars(e.target.value)}
+                className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+              />
+            </label>
+            <label className="text-xs text-slate-400">
+              Channel Fee (%)
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                disabled={!canOperate}
+                value={channelFeePct}
+                onChange={(e) => setChannelFeePct(e.target.value)}
+                className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+              />
+            </label>
+            <label className="text-xs text-slate-400">
+              Fixed Fee ({bundle.currency})
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                disabled={!canOperate}
+                value={fixedFeeDollars}
+                onChange={(e) => setFixedFeeDollars(e.target.value)}
+                className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+              />
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {canOperate && bundleFloorCents !== null && bundleCharmCents !== null ? (
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <span className="text-slate-400">Quick Auto-Price:</span>
+                <button
+                  type="button"
+                  onClick={() => setBundleRetailDollars((bundleFloorCents / 100).toFixed(2))}
+                  className="rounded-md border border-slate-700 bg-slate-950 px-2.5 py-1 text-slate-200 hover:border-emerald-500"
+                >
+                  Set to Floor ({formatMoney(bundleFloorCents, bundle.currency)})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBundleRetailDollars((bundleCharmCents / 100).toFixed(2))}
+                  className="rounded-md border border-emerald-700/70 bg-emerald-950/40 px-2.5 py-1 font-medium text-emerald-300 hover:border-emerald-500"
+                >
+                  Charm .99 ({formatMoney(bundleCharmCents, bundle.currency)})
+                </button>
+              </div>
+            ) : (
+              <div />
+            )}
             {canOperate ? (
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+                className="rounded-md bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
               >
                 Save Bundle Pricing
               </button>
@@ -1098,18 +1340,148 @@ export function BundleDetailClient({
                           ) : null}
                         </div>
                       ) : null}
-                      {mockups.length > 0 ? (
-                        <div className="mt-3 flex flex-wrap gap-2">
-                          {mockups.map((m) => (
-                            <img
-                              key={m.id}
-                              src={`/api/creative/mockups/${encodeURIComponent(m.id)}/image`}
-                              alt={m.colorHex}
-                              className="h-16 w-16 rounded border border-slate-700 object-contain"
-                            />
-                          ))}
-                        </div>
-                      ) : null}
+                    </div>
+                  </div>
+                ) : null}
+
+                {mockups.length > 0 ? (
+                  <div className="mt-4 space-y-2.5 rounded-lg border border-slate-800 bg-slate-950/50 p-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-slate-300">
+                        Generated Item Mockups ({mockups.length})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setLightboxTarget({ itemId: item.id, index: 0 })}
+                        className="text-xs font-medium text-sky-300 hover:underline"
+                      >
+                        Inspect Full Size ({mockups.length}) &rarr;
+                      </button>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+                      {mockups.map((m, mIdx) => {
+                        const isPrimary = creativeDraft.primaryMockupAssetId === m.id;
+                        const matchedColor = item.variants.find(
+                          (v) =>
+                            resolveSwatchHex(v.title, v.colorHex).toLowerCase() ===
+                            m.colorHex.toLowerCase(),
+                        );
+                        const colorName = matchedColor
+                          ? extractVariantDisplay(matchedColor).colorName
+                          : m.colorHex;
+                        const ext = m.mimeType.replace('image/', '') || 'webp';
+                        const downloadName = `${slugifyFilename(item.label)}-${slugifyFilename(colorName)}-${m.view}.${ext}`;
+                        const imgUrl = `/api/creative/mockups/${encodeURIComponent(m.id)}/image`;
+
+                        return (
+                          <div
+                            key={m.id}
+                            className={`group flex flex-col justify-between rounded-lg border p-2.5 ${
+                              isPrimary
+                                ? 'border-emerald-500 bg-emerald-950/20'
+                                : 'border-slate-800 bg-slate-900/70'
+                            }`}
+                          >
+                            <div className="relative aspect-square overflow-hidden rounded border border-slate-800 bg-slate-100">
+                              <button
+                                type="button"
+                                data-testid="bundle-mockup-open-lightbox-btn"
+                                aria-label={`View full size ${colorName} mockup for ${item.label}`}
+                                onClick={() => setLightboxTarget({ itemId: item.id, index: mIdx })}
+                                className="relative block h-full w-full cursor-zoom-in"
+                              >
+                                <img
+                                  src={imgUrl}
+                                  alt={`${item.label} ${colorName}`}
+                                  className="h-full w-full object-contain transition duration-200 group-hover:scale-[1.03]"
+                                />
+                                <span className="pointer-events-none absolute inset-x-0 bottom-2 mx-auto w-max rounded-full bg-slate-950/80 px-2.5 py-0.5 text-[10px] font-semibold text-white opacity-0 shadow backdrop-blur transition group-hover:opacity-100">
+                                  ⤢ View Full Size
+                                </span>
+                              </button>
+                              {isPrimary ? (
+                                <span className="pointer-events-none absolute left-1.5 top-1.5 rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold text-white">
+                                  Primary ★
+                                </span>
+                              ) : null}
+                              <span className="pointer-events-none absolute right-1.5 top-1.5 rounded bg-slate-950/70 px-1.5 py-0.5 font-mono text-[9px] text-slate-200">
+                                {m.widthPx}&times;{m.heightPx}
+                              </span>
+                            </div>
+
+                            <div className="mt-2 space-y-1.5 text-[11px]">
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="inline-flex min-w-0 items-center gap-1.5 text-slate-200">
+                                  <span
+                                    className="h-2.5 w-2.5 shrink-0 rounded-full border border-slate-500"
+                                    style={{ backgroundColor: m.colorHex }}
+                                  />
+                                  <span className="truncate">
+                                    {m.kind === 'AI_LIFESTYLE'
+                                      ? `${m.scenePreset} · ${colorName}`
+                                      : colorName}
+                                  </span>
+                                </span>
+                                <span className="uppercase text-slate-400">{m.view}</span>
+                              </div>
+
+                              <div className="flex flex-wrap items-center justify-between gap-1">
+                                <div className="flex items-center gap-1.5">
+                                  {canOperate ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleSetBundleItemPrimaryMockup(item, m.id)}
+                                      className={`rounded px-2 py-0.5 font-medium ${
+                                        isPrimary
+                                          ? 'bg-emerald-600 text-white'
+                                          : 'border border-slate-700 text-slate-300 hover:border-emerald-500'
+                                      }`}
+                                    >
+                                      {isPrimary ? 'Primary' : 'Set Primary'}
+                                    </button>
+                                  ) : null}
+                                  <a
+                                    href={imgUrl}
+                                    download={downloadName}
+                                    className="rounded border border-slate-700 px-1.5 py-0.5 text-sky-300 hover:border-sky-500"
+                                  >
+                                    Download
+                                  </a>
+                                </div>
+                                {canOperate ? (
+                                  confirmDeleteMockupId === m.id ? (
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        disabled={deletingMockupId === m.id}
+                                        onClick={() => void handleDeleteBundleItemMockup(item, m.id)}
+                                        className="rounded bg-rose-600 px-1.5 py-0.5 font-semibold text-white"
+                                      >
+                                        {deletingMockupId === m.id ? '...' : 'Confirm'}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmDeleteMockupId(null)}
+                                        className="rounded border border-slate-700 px-1.5 py-0.5 text-slate-300"
+                                      >
+                                        Cancel
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteMockupId(m.id)}
+                                      className="rounded px-1.5 py-0.5 text-rose-300 hover:bg-rose-950/40"
+                                    >
+                                      Delete
+                                    </button>
+                                  )
+                                ) : null}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 ) : null}
@@ -1179,6 +1551,131 @@ export function BundleDetailClient({
           })}
         </div>
       )}
+
+      {/* Bundle Item Full-Size Mockup Lightbox */}
+      {(() => {
+        const activeBundleItem = lightboxTarget
+          ? bundle.items.find((it) => it.id === lightboxTarget.itemId) ?? null
+          : null;
+        const activeList = activeBundleItem ? (itemMockups[activeBundleItem.id] ?? []) : [];
+        const primaryIdForItem = activeBundleItem
+          ? (itemCreativeDrafts[activeBundleItem.id]?.primaryMockupAssetId ??
+            activeBundleItem.creativeBinding?.primaryMockupAssetId ??
+            null)
+          : null;
+        const lightboxItems: LightboxMockupItem[] = activeBundleItem
+          ? activeList.map((m) => {
+              const matchedVar = activeBundleItem.variants.find(
+                (v) =>
+                  resolveSwatchHex(v.title, v.colorHex).toLowerCase() ===
+                  m.colorHex.toLowerCase(),
+              );
+              const colorName = matchedVar
+                ? extractVariantDisplay(matchedVar).colorName
+                : m.colorHex;
+              const ext = m.mimeType.replace('image/', '') || 'webp';
+              return {
+                id: m.id,
+                imageUrl: `/api/creative/mockups/${encodeURIComponent(m.id)}/image`,
+                title:
+                  m.kind === 'AI_LIFESTYLE'
+                    ? `${m.scenePreset ?? 'AI'} · ${colorName}`
+                    : `${colorName} · ${m.view.toUpperCase()}`,
+                subtitle: `${bundle.title} — ${activeBundleItem.label}`,
+                kind: m.kind,
+                scenePreset: m.scenePreset,
+                colorHex: m.colorHex,
+                colorName,
+                view: m.view,
+                widthPx: m.widthPx,
+                heightPx: m.heightPx,
+                mimeType: m.mimeType,
+                createdAt: m.createdAt,
+                isPrimary: primaryIdForItem === m.id,
+                downloadFilename: `${slugifyFilename(activeBundleItem.label)}-${slugifyFilename(colorName)}-${m.view}.${ext}`,
+              };
+            })
+          : [];
+
+        return (
+          <MockupLightbox
+            items={lightboxItems}
+            activeIndex={lightboxTarget ? lightboxTarget.index : null}
+            canOperate={canOperate}
+            deletingId={deletingMockupId}
+            onClose={() => setLightboxTarget(null)}
+            onNavigate={(nextIdx) =>
+              setLightboxTarget((prev) => (prev ? { ...prev, index: nextIdx } : null))
+            }
+            {...(activeBundleItem
+              ? {
+                  onSetPrimary: (id: string) =>
+                    void handleSetBundleItemPrimaryMockup(activeBundleItem, id),
+                  onDelete: (id: string) =>
+                    handleDeleteBundleItemMockup(activeBundleItem, id),
+                }
+              : {})}
+          />
+        );
+      })()}
+
+      {/* Delete Bundle Confirmation Modal */}
+      {deleteBundleModalOpen ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm delete bundle"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+        >
+          <div className="w-full max-w-md space-y-4 rounded-xl border border-slate-700 bg-slate-900 p-6 shadow-2xl">
+            <h3 className="text-base font-bold text-white">Delete Product Bundle?</h3>
+            <p className="text-xs text-slate-300">
+              This will permanently remove <strong>{bundle.title}</strong> ({bundle.items.length}{' '}
+              item(s)) and its configuration.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setDeleteBundleModalOpen(false)}
+                className="rounded-md border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:bg-slate-800"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleDeleteBundle()}
+                className="rounded-md bg-rose-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+              >
+                {busy ? 'Deleting...' : 'Confirm Delete Bundle'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {/* Floating Toast Notification */}
+      {toast ? (
+        <div
+          role="status"
+          className={`fixed bottom-5 right-5 z-40 flex max-w-sm items-center gap-3 rounded-lg border px-4 py-3 text-xs shadow-2xl backdrop-blur ${
+            toast.kind === 'success'
+              ? 'border-emerald-600 bg-emerald-950/90 text-emerald-100'
+              : 'border-rose-600 bg-rose-950/90 text-rose-100'
+          }`}
+        >
+          <span className="flex-1">{toast.message}</span>
+          <button
+            type="button"
+            aria-label="Dismiss notification"
+            onClick={() => setToast(null)}
+            className="text-slate-300 hover:text-white"
+          >
+            ✕
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

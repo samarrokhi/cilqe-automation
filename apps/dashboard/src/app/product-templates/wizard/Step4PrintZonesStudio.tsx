@@ -16,6 +16,8 @@ import type {
   TemplateVariantSnapshotDto,
 } from '@cilqe/generated-types';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { MockupLightbox, type LightboxMockupItem } from '@/components/MockupLightbox';
+import { slugifyFilename } from '@/lib/merchandising-ui-helpers';
 import {
   extractDistinctColors,
   placementLabel,
@@ -56,6 +58,7 @@ interface GeneratedMockupResult {
   readonly placement: PrintPlacement;
   readonly colorLabel: string;
   readonly colorHex: string | null;
+  readonly createdAt: string;
   readonly response: GenerateGuidedMockupPreviewResponseDto;
 }
 
@@ -161,8 +164,34 @@ export function Step4PrintZonesStudio({
   const [customPrompt, setCustomPrompt] = useState<string>('');
   const [generatingMockups, setGeneratingMockups] = useState(false);
   const [generatedMockups, setGeneratedMockups] = useState<GeneratedMockupResult[]>([]);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [showAdvancedSpecs, setShowAdvancedSpecs] = useState(false);
   const [showSceneOptions, setShowSceneOptions] = useState(false);
+
+  const guidedLightboxItems: LightboxMockupItem[] = useMemo(
+    () =>
+      generatedMockups.map((item) => {
+        const ext = item.response.mimeType.replace('image/', '') || 'webp';
+        return {
+          id: item.id,
+          imageUrl: `data:${item.response.mimeType};base64,${item.response.previewBase64}`,
+          title: `${placementLabel(item.placement)} · ${item.colorLabel}`,
+          subtitle: `${familyName} (${item.response.engine})`,
+          kind: scenePreset ? 'AI_LIFESTYLE' : 'STUDIO_2D',
+          scenePreset: scenePreset || null,
+          colorHex: item.colorHex ?? '#ffffff',
+          colorName: item.colorLabel,
+          view: placementLabel(item.placement),
+          widthPx: item.response.widthPx,
+          heightPx: item.response.heightPx,
+          mimeType: item.response.mimeType,
+          createdAt: item.createdAt,
+          isPrimary: false,
+          downloadFilename: `${slugifyFilename(familyName)}-${slugifyFilename(item.placement)}-${slugifyFilename(item.colorLabel)}.${ext}`,
+        };
+      }),
+    [generatedMockups, familyName, scenePreset],
+  );
 
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -726,6 +755,7 @@ export function Step4PrintZonesStudio({
             placement: zone.placement,
             colorLabel: selectedColor?.name ?? 'Original photo color',
             colorHex: selectedColor?.hex ?? null,
+            createdAt: new Date().toISOString(),
             response: data,
           });
         }
@@ -1327,34 +1357,54 @@ export function Step4PrintZonesStudio({
 
         {generatedMockups.length > 0 ? (
           <div className="space-y-3 border-t border-slate-800 pt-4">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium text-slate-300">
                 Generated Mockups ({generatedMockups.length})
               </span>
-              <button
-                type="button"
-                data-testid="clear-guided-mockups-btn"
-                onClick={() => setGeneratedMockups([])}
-                className="text-[11px] text-rose-300 hover:text-rose-200 hover:underline"
-              >
-                Clear all
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setLightboxIndex(0)}
+                  className="text-[11px] font-medium text-sky-300 hover:underline"
+                >
+                  Inspect All Full Size ({generatedMockups.length}) &rarr;
+                </button>
+                <button
+                  type="button"
+                  data-testid="clear-guided-mockups-btn"
+                  onClick={() => setGeneratedMockups([])}
+                  className="text-[11px] text-rose-300 hover:text-rose-200 hover:underline"
+                >
+                  Clear all
+                </button>
+              </div>
             </div>
             <div data-testid="guided-mockup-gallery" className="grid gap-4 sm:grid-cols-2">
-              {generatedMockups.map((item) => {
+              {generatedMockups.map((item, idx) => {
                 const dataUrl = `data:${item.response.mimeType};base64,${item.response.previewBase64}`;
                 return (
                   <div
                     key={item.id}
                     data-testid="guided-mockup-card"
-                    className="space-y-2 rounded-lg border border-slate-800 bg-slate-950/80 p-3"
+                    className="group space-y-2 rounded-lg border border-slate-800 bg-slate-950/80 p-3"
                   >
-                    <img
-                      data-testid="guided-mockup-preview-img"
-                      src={dataUrl}
-                      alt={`Generated ${placementLabel(item.placement)} mockup (${item.colorLabel})`}
-                      className="h-64 w-full rounded border border-slate-800 bg-white object-contain"
-                    />
+                    <button
+                      type="button"
+                      data-testid="guided-mockup-open-lightbox-btn"
+                      aria-label={`View full size ${placementLabel(item.placement)} mockup (${item.colorLabel})`}
+                      onClick={() => setLightboxIndex(idx)}
+                      className="relative block h-64 w-full cursor-zoom-in overflow-hidden rounded border border-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-400"
+                    >
+                      <img
+                        data-testid="guided-mockup-preview-img"
+                        src={dataUrl}
+                        alt={`Generated ${placementLabel(item.placement)} mockup (${item.colorLabel})`}
+                        className="h-full w-full object-contain transition duration-200 group-hover:scale-[1.02]"
+                      />
+                      <span className="pointer-events-none absolute inset-x-0 bottom-2 mx-auto w-max rounded-full bg-slate-950/80 px-2.5 py-1 text-[11px] font-semibold text-white opacity-0 shadow backdrop-blur transition group-hover:opacity-100">
+                        ⤢ View Full Size
+                      </span>
+                    </button>
                     <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300">
                       <div className="flex items-center gap-1.5">
                         {item.colorHex ? (
@@ -1399,6 +1449,25 @@ export function Step4PrintZonesStudio({
           </div>
         ) : null}
       </section>
+
+      <MockupLightbox
+        items={guidedLightboxItems}
+        activeIndex={lightboxIndex}
+        canOperate={true}
+        onClose={() => setLightboxIndex(null)}
+        onNavigate={(nextIdx) => setLightboxIndex(nextIdx)}
+        onDelete={(id) => {
+          setGeneratedMockups((prev) => {
+            const next = prev.filter((m) => m.id !== id);
+            if (next.length === 0) {
+              setLightboxIndex(null);
+            } else if (lightboxIndex !== null && lightboxIndex >= next.length) {
+              setLightboxIndex(next.length - 1);
+            }
+            return next;
+          });
+        }}
+      />
     </div>
   );
 }

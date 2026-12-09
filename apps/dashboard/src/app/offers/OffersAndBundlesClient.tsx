@@ -9,7 +9,8 @@ import type {
   Role,
 } from '@cilqe/generated-types';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { formatMoney } from '@/lib/merchandising-ui-helpers';
 
 export interface OffersAndBundlesClientProps {
   readonly initialTab: 'offers' | 'bundles';
@@ -18,19 +19,7 @@ export interface OffersAndBundlesClientProps {
   readonly userRoles: readonly Role[];
 }
 
-function formatMoney(cents: number, currency: string): string {
-  const amount = cents / 100;
-  try {
-    return new Intl.NumberFormat('en-US', {
-      style: 'currency',
-      currency,
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(amount);
-  } catch {
-    return `${amount.toFixed(2)} ${currency}`;
-  }
-}
+type StatusFilter = 'ALL' | 'DRAFT' | 'READY_FOR_REVIEW';
 
 function formatVariantPriceRange(
   variants: readonly OfferVariantSnapshotDto[],
@@ -74,9 +63,35 @@ export function OffersAndBundlesClient({
   const [bundlesTotal, setBundlesTotal] = useState(initialBundles.total);
 
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const statusCounts = useMemo(() => {
+    const source = activeTab === 'offers' ? offers : bundles;
+    return {
+      ALL: source.length,
+      DRAFT: source.filter((item) => item.status === 'DRAFT').length,
+      READY_FOR_REVIEW: source.filter((item) => item.status === 'READY_FOR_REVIEW').length,
+    };
+  }, [activeTab, offers, bundles]);
+
+  const visibleOffers = useMemo(
+    () =>
+      statusFilter === 'ALL'
+        ? offers
+        : offers.filter((offer) => offer.status === statusFilter),
+    [offers, statusFilter],
+  );
+
+  const visibleBundles = useMemo(
+    () =>
+      statusFilter === 'ALL'
+        ? bundles
+        : bundles.filter((bundle) => bundle.status === statusFilter),
+    [bundles, statusFilter],
+  );
 
   async function reloadLists(nextSearch = search) {
     const params = new URLSearchParams({ limit: '50', offset: '0' });
@@ -233,7 +248,7 @@ export function OffersAndBundlesClient({
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <input
             type="search"
             aria-label="Search offers and bundles"
@@ -247,12 +262,42 @@ export function OffersAndBundlesClient({
             className="rounded-md border border-slate-700 bg-slate-950 px-3 py-1.5 text-sm text-white placeholder-slate-500"
           />
           <Link
-            href="/raw-products"
+            href="/product-templates"
             className="rounded-md bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
+          >
+            + Create from Template
+          </Link>
+          <Link
+            href="/raw-products"
+            className="rounded-md border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs font-semibold text-slate-200 hover:border-emerald-500/60"
           >
             + Browse Raw Products
           </Link>
         </div>
+      </div>
+
+      {/* Status Filter Pills */}
+      <div className="flex flex-wrap items-center gap-2">
+        {(
+          [
+            { id: 'ALL', label: `All (${statusCounts.ALL})` },
+            { id: 'DRAFT', label: `Draft (${statusCounts.DRAFT})` },
+            { id: 'READY_FOR_REVIEW', label: `Ready for Review (${statusCounts.READY_FOR_REVIEW})` },
+          ] as const
+        ).map((pill) => (
+          <button
+            key={pill.id}
+            type="button"
+            onClick={() => setStatusFilter(pill.id)}
+            className={`rounded-full px-3 py-1 text-xs font-medium transition ${
+              statusFilter === pill.id
+                ? 'bg-slate-200 text-slate-950'
+                : 'border border-slate-700 bg-slate-900/60 text-slate-300 hover:border-slate-500'
+            }`}
+          >
+            {pill.label}
+          </button>
+        ))}
       </div>
 
       {error ? (
@@ -271,59 +316,132 @@ export function OffersAndBundlesClient({
       ) : null}
 
       {activeTab === 'offers' ? (
-        offers.length === 0 ? (
+        visibleOffers.length === 0 ? (
           <div className="rounded-xl border border-dashed border-slate-800 bg-slate-900/30 p-8 text-center">
             <p className="text-sm text-slate-300">
-              No Single Product Offers saved yet.
+              {offers.length === 0
+                ? 'No Single Product Offers saved yet.'
+                : 'No offers matched the active status filter.'}
             </p>
-            <Link
-              href="/raw-products"
-              className="mt-3 inline-block rounded bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
-            >
-              Browse Raw Products
-            </Link>
+            <div className="mt-3 flex flex-wrap justify-center gap-2">
+              <Link
+                href="/product-templates"
+                className="inline-block rounded bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
+              >
+                + Create from Template
+              </Link>
+              <Link
+                href="/raw-products"
+                className="inline-block rounded border border-slate-700 bg-slate-800 px-3.5 py-1.5 text-xs font-semibold text-slate-200 hover:border-emerald-500/60"
+              >
+                Browse Raw Products
+              </Link>
+            </div>
           </div>
         ) : (
           <div data-testid="offers-list" className="grid gap-4 md:grid-cols-2">
-            {offers.map((offer) => {
+            {visibleOffers.map((offer) => {
               const detailUrl = `/raw-products/${encodeURIComponent(offer.provider)}/${encodeURIComponent(offer.catalogUid)}/${encodeURIComponent(offer.externalFamilyKey)}?country=${encodeURIComponent(offer.country)}&currency=${encodeURIComponent(offer.currency)}`;
               const isBusy = busyId === offer.id;
+              const primaryMockupId = offer.creativeBinding?.primaryMockupAssetId ?? null;
+              const retailRange = (() => {
+                if (!offer.marginSummary || offer.marginSummary.variants.length === 0) {
+                  return null;
+                }
+                const prices = offer.marginSummary.variants.map((v) => v.retailPriceCents);
+                const min = Math.min(...prices);
+                const max = Math.max(...prices);
+                return min === max
+                  ? formatMoney(min, offer.currency)
+                  : `${formatMoney(min, offer.currency)} – ${formatMoney(max, offer.currency)}`;
+              })();
+
               return (
                 <article
                   key={offer.id}
                   data-testid="offer-card"
                   className="flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-900/70 p-5"
                 >
-                  <div>
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
-                          {offer.brand ?? offer.catalogUid} &bull; {offer.country} /{' '}
-                          {offer.currency}
+                  <div className="flex gap-4">
+                    <Link
+                      href={`/offers/${offer.id}`}
+                      className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-700 bg-slate-100"
+                    >
+                      {primaryMockupId ? (
+                        <img
+                          src={`/api/creative/mockups/${encodeURIComponent(primaryMockupId)}/image`}
+                          alt={offer.title}
+                          className="h-full w-full object-contain"
+                        />
+                      ) : (
+                        <span className="px-1.5 text-center text-[10px] font-medium text-slate-500">
+                          No Mockup
                         </span>
-                        <Link href={`/offers/${offer.id}`}>
-                          <h2 className="mt-1 text-lg font-semibold text-white hover:text-emerald-300">
-                            {offer.title}
-                          </h2>
-                        </Link>
-                        <p className="mt-0.5 text-xs text-slate-400">
-                          {offer.familyName}
-                          {offer.printPlacementLabel
-                            ? ` · ${offer.printPlacementLabel}`
-                            : ''}
-                        </p>
-                      </div>
-                      <span className="rounded-full border border-slate-700 bg-slate-950 px-2.5 py-0.5 text-xs text-slate-300">
-                        {offer.variants.length} variants
-                      </span>
-                    </div>
+                      )}
+                    </Link>
 
-                    <p className="mt-3 text-sm font-semibold text-emerald-300">
-                      {formatVariantPriceRange(offer.variants, offer.currency)}{' '}
-                      <span className="text-xs font-normal text-slate-400">
-                        base unit cost (excl. shipping)
-                      </span>
-                    </p>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
+                            {offer.brand ?? offer.catalogUid} &bull; {offer.country} /{' '}
+                            {offer.currency}
+                          </span>
+                          <Link href={`/offers/${offer.id}`}>
+                            <h2 className="mt-0.5 truncate text-lg font-semibold text-white hover:text-emerald-300">
+                              {offer.title}
+                            </h2>
+                          </Link>
+                          <p className="mt-0.5 truncate text-xs text-slate-400">
+                            {offer.familyName}
+                            {offer.printPlacementLabel
+                              ? ` · ${offer.printPlacementLabel}`
+                              : ''}
+                          </p>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                              offer.status === 'READY_FOR_REVIEW'
+                                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                                : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                            }`}
+                          >
+                            {offer.status}
+                          </span>
+                          <span className="rounded-full border border-slate-700 bg-slate-950 px-2 py-0.5 text-[10px] text-slate-300">
+                            {offer.variants.length} variants
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                        {retailRange && offer.marginSummary ? (
+                          <>
+                            <span className="font-semibold text-white">
+                              Retail: {retailRange}
+                            </span>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                offer.marginSummary.allVariantsMeetFloor
+                                  ? 'bg-emerald-500/15 text-emerald-300'
+                                  : 'bg-rose-500/15 text-rose-300'
+                              }`}
+                            >
+                              {(offer.marginSummary.minMarginBps / 100).toFixed(1)}% min margin
+                            </span>
+                          </>
+                        ) : (
+                          <span className="font-semibold text-emerald-300">
+                            {formatVariantPriceRange(offer.variants, offer.currency)}{' '}
+                            <span className="font-normal text-slate-400">
+                              base unit cost (excl. shipping)
+                            </span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
                   </div>
 
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-slate-800 pt-3">
@@ -368,10 +486,12 @@ export function OffersAndBundlesClient({
             })}
           </div>
         )
-      ) : bundles.length === 0 ? (
+      ) : visibleBundles.length === 0 ? (
         <div className="rounded-xl border border-dashed border-slate-800 bg-slate-900/30 p-8 text-center">
           <p className="text-sm text-slate-300">
-            No Product Bundles created yet.
+            {bundles.length === 0
+              ? 'No Product Bundles created yet.'
+              : 'No bundles matched the active status filter.'}
           </p>
           <Link
             href="/raw-products"
@@ -382,37 +502,100 @@ export function OffersAndBundlesClient({
         </div>
       ) : (
         <div data-testid="bundles-list" className="grid gap-4 md:grid-cols-2">
-          {bundles.map((bundle) => {
+          {visibleBundles.map((bundle) => {
             const isBusy = busyId === bundle.id;
+            const boundPrimaryIds = bundle.items
+              .map((item) => item.creativeBinding?.primaryMockupAssetId ?? null)
+              .filter((id): id is string => Boolean(id))
+              .slice(0, 3);
+
             return (
               <article
                 key={bundle.id}
                 data-testid="bundle-card"
                 className="flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-900/70 p-5"
               >
-                <div>
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
-                        Market Lock: {bundle.country} / {bundle.currency}
+                <div className="flex gap-4">
+                  <Link
+                    href={`/bundles/${bundle.id}`}
+                    className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-slate-700 bg-slate-100 p-1"
+                  >
+                    {boundPrimaryIds.length > 0 ? (
+                      <div
+                        className={`grid h-full w-full gap-0.5 ${
+                          boundPrimaryIds.length === 1 ? 'grid-cols-1' : 'grid-cols-2'
+                        }`}
+                      >
+                        {boundPrimaryIds.map((mockupId) => (
+                          <img
+                            key={mockupId}
+                            src={`/api/creative/mockups/${encodeURIComponent(mockupId)}/image`}
+                            alt={bundle.title}
+                            className="h-full w-full rounded-sm object-contain"
+                          />
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="px-1.5 text-center text-[10px] font-medium text-slate-500">
+                        No Mockups
                       </span>
-                      <Link href={`/bundles/${bundle.id}`}>
-                        <h2 className="mt-1 text-lg font-semibold text-white hover:text-emerald-300">
-                          {bundle.title}
-                        </h2>
-                      </Link>
-                    </div>
-                    <span className="rounded-full border border-slate-700 bg-slate-950 px-2.5 py-0.5 text-xs text-slate-300">
-                      {bundle.items.length} item(s)
-                    </span>
-                  </div>
+                    )}
+                  </Link>
 
-                  <p className="mt-3 text-sm font-semibold text-emerald-300">
-                    {formatBundlePriceRange(bundle)}{' '}
-                    <span className="text-xs font-normal text-slate-400">
-                      combined base cost (excl. shipping)
-                    </span>
-                  </p>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
+                          Market Lock: {bundle.country} / {bundle.currency}
+                        </span>
+                        <Link href={`/bundles/${bundle.id}`}>
+                          <h2 className="mt-0.5 truncate text-lg font-semibold text-white hover:text-emerald-300">
+                            {bundle.title}
+                          </h2>
+                        </Link>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                            bundle.status === 'READY_FOR_REVIEW'
+                              ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
+                              : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                          }`}
+                        >
+                          {bundle.status}
+                        </span>
+                        <span className="rounded-full border border-slate-700 bg-slate-950 px-2 py-0.5 text-[10px] text-slate-300">
+                          {bundle.items.length} item(s)
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
+                      {bundle.marginSummary ? (
+                        <>
+                          <span className="font-semibold text-white">
+                            Retail: {formatMoney(bundle.marginSummary.bundleRetailPriceCents, bundle.currency)}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                              bundle.marginSummary.meetsFloor
+                                ? 'bg-emerald-500/15 text-emerald-300'
+                                : 'bg-rose-500/15 text-rose-300'
+                            }`}
+                          >
+                            {(bundle.marginSummary.worstCaseGrossMarginBps / 100).toFixed(1)}% worst-case
+                          </span>
+                        </>
+                      ) : (
+                        <span className="font-semibold text-emerald-300">
+                          {formatBundlePriceRange(bundle)}{' '}
+                          <span className="font-normal text-slate-400">
+                            combined base cost (excl. shipping)
+                          </span>
+                        </span>
+                      )}
+                    </div>
+                  </div>
                 </div>
 
                 <div className="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-slate-800 pt-3">
