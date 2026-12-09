@@ -495,6 +495,29 @@ export function BlankBasesClient({
               </div>
             </div>
 
+            {selectedBase.blankFamilyKey &&
+            selectedBase.textilePattern === 'HEATHER' &&
+            !bases.some(
+              (b) =>
+                b.blankFamilyKey === selectedBase.blankFamilyKey &&
+                b.view === selectedBase.view &&
+                b.textilePattern === 'SOLID' &&
+                b.tintMode === 'RECOLOR',
+            ) ? (
+              <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200">
+                Tip: Uploading a <strong>SOLID</strong> cotton blank photo in addition to HEATHER
+                gives maximum collar ribbing &amp; seam sharpness on solid colorways.
+              </div>
+            ) : null}
+
+            {selectedBase.tintMode !== 'SVG' && selectedBase.outputSizePx < 1600 ? (
+              <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-[11px] text-sky-200">
+                Legacy {selectedBase.outputSizePx}px blank &mdash; renders automatically upscale to
+                2000&times;2000 with full-res artwork; re-uploading a &ge;1800px photo further
+                sharpens fabric weave.
+              </div>
+            ) : null}
+
             <div className="relative mx-auto aspect-square w-full max-w-sm overflow-hidden rounded-lg border border-slate-800 bg-white">
               {selectedBase.assetPackKeys ? (
                 <img

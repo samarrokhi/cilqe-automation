@@ -197,3 +197,24 @@ All terms follow [glossary.md](../../domain/glossary.md) and invariants in [inva
 6. **Gelato Apparel Dimension Filtering & Template Print-Zone Enrichment:**
    - `resolveDynamicPrintProfiles` separates `Garmenthalfchest`, `Garmentlength`, `Height`, and `Length`, ignoring folded packaging thicknesses (`< 4 in`, such as `Length: 5 mm` / `Thickness: 5 mm`) for apparel/totes so front/back chest profiles derive accurate portrait dimensions.
    - Offer Studio enriches resolved profiles with calibrated `initialTemplate.printZones` dimensions (`widthInches × heightInches`) when present so artwork renders at full template chest scale.
+
+---
+
+## 8. Image Generation Quality & Pattern Fidelity Refinements (v3)
+
+1. **`2000×2000` Studio Canvas & Automatic Legacy Blank Upscaling:**
+   - Standardize calibrated blank asset packs and photoreal studio renders at `OUTPUT_SIZE_PX = 2000` (`calibrationVersion: 3`), delivering 4× artwork pixel area over `1000×1000` legacy blanks so fine details (whiskers, thin typography, fur) remain crisp.
+   - Legacy `1000×1000` and `1200×1200` DB rows are automatically upscaled on LRU cache miss via `lanczos3` with proportional `printZone`, `geometryCalibration`, and offset coordinate scaling (`scaleFactor = 2000 / sourceWidth`).
+   - Full-precision `Float32Array` guided maps are always computed on LRU cache miss rather than gating on `calibrationVersion < 2`, decoupling map fidelity from `PATCH` edit counters.
+
+2. **O(N) Mask-Normalized Guided Filter & Multi-Angle Dark-Ridge Seam Recovery (v3.1):**
+   - Replace the `|detailL - foldL| > 1.5` de-heathering threshold and axis-aligned `0°/90°` 1D filters with an O(N) integral-image mask-normalized Guided Filter (`rSmooth = 18`, `eps = 200`, soft fold deadzone `0.8`) plus an 8-angle (`0°..157.5°` in `22.5°` steps) anisotropic dark-ridge seam detector (`computeMultiAngleDarkSeams`).
+   - Rendering `SOLID` colorways from a `HEATHER` base eliminates blotching while preserving natural drape folds, curved collar binding, inner neck tape, curved armholes, and 45°/135° sleeve cuff hems continuously alongside a tileable combed-cotton jersey micro-knit (`COTTON_JERSEY_TILE`); rendering `SOLID` from a clean `SOLID` base preserves native high-frequency detail (`0.88 * rawFine`).
+   - Compute wrinkle displacement `(dispXBuf, dispYBuf)` from the guided-smoothed fold surface with a noise-floor deadzone so straight print borders never wobble across flat chest fabric.
+
+3. **Full Pattern Engine & Two-Lobe Cloth Reflectance:**
+   - Support deterministic `HEATHER` marled yarn synthesis when rendering `HEATHER` colorways from a `SOLID` blank, `GARMENT_DYED` seam patina/matte response, and two-lobe linear-RGB diffuse + neutral softbox sheen reflectance so saturated/dark hues (Red, Royal Blue, Slate, Maroon) retain visible collar ribbing and fold depth without channel clipping.
+
+4. **2× RGSS Supersampled Artwork Warping, Linear-RGB Compositing & 4:4:4/Smart-Subsampled WebP:**
+   - Resample artwork once with `lanczos3` to `2×` print-zone dimensions (`2×` padded buffer) and evaluate 4-tap Rotated-Grid Super-Sampling (RGSS) premultiplied bilinear taps per output pixel.
+   - Blend both `RECOLOR` and `NONE` garment silhouettes onto `#ECEFF3` and composite DTG ink in linear RGB (zero gamma edge fringes or `#FFFFFF` box artifacts on `NONE` photos), encoding final studio mockups with `.webp({ quality: 95, smartSubsample: true, effort: 5 })`.

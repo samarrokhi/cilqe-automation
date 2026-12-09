@@ -10,13 +10,15 @@ import type {
 } from '../../../domain/ports/ai-mockup-generator.port.js';
 import type { RenderedImageResult } from '../../../domain/ports/mockup-compositor.port.js';
 import {
-  STUDIO_BACKDROP_RGB,
-  blendDtgInkPixel,
+  RENDER_TARGET_SIZE_PX,
+  STUDIO_BACKDROP_LINEAR_RGB,
+  blendDtgInkPixelLinear,
   clampByte,
   clampVal,
-  computeMaskAwareMaps,
+  computeGuidedTextileMaps,
+  linearToSrgb,
   parseHexRgb,
-  recolorFabricPixel,
+  recolorCanvasLinear,
   srgbToLinear,
 } from '../imaging/textile-recolor.js';
 
@@ -133,8 +135,8 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
 
     const rawBytes = Buffer.from(imageData, 'base64');
     const normalizedWebp = await sharp(rawBytes)
-      .resize(1200, 1200, { fit: 'cover' })
-      .webp({ quality: 88 })
+      .resize(1200, 1200, { fit: 'cover', kernel: 'lanczos3' })
+      .webp({ quality: 92, smartSubsample: true })
       .toBuffer();
 
     const contentHash = createHash('sha256').update(normalizedWebp).digest('hex');
@@ -358,8 +360,8 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
 
     const rawBytes = Buffer.from(imageData, 'base64');
     const normalizedWebp = await sharp(rawBytes)
-      .resize(1200, 1200, { fit: 'cover' })
-      .webp({ quality: 88 })
+      .resize(1200, 1200, { fit: 'cover', kernel: 'lanczos3' })
+      .webp({ quality: 92, smartSubsample: true })
       .toBuffer();
 
     const contentHash = createHash('sha256').update(normalizedWebp).digest('hex');
@@ -376,7 +378,8 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
   private async generateGuidedMockScene(
     input: GenerateGuidedMockupInput,
   ): Promise<RenderedImageResult> {
-    const canvasSize = 1200;
+    const canvasSize = RENDER_TARGET_SIZE_PX;
+    const canvasScale = canvasSize / 1000;
     const primaryPhoto = input.referencePhotos[0]!;
     const viewNorm = input.view.trim().toLowerCase();
 
@@ -385,6 +388,7 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
       .ensureAlpha()
       .resize(canvasSize, canvasSize, {
         fit: 'contain',
+        kernel: 'lanczos3',
         background: { r: 246, g: 247, b: 249, alpha: 0 },
       })
       .raw()
@@ -394,7 +398,7 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
     const totalPixels = canvasSize * canvasSize;
     const lumBuf = new Uint8Array(totalPixels);
     const maskAlpha = new Uint8Array(totalPixels);
-    const outRgb = new Uint8Array(totalPixels * 3);
+    const outLinearRgb = new Float32Array(totalPixels * 3);
 
     const shouldRecolor =
       Boolean(input.colorHex && /^#[0-9A-Fa-f]{6}$/.test(input.colorHex)) &&
@@ -404,7 +408,7 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
     let transparentBorders = 0;
     let whiteBorders = 0;
     let borderSamples = 0;
-    for (let x = 0; x < canvasSize; x += 24) {
+    for (let x = 0; x < canvasSize; x += 40) {
       for (const y of [4, canvasSize - 5]) {
         const idx = (y * canvasSize + x) * 4;
         const r = pixels[idx]!;
@@ -430,26 +434,29 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
       if (hasAlphaCutout) {
         maskAlpha[p] = a;
       } else if (hasWhiteBackdrop) {
-        const distWhite = Math.sqrt((255 - r) * (255 - r) + (255 - g) * (255 - g) + (255 - b) * (255 - b));
-        maskAlpha[p] = clampByte(clampVal((distWhite - 8) / 24, 0, 1) * a);
+        const distWhite = Math.sqrt(
+          (255 - r) * (255 - r) + (255 - g) * (255 - g) + (255 - b) * (255 - b),
+        );
+        maskAlpha[p] = clampByte(clampVal((distWhite - 6) / 30, 0, 1) * a);
       } else {
         maskAlpha[p] = a;
       }
     }
 
-    const maps = await computeMaskAwareMaps(lumBuf, maskAlpha, canvasSize, canvasSize);
+    const maps = await computeGuidedTextileMaps(lumBuf, maskAlpha, canvasSize, canvasSize);
+    const sourcePattern: TextilePattern = maps.detectedHeather ? 'HEATHER' : 'SOLID';
 
     // Median chest luminance over central region for stable tone curve
     const chestSamples: number[] = [];
-    for (let y = 300; y < 780; y += 6) {
-      for (let x = 360; x < 840; x += 6) {
+    for (let y = 500; y < 1300; y += 10) {
+      for (let x = 600; x < 1400; x += 10) {
         const p = y * canvasSize + x;
-        if (maskAlpha[p]! > 128) chestSamples.push(maps.foldBuf[p]!);
+        if (maskAlpha[p]! > 128) chestSamples.push(maps.smoothFoldBuf[p]!);
       }
     }
     if (chestSamples.length === 0) {
-      for (let p = 0; p < totalPixels; p += 16) {
-        if (maskAlpha[p]! > 64) chestSamples.push(maps.foldBuf[p]!);
+      for (let p = 0; p < totalPixels; p += 32) {
+        if (maskAlpha[p]! > 64) chestSamples.push(maps.smoothFoldBuf[p]!);
       }
     }
     chestSamples.sort((a, b) => a - b);
@@ -463,41 +470,38 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
       srgbToLinear(tb),
     ];
     const targetLum = shouldRecolor ? (0.299 * tr + 0.587 * tg + 0.114 * tb) / 255 : 0.5;
-    const [bgR, bgG, bgB] = STUDIO_BACKDROP_RGB;
+    const [bgLinR, bgLinG, bgLinB] = STUDIO_BACKDROP_LINEAR_RGB;
     const targetPattern: TextilePattern = input.textilePattern ?? 'SOLID';
 
-    for (let p = 0; p < totalPixels; p++) {
-      const si = p * 4;
-      const ri = p * 3;
-      const alpha = maskAlpha[p]! / 255;
-
-      if (alpha <= 0.002) {
-        outRgb[ri] = bgR;
-        outRgb[ri + 1] = bgG;
-        outRgb[ri + 2] = bgB;
-        continue;
+    if (shouldRecolor) {
+      recolorCanvasLinear({
+        width: canvasSize,
+        height: canvasSize,
+        maskAlpha,
+        maps,
+        medianChestLum,
+        targetLinearRgb,
+        targetLum,
+        targetPattern,
+        sourcePattern,
+        outLinearRgb,
+      });
+    } else {
+      for (let p = 0; p < totalPixels; p++) {
+        const si = p * 4;
+        const ri = p * 3;
+        const alpha = maskAlpha[p]! / 255;
+        if (alpha <= 0.002) {
+          outLinearRgb[ri] = bgLinR;
+          outLinearRgb[ri + 1] = bgLinG;
+          outLinearRgb[ri + 2] = bgLinB;
+          continue;
+        }
+        const invAlpha = 1 - alpha;
+        outLinearRgb[ri] = bgLinR * invAlpha + srgbToLinear(pixels[si]!) * alpha;
+        outLinearRgb[ri + 1] = bgLinG * invAlpha + srgbToLinear(pixels[si + 1]!) * alpha;
+        outLinearRgb[ri + 2] = bgLinB * invAlpha + srgbToLinear(pixels[si + 2]!) * alpha;
       }
-
-      let fgR = pixels[si]!;
-      let fgG = pixels[si + 1]!;
-      let fgB = pixels[si + 2]!;
-
-      if (shouldRecolor) {
-        [fgR, fgG, fgB] = recolorFabricPixel({
-          targetLinearRgb,
-          targetLum,
-          foldL: maps.foldBuf[p]!,
-          detailL: maps.detailBuf[p]!,
-          fineGrain: maps.fineGrainBuf[p]!,
-          medianChestLum,
-          targetPattern,
-          sourcePattern: 'SOLID',
-        });
-      }
-
-      outRgb[ri] = clampByte(bgR * (1 - alpha) + fgR * alpha);
-      outRgb[ri + 1] = clampByte(bgG * (1 - alpha) + fgG * alpha);
-      outRgb[ri + 2] = clampByte(bgB * (1 - alpha) + fgB * alpha);
     }
 
     const isSmallZone =
@@ -506,15 +510,15 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
       input.placement.startsWith('sleeve') ||
       input.placement.startsWith('neck');
 
-    const maxArtW = isSmallZone ? 210 : 420;
-    const maxArtH = isSmallZone ? 210 : 520;
+    const maxArtW = isSmallZone ? 350 : 700;
+    const maxArtH = isSmallZone ? 350 : 860;
     const widthIn = input.widthInches && input.widthInches > 0 ? input.widthInches : 12;
     const heightIn = input.heightInches && input.heightInches > 0 ? input.heightInches : 16;
     const ratio = widthIn / heightIn;
     const targetW =
-      ratio >= maxArtW / maxArtH ? maxArtW : Math.max(80, Math.round(maxArtH * ratio));
+      ratio >= maxArtW / maxArtH ? maxArtW : Math.max(120, Math.round(maxArtH * ratio));
     const targetH =
-      ratio >= maxArtW / maxArtH ? Math.max(80, Math.round(maxArtW / ratio)) : maxArtH;
+      ratio >= maxArtW / maxArtH ? Math.max(120, Math.round(maxArtW / ratio)) : maxArtH;
 
     const resizedArtworkRaw = await sharp(Buffer.from(input.artworkBytes))
       .toColorspace('srgb')
@@ -548,22 +552,30 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
         const artAlpha = (resizedArtworkRaw[ai + 3]! / 255) * gAlpha;
         if (artAlpha <= 0.002) continue;
 
-        const [inkR, inkG, inkB] = blendDtgInkPixel({
+        const [inkR, inkG, inkB] = blendDtgInkPixelLinear({
           artR: resizedArtworkRaw[ai]!,
           artG: resizedArtworkRaw[ai + 1]!,
           artB: resizedArtworkRaw[ai + 2]!,
           targetLum,
-          foldL: maps.foldBuf[p]!,
-          fineGrain: maps.fineGrainBuf[p]!,
+          smoothFoldL: maps.smoothFoldBuf[p]!,
+          seamDetail: maps.seamDetailBuf[p]!,
           medianChestLum,
+          x: cx,
+          y: cy,
+          canvasScale,
         });
 
         const ri = p * 3;
         const invAlpha = 1 - artAlpha;
-        outRgb[ri] = clampByte(outRgb[ri]! * invAlpha + inkR * artAlpha);
-        outRgb[ri + 1] = clampByte(outRgb[ri + 1]! * invAlpha + inkG * artAlpha);
-        outRgb[ri + 2] = clampByte(outRgb[ri + 2]! * invAlpha + inkB * artAlpha);
+        outLinearRgb[ri] = outLinearRgb[ri]! * invAlpha + inkR * artAlpha;
+        outLinearRgb[ri + 1] = outLinearRgb[ri + 1]! * invAlpha + inkG * artAlpha;
+        outLinearRgb[ri + 2] = outLinearRgb[ri + 2]! * invAlpha + inkB * artAlpha;
       }
+    }
+
+    const outRgb = new Uint8Array(totalPixels * 3);
+    for (let i = 0; i < totalPixels * 3; i++) {
+      outRgb[i] = linearToSrgb(outLinearRgb[i]!);
     }
 
     let compositeChain = sharp(outRgb, {
@@ -576,16 +588,16 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;');
-      const pillSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${canvasSize}" height="56" viewBox="0 0 ${canvasSize} 56">
-        <rect x="40" y="6" width="${canvasSize - 80}" height="42" rx="10" fill="#0f172a" fill-opacity="0.72"/>
-        <text x="${canvasSize / 2}" y="33" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="600" fill="#f8fafc">${pillText}</text>
+      const pillSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="${canvasSize}" height="72" viewBox="0 0 ${canvasSize} 72">
+        <rect x="64" y="8" width="${canvasSize - 128}" height="54" rx="14" fill="#0f172a" fill-opacity="0.72"/>
+        <text x="${canvasSize / 2}" y="42" text-anchor="middle" font-family="sans-serif" font-size="24" font-weight="600" fill="#f8fafc">${pillText}</text>
       </svg>`;
       compositeChain = compositeChain.composite([
-        { input: Buffer.from(pillSvg), left: 0, top: canvasSize - 68 },
+        { input: Buffer.from(pillSvg), left: 0, top: canvasSize - 92 },
       ]);
     }
 
-    const bytes = await compositeChain.webp({ quality: 92 }).toBuffer();
+    const bytes = await compositeChain.webp({ quality: 95, smartSubsample: true, effort: 2 }).toBuffer();
 
     const contentHash = createHash('sha256').update(bytes).digest('hex');
 

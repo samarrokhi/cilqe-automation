@@ -34,9 +34,9 @@ async function buildSampleBlankAndArt(): Promise<{ blankPng: Buffer; artPng: Buf
 }
 
 async function meanSampleLuminance(webpBytes: Uint8Array): Promise<number> {
-  // Sample lower torso solidly inside garment below printZone on 1200x1200 canvas
+  // Sample lower torso solidly inside garment below printZone on 2000x2000 canvas
   const raw = await sharp(Buffer.from(webpBytes))
-    .extract({ left: 420, top: 880, width: 360, height: 140 })
+    .extract({ left: 700, top: 1460, width: 600, height: 240 })
     .toColorspace('b-w')
     .raw()
     .toBuffer();
@@ -88,9 +88,9 @@ describe('creative-studio Imaging & Gemini Adapters', () => {
       scale: 1,
     });
 
-    expect(lightRender.widthPx).toBe(1200);
-    expect(lightRender.heightPx).toBe(1200);
-    expect(darkRender.widthPx).toBe(1200);
+    expect(lightRender.widthPx).toBe(2000);
+    expect(lightRender.heightPx).toBe(2000);
+    expect(darkRender.widthPx).toBe(2000);
     expect(lightRender.contentHash).not.toBe(darkRender.contentHash);
 
     const [lightLum, darkLum] = await Promise.all([
@@ -362,8 +362,8 @@ describe('creative-studio Imaging & Gemini Adapters', () => {
       placementNotes: 'Centered 3 in below collar',
     });
 
-    expect(rendered.widthPx).toBe(1200);
-    expect(rendered.heightPx).toBe(1200);
+    expect(rendered.widthPx).toBe(2000);
+    expect(rendered.heightPx).toBe(2000);
     expect(rendered.mimeType).toBe('image/webp');
     expect(rendered.contentHash.length).toBeGreaterThan(10);
   });
@@ -403,16 +403,21 @@ describe('creative-studio Imaging & Gemini Adapters', () => {
     expect(redStats.channels[0]!.mean).toBeGreaterThan(redStats.channels[2]!.mean);
   });
 
-  it('prevents rim halos, smooths de-heathered SOLID tees, keeps black ink neutral, and fits PrintProfile aspect ratio', async () => {
-    // Build a synthetic 1200x1200 heather-noisy torso blank on pure white background with collar shading
-    const size = 1200;
+  it('prevents rim halos, de-heathers SOLID without losing collar seams, synthesizes HEATHER, keeps black ink neutral, and fits PrintProfile aspect ratio', async () => {
+    // Build a synthetic 2000x2000 heather-noisy torso blank on pure white background with a crisp dark collar seam
+    const size = 2000;
     const rawBlank = Buffer.alloc(size * size * 3, 255);
-    for (let y = 160; y < 1080; y++) {
-      for (let x = 340; x < 860; x++) {
+    for (let y = 260; y < 1800; y++) {
+      for (let x = 560; x < 1440; x++) {
         const i = (y * size + x) * 3;
-        const slub = ((Math.floor(x / 4) * 37 + y * 53) % 25) - 12; // +/-12 horizontal heather slub
-        const fold = Math.round(3 * Math.sin(y / 60));
-        const lum = Math.max(80, Math.min(200, 145 + slub + fold));
+        const slub = ((Math.floor(x / 6) * 37 + Math.floor(y / 2) * 53) % 25) - 12; // +/-12 horizontal heather slub
+        const fold = Math.round(5 * Math.sin(y / 95));
+        // Crisp 6px dark collar seam / neck-tape band across y=320..326
+        const collarSeam = y >= 320 && y <= 326 && x >= 760 && x <= 1240 ? -42 : 0;
+        // 45-degree diagonal sleeve-cuff stitch crease across (x=580..680, y=1300..1400)
+        const diagSeam =
+          y >= 1300 && y <= 1400 && Math.abs(x - (y - 1300 + 580)) <= 2 ? -36 : 0;
+        const lum = Math.max(70, Math.min(200, 145 + slub + fold + collarSeam + diagSeam));
         rawBlank[i] = lum;
         rawBlank[i + 1] = lum;
         rawBlank[i + 2] = lum;
@@ -422,11 +427,11 @@ describe('creative-studio Imaging & Gemini Adapters', () => {
       .png()
       .toBuffer();
 
-    const blackBoxArt = await sharp({
-      create: { width: 600, height: 800, channels: 4, background: { r: 8, g: 8, b: 8, alpha: 1 } },
-    })
-      .png()
-      .toBuffer();
+    const blackBoxSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="600" height="800" viewBox="0 0 600 800">
+      <rect width="600" height="800" fill="#080808"/>
+      <line x1="100" y1="100" x2="500" y2="700" stroke="#ffffff" stroke-width="2"/>
+    </svg>`;
+    const blackBoxArt = await sharp(Buffer.from(blackBoxSvg)).png().toBuffer();
 
     const storage = new InMemoryObjectStorageAdapter();
     const repo = new InMemoryStudioBlankBaseRepository();
@@ -447,7 +452,7 @@ describe('creative-studio Imaging & Gemini Adapters', () => {
     if (!uploaded.ok) return;
 
     const compositor = new SharpMockupCompositorAdapter(storage);
-    const [greenSolid, greenHeather, navySolid, landscapeRender] = await Promise.all([
+    const [greenSolid, greenHeather, navySolid, redSolid, landscapeRender] = await Promise.all([
       compositor.renderStudioComposite({
         studioBase: uploaded.value.blankBase,
         colorHex: '#00A74A',
@@ -477,6 +482,15 @@ describe('creative-studio Imaging & Gemini Adapters', () => {
       }),
       compositor.renderStudioComposite({
         studioBase: uploaded.value.blankBase,
+        colorHex: '#D20031',
+        textilePattern: 'SOLID',
+        artworkBytes: blackBoxArt,
+        xOffsetPx: 0,
+        yOffsetPx: 0,
+        scale: 1,
+      }),
+      compositor.renderStudioComposite({
+        studioBase: uploaded.value.blankBase,
         colorHex: '#263147',
         textilePattern: 'SOLID',
         artworkBytes: blackBoxArt,
@@ -488,18 +502,18 @@ describe('creative-studio Imaging & Gemini Adapters', () => {
       }),
     ]);
 
-    // 1. Zero rim halo on saturated green (#00A74A): +3px vs +12px inside x=340 edge at y=900
+    // 1. Zero rim halo on saturated green (#00A74A): +6px vs +20px inside x=560 edge at y=1500
     const greenRaw = await sharp(greenSolid.bytes).removeAlpha().raw().toBuffer();
     const lumAt = (buf: Buffer, x: number, y: number) => {
       const idx = (y * size + x) * 3;
       return 0.299 * buf[idx]! + 0.587 * buf[idx + 1]! + 0.114 * buf[idx + 2]!;
     };
-    expect(Math.abs(lumAt(greenRaw, 343, 900) - lumAt(greenRaw, 352, 900))).toBeLessThanOrEqual(8);
+    expect(Math.abs(lumAt(greenRaw, 566, 1500) - lumAt(greenRaw, 580, 1500))).toBeLessThanOrEqual(8);
 
-    // 2. Smooth de-heathered SOLID fabric vs HEATHER on torso outside printZone (x=420..780, y=880..1020)
+    // 2. Guided-filter de-heathering eliminates >70% torso variance while retaining collar seam contrast
     const chestStd = async (bytes: Uint8Array) => {
       const buf = await sharp(bytes)
-        .extract({ left: 420, top: 880, width: 360, height: 140 })
+        .extract({ left: 700, top: 1460, width: 600, height: 240 })
         .grayscale()
         .raw()
         .toBuffer();
@@ -514,17 +528,22 @@ describe('creative-studio Imaging & Gemini Adapters', () => {
       chestStd(greenSolid.bytes),
       chestStd(greenHeather.bytes),
     ]);
-    expect(greenSolidStd).toBeLessThan(greenHeatherStd * 0.75);
+    expect(greenSolidStd).toBeLessThan(greenHeatherStd * 0.45);
+
+    // Collar seam at y=323 and 45-degree diagonal stitch at (x=630, y=1350) remain visible on SOLID red
+    const redRaw = await sharp(redSolid.bytes).removeAlpha().raw().toBuffer();
+    expect(lumAt(redRaw, 1000, 300) - lumAt(redRaw, 1000, 323)).toBeGreaterThan(8);
+    expect(lumAt(redRaw, 630, 1325) - lumAt(redRaw, 630, 1350)).toBeGreaterThan(6);
 
     // 3. Neutral black ink on Navy (#263147): |B - R| <= 4 inside artwork (not blue-tinted)
     const navyRaw = await sharp(navySolid.bytes).removeAlpha().raw().toBuffer();
-    const artIdx = (450 * size + 550) * 3;
+    const artIdx = (750 * size + 900) * 3;
     expect(Math.abs(navyRaw[artIdx + 2]! - navyRaw[artIdx]!)).toBeLessThanOrEqual(4);
 
-    // 4. Straight vertical artwork edge without jagged >2px jumps or >2px bottom flare
+    // 4. Straight vertical artwork edge without jagged >1px steps
     const edges: number[] = [];
-    for (let y = 300; y <= 760; y += 4) {
-      for (let x = 370; x < 430; x++) {
+    for (let y = 500; y <= 1280; y += 8) {
+      for (let x = 620; x < 700; x++) {
         if (lumAt(greenRaw, x, y) < 45) {
           edges.push(x);
           break;
@@ -534,9 +553,182 @@ describe('creative-studio Imaging & Gemini Adapters', () => {
     expect(edges.length).toBeGreaterThan(80);
     expect(Math.max(...edges) - Math.min(...edges)).toBeLessThanOrEqual(2);
 
-    // 5. Landscape 10x6 PrintProfile fits inside upper chest (does not cover lower y=750 belly)
+    // 5. Landscape 10x6 PrintProfile fits inside upper chest (does not cover lower y=1250 belly)
     const landRaw = await sharp(landscapeRender.bytes).removeAlpha().raw().toBuffer();
-    expect(lumAt(landRaw, 600, 350)).toBeLessThan(40); // Inside 10x6 print
-    expect(lumAt(landRaw, 600, 750)).toBeGreaterThan(45); // Below 10x6 print (fabric, not ink)
+    expect(lumAt(landRaw, 1000, 580)).toBeLessThan(40); // Inside 10x6 print
+    expect(lumAt(landRaw, 1000, 1250)).toBeGreaterThan(45); // Below 10x6 print (fabric, not ink)
+
+    // 6. Legacy 1000x1000 blank (even after PATCH bumping calibrationVersion=2) upscales to 2000x2000 cleanly
+    const legacyBaseImg = await sharp({
+      create: { width: 1000, height: 1000, channels: 3, background: { r: 255, g: 255, b: 255 } },
+    })
+      .composite([
+        {
+          input: await sharp({
+            create: { width: 520, height: 760, channels: 3, background: { r: 150, g: 150, b: 150 } },
+          })
+            .png()
+            .toBuffer(),
+          left: 240,
+          top: 120,
+        },
+      ])
+      .png()
+      .toBuffer();
+    const legacyMaskImg = await sharp({
+      create: { width: 1000, height: 1000, channels: 3, background: { r: 0, g: 0, b: 0 } },
+    })
+      .composite([
+        {
+          input: await sharp({
+            create: { width: 520, height: 760, channels: 3, background: { r: 255, g: 255, b: 255 } },
+          })
+            .png()
+            .toBuffer(),
+          left: 240,
+          top: 120,
+        },
+      ])
+      .toColorspace('b-w')
+      .png()
+      .toBuffer();
+    await Promise.all([
+      storage.putObjectIfAbsent({ key: 'blanks/legacy/base.png', body: legacyBaseImg, contentType: 'image/png' }),
+      storage.putObjectIfAbsent({ key: 'blanks/legacy/mask.png', body: legacyMaskImg, contentType: 'image/png' }),
+      storage.putObjectIfAbsent({ key: 'blanks/legacy/disp.png', body: legacyBaseImg, contentType: 'image/png' }),
+      storage.putObjectIfAbsent({ key: 'blanks/legacy/light.png', body: legacyBaseImg, contentType: 'image/png' }),
+    ]);
+
+    const legacyDto: StudioBlankBaseDto = {
+      id: 'legacy-v2-1000',
+      category: 't-shirt',
+      view: 'front',
+      title: 'Legacy 1000px Blank',
+      printZone: { xPx: 330, yPx: 230, widthPx: 340, heightPx: 460, rotationDeg: 0 },
+      outputSizePx: 1000,
+      calibrationVersion: 2,
+      textilePattern: 'SOLID',
+      tintMode: 'RECOLOR',
+      assetPackKeys: {
+        baseImageKey: 'blanks/legacy/base.png',
+        maskImageKey: 'blanks/legacy/mask.png',
+        displacementMapKey: 'blanks/legacy/disp.png',
+        lightingMapKey: 'blanks/legacy/light.png',
+      },
+      geometryCalibration: {
+        centerXSlope: 0,
+        centerXIntercept: 500,
+        widthSlope: 0,
+        widthIntercept: 520,
+        refWidthPx: 520,
+        drapeCurveFactor: 0.02,
+        wrinkleScalePx: 1.8,
+        inkProfile: 'AUTO',
+      },
+    };
+
+    const [legacyUpgraded, legacySynthHeather] = await Promise.all([
+      compositor.renderStudioComposite({
+        studioBase: legacyDto,
+        colorHex: '#1D4ED8',
+        textilePattern: 'SOLID',
+        artworkBytes: blackBoxArt,
+        xOffsetPx: 0,
+        yOffsetPx: 0,
+        scale: 1,
+      }),
+      compositor.renderStudioComposite({
+        studioBase: legacyDto,
+        colorHex: '#94A3B8',
+        textilePattern: 'HEATHER',
+        artworkBytes: blackBoxArt,
+        xOffsetPx: 0,
+        yOffsetPx: 0,
+        scale: 1,
+      }),
+    ]);
+
+    expect(legacyUpgraded.widthPx).toBe(2000);
+    expect(legacyUpgraded.heightPx).toBe(2000);
+    expect(legacySynthHeather.widthPx).toBe(2000);
+
+    // 7. SOLID -> HEATHER synthesis produces measurable marled texture vs SOLID
+    const [solidLegacyStd, heatherSynthStd] = await Promise.all([
+      chestStd(legacyUpgraded.bytes),
+      chestStd(legacySynthHeather.bytes),
+    ]);
+    expect(heatherSynthStd).toBeGreaterThan(solidLegacyStd * 1.5 + 1.0);
+
+    // 8. tintMode === 'NONE' composites cleanly onto #ECEFF3 studio backdrop instead of #FFFFFF
+    const noneDto: StudioBlankBaseDto = { ...legacyDto, id: 'legacy-none', tintMode: 'NONE' };
+    const noneRender = await compositor.renderStudioComposite({
+      studioBase: noneDto,
+      colorHex: '#FF0000',
+      textilePattern: 'PATTERNED',
+      artworkBytes: blackBoxArt,
+      xOffsetPx: 0,
+      yOffsetPx: 0,
+      scale: 1,
+    });
+    const noneRaw = await sharp(noneRender.bytes).removeAlpha().raw().toBuffer();
+    expect(noneRaw[0]).toBeGreaterThanOrEqual(234);
+    expect(noneRaw[0]).toBeLessThanOrEqual(238);
+    expect(noneRaw[2]).toBeGreaterThanOrEqual(241);
+    expect(noneRaw[2]).toBeLessThanOrEqual(245);
+  });
+
+  it('preserves native stitch and ribbing detail when rendering SOLID from a SOLID blank', async () => {
+    const size = 2000;
+    const rawBlank = Buffer.alloc(size * size * 3, 255);
+    for (let y = 260; y < 1800; y++) {
+      for (let x = 560; x < 1440; x++) {
+        const i = (y * size + x) * 3;
+        // Clean solid cotton blank with fine 2px stitch line at y=1550
+        const stitch = y >= 1549 && y <= 1551 && x >= 700 && x <= 1300 ? -18 : 0;
+        const lum = 185 + stitch;
+        rawBlank[i] = lum;
+        rawBlank[i + 1] = lum;
+        rawBlank[i + 2] = lum;
+      }
+    }
+    const solidBlankPng = await sharp(rawBlank, { raw: { width: size, height: size, channels: 3 } })
+      .png()
+      .toBuffer();
+    const { artPng } = await buildSampleBlankAndArt();
+
+    const storage = new InMemoryObjectStorageAdapter();
+    const repo = new InMemoryStudioBlankBaseRepository();
+    const calibrator = new SharpBlankCalibratorAdapter();
+    const uploadBase = new UploadStudioBlankBaseUseCase(repo, calibrator, storage);
+    const uploaded = await uploadBase.execute({
+      fileBytes: solidBlankPng,
+      category: 't-shirt',
+      view: 'front',
+      title: 'Clean Solid Cotton Tee',
+      blankFamilyKey: 'fam-solid',
+      textilePattern: 'SOLID',
+      tintMode: 'RECOLOR',
+      createdBy: 'op-1',
+    });
+    expect(uploaded.ok).toBe(true);
+    if (!uploaded.ok) return;
+
+    const compositor = new SharpMockupCompositorAdapter(storage);
+    const rendered = await compositor.renderStudioComposite({
+      studioBase: uploaded.value.blankBase,
+      colorHex: '#E873A6',
+      textilePattern: 'SOLID',
+      artworkBytes: artPng,
+      xOffsetPx: 0,
+      yOffsetPx: 0,
+      scale: 1,
+    });
+    const raw = await sharp(rendered.bytes).removeAlpha().raw().toBuffer();
+    const lumAt = (x: number, y: number) => {
+      const idx = (y * size + x) * 3;
+      return 0.299 * raw[idx]! + 0.587 * raw[idx + 1]! + 0.114 * raw[idx + 2]!;
+    };
+    // Fine 2px stitch dip (18/185 ~= 10% luminance drop) stays crisp (>12 sRGB dip)
+    expect(lumAt(1000, 1530) - lumAt(1000, 1550)).toBeGreaterThan(12);
   });
 });

@@ -3,6 +3,7 @@ import type {
   BlankCategory,
   BlankGeometryCalibrationDto,
   StudioBlankBaseDto,
+  StudioPrintZoneDto,
   TextilePattern,
 } from '@cilqe/generated-types';
 import sharp from 'sharp';
@@ -13,26 +14,37 @@ import type {
 } from '../../../domain/ports/mockup-compositor.port.js';
 import type { ObjectStoragePort } from '../../../domain/ports/object-storage.port.js';
 import {
-  STUDIO_BACKDROP_RGB,
-  blendDtgInkPixel,
+  type GuidedTextileMaps,
+  RENDER_TARGET_SIZE_PX,
+  STUDIO_BACKDROP_LINEAR_RGB,
+  blendDtgInkFromLinear,
   clampByte,
   clampVal,
-  computeMaskAwareMaps,
+  computeGuidedTextileMaps,
   fitPrintBoxInZone,
+  linearToSrgb,
   parseHexRgb,
-  recolorFabricPixel,
+  recolorCanvasLinear,
   srgbToLinear,
 } from './textile-recolor.js';
 
 const MAX_CACHE_ENTRIES = 16;
 
+const RGSS_OFFSETS: readonly (readonly [number, number])[] = [
+  [-0.375, -0.125],
+  [0.125, -0.375],
+  [0.375, 0.125],
+  [-0.125, 0.375],
+];
+
 interface DecodedBlankAssetPack {
   readonly width: number;
   readonly height: number;
+  readonly sourceWidth: number;
+  readonly scaleFactor: number;
   readonly baseRgb: Uint8Array;
   readonly maskAlpha: Uint8Array;
-  readonly dispRgb: Uint8Array;
-  readonly lightRgb: Uint8Array;
+  readonly maps: GuidedTextileMaps;
   readonly medianChestLum: number;
 }
 
@@ -105,26 +117,60 @@ function buildStudioSilhouetteSvg(
 }
 
 function computeMedianChestLuminance(
-  lightRgb: Uint8Array,
+  smoothFoldBuf: Float32Array,
+  maskAlpha: Uint8Array,
   width: number,
   height: number,
-  studioBase: StudioBlankBaseDto,
+  scaledPrintZone: StudioPrintZoneDto,
 ): number {
-  const z = studioBase.printZone;
-  const xStart = Math.max(0, Math.min(width - 1, z.xPx));
-  const xEnd = Math.max(xStart + 1, Math.min(width, z.xPx + z.widthPx));
-  const yStart = Math.max(0, Math.min(height - 1, z.yPx));
-  const yEnd = Math.max(yStart + 1, Math.min(height, z.yPx + z.heightPx));
+  const xStart = Math.max(0, Math.min(width - 1, Math.round(scaledPrintZone.xPx)));
+  const xEnd = Math.max(
+    xStart + 1,
+    Math.min(width, Math.round(scaledPrintZone.xPx + scaledPrintZone.widthPx)),
+  );
+  const yStart = Math.max(0, Math.min(height - 1, Math.round(scaledPrintZone.yPx)));
+  const yEnd = Math.max(
+    yStart + 1,
+    Math.min(height, Math.round(scaledPrintZone.yPx + scaledPrintZone.heightPx)),
+  );
 
   const samples: number[] = [];
-  for (let y = yStart; y < yEnd; y += 4) {
-    for (let x = xStart; x < xEnd; x += 4) {
-      samples.push(lightRgb[(y * width + x) * 3]!);
+  for (let y = yStart; y < yEnd; y += 6) {
+    const rowOff = y * width;
+    for (let x = xStart; x < xEnd; x += 6) {
+      const p = rowOff + x;
+      if (maskAlpha[p]! > 128) {
+        samples.push(smoothFoldBuf[p]!);
+      }
+    }
+  }
+  if (samples.length === 0) {
+    for (let p = 0; p < smoothFoldBuf.length; p += 32) {
+      if (maskAlpha[p]! > 128) samples.push(smoothFoldBuf[p]!);
     }
   }
   if (samples.length === 0) return 140;
   samples.sort((a, b) => a - b);
   return Math.max(32, samples[Math.floor(samples.length / 2)]!);
+}
+
+function buildPremulLinearArtwork(
+  artRaw: Buffer,
+  workW: number,
+  workH: number,
+): Float32Array {
+  const total = workW * workH;
+  const premul = new Float32Array(total * 4);
+  for (let p = 0; p < total; p++) {
+    const i = p * 4;
+    const a = artRaw[i + 3]! / 255;
+    if (a <= 0) continue;
+    premul[i] = srgbToLinear(artRaw[i]!) * a;
+    premul[i + 1] = srgbToLinear(artRaw[i + 1]!) * a;
+    premul[i + 2] = srgbToLinear(artRaw[i + 2]!) * a;
+    premul[i + 3] = a;
+  }
+  return premul;
 }
 
 export class SharpMockupCompositorAdapter implements MockupCompositorPort {
@@ -157,7 +203,6 @@ export class SharpMockupCompositorAdapter implements MockupCompositorPort {
     const cacheKey = `${studioBase.id}:${studioBase.calibrationVersion ?? 1}`;
     const cached = this.cache.get(cacheKey);
     if (cached) {
-      // Refresh LRU insertion order
       this.cache.delete(cacheKey);
       this.cache.set(cacheKey, cached);
       return cached;
@@ -174,57 +219,86 @@ export class SharpMockupCompositorAdapter implements MockupCompositorPort {
       return null;
     }
 
-    const [baseRaw, maskRaw, dispRaw, lightRaw] = await Promise.all([
-      sharp(Buffer.from(baseObj.body)).removeAlpha().raw().toBuffer({ resolveWithObject: true }),
-      sharp(Buffer.from(maskObj.body))
-        .toColorspace('b-w')
-        .raw()
-        .toBuffer({ resolveWithObject: true }),
-      sharp(Buffer.from(dispObj.body)).removeAlpha().raw().toBuffer({ resolveWithObject: true }),
-      sharp(Buffer.from(lightObj.body)).removeAlpha().raw().toBuffer({ resolveWithObject: true }),
+    const [baseMeta, maskMeta] = await Promise.all([
+      sharp(Buffer.from(baseObj.body)).metadata(),
+      sharp(Buffer.from(maskObj.body)).metadata(),
     ]);
-
-    const width = baseRaw.info.width;
-    const height = baseRaw.info.height;
+    const sourceWidth = baseMeta.width ?? 0;
+    const sourceHeight = baseMeta.height ?? 0;
     if (
-      maskRaw.info.width !== width ||
-      maskRaw.info.height !== height ||
-      dispRaw.info.width !== width ||
-      dispRaw.info.height !== height ||
-      lightRaw.info.width !== width ||
-      lightRaw.info.height !== height
+      sourceWidth <= 0 ||
+      sourceHeight <= 0 ||
+      maskMeta.width !== sourceWidth ||
+      maskMeta.height !== sourceHeight
     ) {
       return null;
     }
 
-    const baseRgb = new Uint8Array(baseRaw.data);
-    const maskAlpha = new Uint8Array(maskRaw.data);
-    let dispRgb: Uint8Array = new Uint8Array(dispRaw.data);
-    let lightRgb: Uint8Array = new Uint8Array(lightRaw.data);
+    const renderWidth = RENDER_TARGET_SIZE_PX;
+    const renderHeight = RENDER_TARGET_SIZE_PX;
+    const scaleFactor = renderWidth / sourceWidth;
+    const needsUpscale = sourceWidth !== renderWidth || sourceHeight !== renderHeight;
 
-    // Upgrade legacy v1 asset packs on load so mask-unaware halo/slub maps are cleanly replaced
-    if ((studioBase.calibrationVersion ?? 1) < 2) {
-      const totalPixels = width * height;
-      const baseLum = new Uint8Array(totalPixels);
-      for (let p = 0; p < totalPixels; p++) {
-        const ri = p * 3;
-        baseLum[p] = clampByte(
-          0.299 * baseRgb[ri]! + 0.587 * baseRgb[ri + 1]! + 0.114 * baseRgb[ri + 2]!,
-        );
-      }
-      const cleanMaps = await computeMaskAwareMaps(baseLum, maskAlpha, width, height);
-      dispRgb = cleanMaps.displacementRgb;
-      lightRgb = cleanMaps.lightingRgb;
+    let basePipeline = sharp(Buffer.from(baseObj.body)).toColorspace('srgb').removeAlpha();
+    let maskPipeline = sharp(Buffer.from(maskObj.body)).toColorspace('b-w');
+    if (needsUpscale) {
+      basePipeline = basePipeline.resize(renderWidth, renderHeight, { kernel: 'lanczos3' });
+      maskPipeline = maskPipeline
+        .resize(renderWidth, renderHeight, { kernel: 'lanczos3' })
+        .blur(0.85);
     }
 
+    const [baseRaw, maskRaw] = await Promise.all([
+      basePipeline.raw().toBuffer({ resolveWithObject: true }),
+      maskPipeline.raw().toBuffer({ resolveWithObject: true }),
+    ]);
+
+    const baseRgb = new Uint8Array(baseRaw.data);
+    const maskAlpha = new Uint8Array(maskRaw.data);
+    const totalPixels = renderWidth * renderHeight;
+
+    // Decontaminate white background fringe on semi-transparent border pixels before extracting luminance
+    const baseLum = new Uint8Array(totalPixels);
+    for (let p = 0; p < totalPixels; p++) {
+      const ri = p * 3;
+      const a = maskAlpha[p]! / 255;
+      let r = baseRgb[ri]!;
+      let g = baseRgb[ri + 1]!;
+      let b = baseRgb[ri + 2]!;
+      if (a > 0.1 && a < 0.98) {
+        r = clampByte((r - 255 * (1 - a)) / a);
+        g = clampByte((g - 255 * (1 - a)) / a);
+        b = clampByte((b - 255 * (1 - a)) / a);
+      }
+      baseLum[p] = clampByte(0.299 * r + 0.587 * g + 0.114 * b);
+    }
+
+    // Always compute full-precision Float32 guided maps on cache miss (decoupled from calibrationVersion)
+    const maps = await computeGuidedTextileMaps(baseLum, maskAlpha, renderWidth, renderHeight);
+
+    const scaledZone: StudioPrintZoneDto = {
+      xPx: studioBase.printZone.xPx * scaleFactor,
+      yPx: studioBase.printZone.yPx * scaleFactor,
+      widthPx: studioBase.printZone.widthPx * scaleFactor,
+      heightPx: studioBase.printZone.heightPx * scaleFactor,
+      rotationDeg: studioBase.printZone.rotationDeg,
+    };
+
     const pack: DecodedBlankAssetPack = {
-      width,
-      height,
+      width: renderWidth,
+      height: renderHeight,
+      sourceWidth,
+      scaleFactor,
       baseRgb,
       maskAlpha,
-      dispRgb,
-      lightRgb,
-      medianChestLum: computeMedianChestLuminance(lightRgb, width, height, studioBase),
+      maps,
+      medianChestLum: computeMedianChestLuminance(
+        maps.smoothFoldBuf,
+        maskAlpha,
+        renderWidth,
+        renderHeight,
+        scaledZone,
+      ),
     };
 
     if (this.cache.size >= MAX_CACHE_ENTRIES) {
@@ -241,29 +315,37 @@ export class SharpMockupCompositorAdapter implements MockupCompositorPort {
     input: RenderStudioCompositeInput,
     pack: DecodedBlankAssetPack,
   ): Promise<RenderedImageResult> {
-    const { width, height, baseRgb, maskAlpha, dispRgb, lightRgb, medianChestLum } = pack;
+    const { width, height, scaleFactor, baseRgb, maskAlpha, maps, medianChestLum } = pack;
+    const sf = scaleFactor;
+    const canvasScale = width / 1000;
     const tintMode = input.studioBase.tintMode ?? 'RECOLOR';
-    const sourcePattern: TextilePattern = input.studioBase.textilePattern ?? 'SOLID';
+    const sourcePattern: TextilePattern =
+      input.studioBase.textilePattern ?? (maps.detectedHeather ? 'HEATHER' : 'SOLID');
     const textilePattern: TextilePattern = input.textilePattern ?? sourcePattern;
-    const isLegacyCalibration = (input.studioBase.calibrationVersion ?? 1) < 2;
+    const isLegacyCalibration = (input.studioBase.calibrationVersion ?? 1) < 3;
 
     const rawCal: BlankGeometryCalibrationDto = input.studioBase.geometryCalibration ?? {
       centerXSlope: 0,
-      centerXIntercept: width / 2,
+      centerXIntercept: pack.sourceWidth / 2,
       widthSlope: 0,
-      widthIntercept: width * 0.56,
-      refWidthPx: width * 0.56,
+      widthIntercept: pack.sourceWidth * 0.56,
+      refWidthPx: pack.sourceWidth * 0.56,
       drapeCurveFactor: 0,
       wrinkleScalePx: 1.8,
       inkProfile: 'AUTO',
     };
 
     const cal: BlankGeometryCalibrationDto = {
-      ...rawCal,
-      widthSlope: clampVal(rawCal.widthSlope, -0.03, 0.02),
+      centerXSlope: rawCal.centerXSlope,
+      centerXIntercept: rawCal.centerXIntercept * sf,
+      widthSlope: clampVal(rawCal.widthSlope, -0.02, 0.015),
+      widthIntercept: rawCal.widthIntercept * sf,
+      refWidthPx: Math.max(100, rawCal.refWidthPx * sf),
+      drapeCurveFactor: rawCal.drapeCurveFactor,
       wrinkleScalePx: isLegacyCalibration
-        ? Math.min(rawCal.wrinkleScalePx, 2.0)
-        : rawCal.wrinkleScalePx,
+        ? Math.min(rawCal.wrinkleScalePx * sf, 2.4 * (width / 1200))
+        : rawCal.wrinkleScalePx * sf,
+      inkProfile: rawCal.inkProfile,
     };
 
     const [tr, tg, tb] = parseHexRgb(input.colorHex);
@@ -274,65 +356,76 @@ export class SharpMockupCompositorAdapter implements MockupCompositorPort {
     ];
     const targetLum = (0.299 * tr + 0.587 * tg + 0.114 * tb) / 255;
 
-    const [bgR, bgG, bgB] = STUDIO_BACKDROP_RGB;
+    const [bgLinR, bgLinG, bgLinB] = STUDIO_BACKDROP_LINEAR_RGB;
     const totalPixels = width * height;
-    const canvasRgb = new Uint8Array(totalPixels * 3);
+    const canvasLinearRgb = new Float32Array(totalPixels * 3);
 
-    // Step 1: Linear-light recolor or preserve base garment onto studio backdrop
+    // Step 1: Linear-light garment recoloring or decontaminated NONE compositing onto studio backdrop
     if (tintMode === 'NONE') {
-      for (let i = 0; i < totalPixels * 3; i++) {
-        canvasRgb[i] = baseRgb[i]!;
-      }
-    } else {
       for (let p = 0; p < totalPixels; p++) {
         const ri = p * 3;
         const alpha = maskAlpha[p]! / 255;
         if (alpha <= 0.002) {
-          canvasRgb[ri] = bgR;
-          canvasRgb[ri + 1] = bgG;
-          canvasRgb[ri + 2] = bgB;
+          canvasLinearRgb[ri] = bgLinR;
+          canvasLinearRgb[ri + 1] = bgLinG;
+          canvasLinearRgb[ri + 2] = bgLinB;
           continue;
         }
-
-        const foldL = lightRgb[ri]!;
-        const fineGrain = (lightRgb[ri + 1]! - 128) / 2;
-        const detailL = lightRgb[ri + 2]!;
-
-        const [sr, sg, sb] = recolorFabricPixel({
-          targetLinearRgb,
-          targetLum,
-          foldL,
-          detailL,
-          fineGrain,
-          medianChestLum,
-          targetPattern: textilePattern,
-          sourcePattern,
-        });
-
-        canvasRgb[ri] = clampByte(bgR * (1 - alpha) + sr * alpha);
-        canvasRgb[ri + 1] = clampByte(bgG * (1 - alpha) + sg * alpha);
-        canvasRgb[ri + 2] = clampByte(bgB * (1 - alpha) + sb * alpha);
+        let r = baseRgb[ri]!;
+        let g = baseRgb[ri + 1]!;
+        let b = baseRgb[ri + 2]!;
+        if (alpha > 0.08 && alpha < 0.98) {
+          r = clampByte((r - 255 * (1 - alpha)) / alpha);
+          g = clampByte((g - 255 * (1 - alpha)) / alpha);
+          b = clampByte((b - 255 * (1 - alpha)) / alpha);
+        }
+        const invAlpha = 1 - alpha;
+        canvasLinearRgb[ri] = bgLinR * invAlpha + srgbToLinear(r) * alpha;
+        canvasLinearRgb[ri + 1] = bgLinG * invAlpha + srgbToLinear(g) * alpha;
+        canvasLinearRgb[ri + 2] = bgLinB * invAlpha + srgbToLinear(b) * alpha;
       }
+    } else {
+      recolorCanvasLinear({
+        width,
+        height,
+        maskAlpha,
+        maps,
+        medianChestLum,
+        targetLinearRgb,
+        targetLum,
+        targetPattern: textilePattern,
+        sourcePattern,
+        outLinearRgb: canvasLinearRgb,
+      });
     }
 
-    // Step 2: Fit PrintProfile aspect ratio inside calibrated zone & Lanczos3 1x padded resample
+    // Step 2: Fit PrintProfile aspect ratio inside scaled zone & Lanczos3 2x padded resample for RGSS
+    const scaledPrintZone: StudioPrintZoneDto = {
+      xPx: input.studioBase.printZone.xPx * sf,
+      yPx: input.studioBase.printZone.yPx * sf,
+      widthPx: input.studioBase.printZone.widthPx * sf,
+      heightPx: input.studioBase.printZone.heightPx * sf,
+      rotationDeg: input.studioBase.printZone.rotationDeg,
+    };
     const fittedZone = fitPrintBoxInZone(
-      input.studioBase.printZone,
+      scaledPrintZone,
       input.widthInches,
       input.heightInches,
     );
-    const zoneW = Math.max(32, fittedZone.widthPx * input.scale);
-    const zoneH = Math.max(32, fittedZone.heightPx * input.scale);
-    const artW = Math.max(32, Math.round(zoneW));
-    const artH = Math.max(32, Math.round(zoneH));
-    const padArt = 2;
-    const workW = artW + padArt * 2;
-    const workH = artH + padArt * 2;
+    const zoneW = Math.max(64, fittedZone.widthPx * input.scale);
+    const zoneH = Math.max(64, fittedZone.heightPx * input.scale);
+    const artW = Math.max(64, Math.round(zoneW));
+    const artH = Math.max(64, Math.round(zoneH));
+    const ssW = artW * 2;
+    const ssH = artH * 2;
+    const padArt = 4;
+    const workW = ssW + padArt * 2;
+    const workH = ssH + padArt * 2;
 
     const artRaw = await sharp(Buffer.from(input.artworkBytes))
       .toColorspace('srgb')
       .ensureAlpha()
-      .resize(artW, artH, {
+      .resize(ssW, ssH, {
         fit: 'contain',
         kernel: 'lanczos3',
         background: { r: 0, g: 0, b: 0, alpha: 0 },
@@ -347,14 +440,18 @@ export class SharpMockupCompositorAdapter implements MockupCompositorPort {
       .raw()
       .toBuffer();
 
-    // Step 3: Geometry-aware & wrinkle-displaced artwork compositing with subpixel border AA
-    const zoneTop = fittedZone.yPx + (fittedZone.heightPx - zoneH) / 2 + input.yOffsetPx;
-    const zoneCenterOffset = fittedZone.xPx + fittedZone.widthPx / 2 + input.xOffsetPx;
+    const premulArt = buildPremulLinearArtwork(artRaw, workW, workH);
+
+    // Step 3: Geometry-aware & clean wrinkle-displaced 2x RGSS artwork compositing in linear RGB
+    const zoneTop =
+      fittedZone.yPx + (fittedZone.heightPx - zoneH) / 2 + input.yOffsetPx * sf;
+    const zoneCenterOffset =
+      fittedZone.xPx + fittedZone.widthPx / 2 + input.xOffsetPx * sf;
     const baseAxisAtZoneMid =
       cal.centerXSlope * (fittedZone.yPx + fittedZone.heightPx / 2) + cal.centerXIntercept;
     const userDeltaX = zoneCenterOffset - baseAxisAtZoneMid;
 
-    const pad = Math.ceil(cal.wrinkleScalePx + 24);
+    const pad = Math.ceil(cal.wrinkleScalePx + 32);
     const minY = Math.max(0, Math.floor(zoneTop - pad));
     const maxY = Math.min(height - 1, Math.ceil(zoneTop + zoneH + pad));
     const minX = Math.max(0, Math.floor(zoneCenterOffset - zoneW * 0.65 - pad));
@@ -369,109 +466,160 @@ export class SharpMockupCompositorAdapter implements MockupCompositorPort {
             ? 0.2
             : targetLum;
 
+    const { dispXBuf, dispYBuf, smoothFoldBuf, seamDetailBuf } = maps;
+    const maxWorkX = workW - 1.001;
+    const maxWorkY = workH - 1.001;
+    const invZoneH = 1 / zoneH;
+    const invRefWidth = 1 / cal.refWidthPx;
+    const halfZoneW = 0.5 * zoneW;
+    const ssWm1 = ssW - 1;
+    const ssHm1 = ssH - 1;
+    const baseCxIntercept = cal.centerXIntercept + userDeltaX;
+
+    const rowGeometry = (sy: number) => {
+      const torsoW = cal.widthSlope * sy + cal.widthIntercept;
+      const widthScale = 1 + 0.5 * (torsoW * invRefWidth - 1);
+      const halfW = halfZoneW * (widthScale > 0.5 ? widthScale : 0.5);
+      return {
+        vRaw: (sy - zoneTop) * invZoneH,
+        cx: cal.centerXSlope * sy + baseCxIntercept,
+        invHalfW: 1 / halfW,
+      };
+    };
+
     for (let y = minY; y <= maxY; y++) {
-      const centerX = cal.centerXSlope * y + cal.centerXIntercept + userDeltaX;
-      const torsoW = cal.widthSlope * y + cal.widthIntercept;
-      const widthScale = 1 + 0.5 * (torsoW / cal.refWidthPx - 1);
-      const halfW = 0.5 * zoneW * Math.max(0.5, widthScale);
-      const vRaw = (y - zoneTop) / zoneH;
+      const rowOff = y * width;
+      const g0 = rowGeometry(y + RGSS_OFFSETS[0]![1]);
+      const g1 = rowGeometry(y + RGSS_OFFSETS[1]![1]);
+      const g2 = rowGeometry(y + RGSS_OFFSETS[2]![1]);
+      const g3 = rowGeometry(y + RGSS_OFFSETS[3]![1]);
+
+      const vValid0 = g0.vRaw >= -0.04 && g0.vRaw <= 1.04;
+      const vValid1 = g1.vRaw >= -0.04 && g1.vRaw <= 1.04;
+      const vValid2 = g2.vRaw >= -0.04 && g2.vRaw <= 1.04;
+      const vValid3 = g3.vRaw >= -0.04 && g3.vRaw <= 1.04;
+      if (!vValid0 && !vValid1 && !vValid2 && !vValid3) continue;
+
+      const ox0 = RGSS_OFFSETS[0]![0];
+      const ox1 = RGSS_OFFSETS[1]![0];
+      const ox2 = RGSS_OFFSETS[2]![0];
+      const ox3 = RGSS_OFFSETS[3]![0];
 
       for (let x = minX; x <= maxX; x++) {
-        const p = y * width + x;
+        const p = rowOff + x;
         const gAlpha = maskAlpha[p]! / 255;
         if (gAlpha <= 0.002) continue;
 
-        const uRaw = (x - centerX) / halfW;
-        if (Math.abs(uRaw) > 1.05 || vRaw < -0.05 || vRaw > 1.05) continue;
+        const dispX = cal.wrinkleScalePx * Math.tanh(dispXBuf[p]! / 1.8) * 2;
+        const dispY = cal.wrinkleScalePx * Math.tanh(dispYBuf[p]! / 1.8) * 2;
 
-        // Cylindrical 3D drape curve + subtle chest arch
-        const absU = Math.abs(uRaw);
-        const uDrape = Math.sign(uRaw) * (absU + cal.drapeCurveFactor * absU * absU * absU);
-        const vDrape = vRaw + 0.003 * uRaw * uRaw;
+        let sumR = 0;
+        let sumG = 0;
+        let sumB = 0;
+        let sumA = 0;
 
-        const ri = p * 3;
-        const gx = (dispRgb[ri]! - 128) / 8;
-        const gy = (dispRgb[ri + 1]! - 128) / 8;
-        const wHeight = (dispRgb[ri + 2]! - 128) / 4;
+        for (let t = 0; t < 4; t++) {
+          let vRaw: number;
+          let uRaw: number;
+          if (t === 0) {
+            if (!vValid0) continue;
+            vRaw = g0.vRaw;
+            uRaw = (x + ox0 - g0.cx) * g0.invHalfW;
+          } else if (t === 1) {
+            if (!vValid1) continue;
+            vRaw = g1.vRaw;
+            uRaw = (x + ox1 - g1.cx) * g1.invHalfW;
+          } else if (t === 2) {
+            if (!vValid2) continue;
+            vRaw = g2.vRaw;
+            uRaw = (x + ox2 - g2.cx) * g2.invHalfW;
+          } else {
+            if (!vValid3) continue;
+            vRaw = g3.vRaw;
+            uRaw = (x + ox3 - g3.cx) * g3.invHalfW;
+          }
 
-        const dispX = cal.wrinkleScalePx * Math.tanh((gx * 0.85 + wHeight * 0.12) / 1.8);
-        const dispY = cal.wrinkleScalePx * Math.tanh((gy * 0.85 + wHeight * 0.1) / 1.8);
+          if (uRaw < -1.04 || uRaw > 1.04) continue;
 
-        const srcX = padArt + (uDrape * 0.5 + 0.5) * (artW - 1) - dispX;
-        const srcY = padArt + vDrape * (artH - 1) - dispY;
+          const absU = uRaw < 0 ? -uRaw : uRaw;
+          const uDrape = Math.sign(uRaw) * (absU + cal.drapeCurveFactor * absU * absU * absU);
+          const vDrape = vRaw + 0.003 * uRaw * uRaw;
 
-        if (srcX < 0 || srcX >= workW - 1 || srcY < 0 || srcY >= workH - 1) continue;
+          const srcX = padArt + (uDrape * 0.5 + 0.5) * ssWm1 - dispX;
+          const srcY = padArt + vDrape * ssHm1 - dispY;
+          if (srcX < 0 || srcX >= maxWorkX || srcY < 0 || srcY >= maxWorkY) continue;
 
-        // Premultiplied bilinear sample from 1x padded buffer (zero dark edge fringe)
-        const x0 = Math.floor(srcX);
-        const y0 = Math.floor(srcY);
-        const x1 = x0 + 1;
-        const y1 = y0 + 1;
-        const wx = srcX - x0;
-        const wy = srcY - y0;
+          const x0 = srcX | 0;
+          const y0 = srcY | 0;
+          const wx = srcX - x0;
+          const wy = srcY - y0;
+          const wTL = (1 - wx) * (1 - wy);
+          const wTR = wx * (1 - wy);
+          const wBL = (1 - wx) * wy;
+          const wBR = wx * wy;
 
-        const idxTL = (y0 * workW + x0) * 4;
-        const idxTR = (y0 * workW + x1) * 4;
-        const idxBL = (y1 * workW + x0) * 4;
-        const idxBR = (y1 * workW + x1) * 4;
+          const idxTL = (y0 * workW + x0) * 4;
+          const idxTR = idxTL + 4;
+          const idxBL = idxTL + workW * 4;
+          const idxBR = idxBL + 4;
 
-        const wTL = (1 - wx) * (1 - wy);
-        const wTR = wx * (1 - wy);
-        const wBL = (1 - wx) * wy;
-        const wBR = wx * wy;
+          sumR +=
+            premulArt[idxTL]! * wTL +
+            premulArt[idxTR]! * wTR +
+            premulArt[idxBL]! * wBL +
+            premulArt[idxBR]! * wBR;
+          sumG +=
+            premulArt[idxTL + 1]! * wTL +
+            premulArt[idxTR + 1]! * wTR +
+            premulArt[idxBL + 1]! * wBL +
+            premulArt[idxBR + 1]! * wBR;
+          sumB +=
+            premulArt[idxTL + 2]! * wTL +
+            premulArt[idxTR + 2]! * wTR +
+            premulArt[idxBL + 2]! * wBL +
+            premulArt[idxBR + 2]! * wBR;
+          sumA +=
+            premulArt[idxTL + 3]! * wTL +
+            premulArt[idxTR + 3]! * wTR +
+            premulArt[idxBL + 3]! * wBL +
+            premulArt[idxBR + 3]! * wBR;
+        }
 
-        const aTL = (artRaw[idxTL + 3]! / 255) * wTL;
-        const aTR = (artRaw[idxTR + 3]! / 255) * wTR;
-        const aBL = (artRaw[idxBL + 3]! / 255) * wBL;
-        const aBR = (artRaw[idxBR + 3]! / 255) * wBR;
-
-        const artA = aTL + aTR + aBL + aBR;
+        const artA = sumA * 0.25;
         const finalAlpha = artA * gAlpha;
         if (finalAlpha <= 0.002) continue;
 
-        const artR =
-          (artRaw[idxTL]! * aTL +
-            artRaw[idxTR]! * aTR +
-            artRaw[idxBL]! * aBL +
-            artRaw[idxBR]! * aBR) /
-          artA;
-        const artG =
-          (artRaw[idxTL + 1]! * aTL +
-            artRaw[idxTR + 1]! * aTR +
-            artRaw[idxBL + 1]! * aBL +
-            artRaw[idxBR + 1]! * aBR) /
-          artA;
-        const artB =
-          (artRaw[idxTL + 2]! * aTL +
-            artRaw[idxTR + 2]! * aTR +
-            artRaw[idxBL + 2]! * aBL +
-            artRaw[idxBR + 2]! * aBR) /
-          artA;
-
-        const foldL = lightRgb[ri]!;
-        const fineGrain = (lightRgb[ri + 1]! - 128) / 2;
-
-        const [inkR, inkG, inkB] = blendDtgInkPixel({
-          artR,
-          artG,
-          artB,
+        const invSumA = 1 / sumA;
+        const [inkR, inkG, inkB] = blendDtgInkFromLinear({
+          aLinR: clampVal(sumR * invSumA, 0, 1),
+          aLinG: clampVal(sumG * invSumA, 0, 1),
+          aLinB: clampVal(sumB * invSumA, 0, 1),
           targetLum: effectiveSubstrateLum,
-          foldL,
-          fineGrain,
+          smoothFoldL: smoothFoldBuf[p]!,
+          seamDetail: seamDetailBuf[p]!,
           medianChestLum,
+          x,
+          y,
+          canvasScale,
         });
 
+        const ri = p * 3;
         const invAlpha = 1 - finalAlpha;
-        canvasRgb[ri] = clampByte(canvasRgb[ri]! * invAlpha + inkR * finalAlpha);
-        canvasRgb[ri + 1] = clampByte(canvasRgb[ri + 1]! * invAlpha + inkG * finalAlpha);
-        canvasRgb[ri + 2] = clampByte(canvasRgb[ri + 2]! * invAlpha + inkB * finalAlpha);
+        canvasLinearRgb[ri] = canvasLinearRgb[ri]! * invAlpha + inkR * finalAlpha;
+        canvasLinearRgb[ri + 1] = canvasLinearRgb[ri + 1]! * invAlpha + inkG * finalAlpha;
+        canvasLinearRgb[ri + 2] = canvasLinearRgb[ri + 2]! * invAlpha + inkB * finalAlpha;
       }
+    }
+
+    const canvasRgb = new Uint8Array(totalPixels * 3);
+    for (let i = 0; i < totalPixels * 3; i++) {
+      canvasRgb[i] = linearToSrgb(canvasLinearRgb[i]!);
     }
 
     const composited = await sharp(canvasRgb, {
       raw: { width, height, channels: 3 },
     })
-      .webp({ quality: 92 })
+      .webp({ quality: 95, smartSubsample: true, effort: 2 })
       .toBuffer();
 
     const contentHash = createHash('sha256').update(composited).digest('hex');
@@ -506,6 +654,7 @@ export class SharpMockupCompositorAdapter implements MockupCompositorPort {
       .toColorspace('srgb')
       .resize(scaledWidth, scaledHeight, {
         fit: 'contain',
+        kernel: 'lanczos3',
         background: { r: 0, g: 0, b: 0, alpha: 0 },
       })
       .png()
@@ -528,7 +677,7 @@ export class SharpMockupCompositorAdapter implements MockupCompositorPort {
 
     const composited = await sharp(baseBuffer)
       .composite([{ input: artworkOverlay, left, top }])
-      .webp({ quality: 88 })
+      .webp({ quality: 90, effort: 2 })
       .toBuffer();
 
     const contentHash = createHash('sha256').update(composited).digest('hex');

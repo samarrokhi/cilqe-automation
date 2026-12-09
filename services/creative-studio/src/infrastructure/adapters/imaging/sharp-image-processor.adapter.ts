@@ -50,13 +50,13 @@ export class SharpImageProcessorAdapter implements ImageProcessorPort {
     if (mimeType === 'image/png') {
       pipeline = pipeline.png();
     } else if (mimeType === 'image/jpeg') {
-      pipeline = pipeline.jpeg({ quality: 92 });
+      pipeline = pipeline.jpeg({ quality: 95, chromaSubsampling: '4:4:4' });
     } else {
-      pipeline = pipeline.webp({ quality: 92 });
+      pipeline = pipeline.webp({ quality: 95, smartSubsample: true });
     }
     const normalizedBytes = await pipeline.toBuffer();
 
-    let opaqueBackgroundWarning = false;
+    let opaqueBackgroundWarning = !hasAlpha;
     if (hasAlpha) {
       const sample = await sharp(normalizedBytes)
         .ensureAlpha()
@@ -130,9 +130,9 @@ export class SharpImageProcessorAdapter implements ImageProcessorPort {
     if (mimeType === 'image/png') {
       pipeline = pipeline.png();
     } else if (mimeType === 'image/jpeg') {
-      pipeline = pipeline.jpeg({ quality: 90 });
+      pipeline = pipeline.jpeg({ quality: 95, chromaSubsampling: '4:4:4' });
     } else {
-      pipeline = pipeline.webp({ quality: 90 });
+      pipeline = pipeline.webp({ quality: 95, smartSubsample: true });
     }
 
     const { data: normalizedBytes, info } = await pipeline.toBuffer({ resolveWithObject: true });

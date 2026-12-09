@@ -11,9 +11,15 @@ import type {
   CalibrateBlankPhotoInput,
   CalibratedBlankAssetPack,
 } from '../../../domain/ports/blank-calibrator.port.js';
-import { clampByte, clampVal, computeMaskAwareMaps } from './textile-recolor.js';
+import {
+  RENDER_TARGET_SIZE_PX,
+  clampByte,
+  clampVal,
+  computeGuidedTextileMaps,
+  smoothstep,
+} from './textile-recolor.js';
 
-const OUTPUT_SIZE_PX = 1200;
+const OUTPUT_SIZE_PX = RENDER_TARGET_SIZE_PX;
 const MIN_BLANK_DIMENSION_PX = 800;
 
 function defaultPrintZoneFor(category: BlankCategory, view: string): StudioPrintZoneDto {
@@ -21,24 +27,24 @@ function defaultPrintZoneFor(category: BlankCategory, view: string): StudioPrint
   switch (category) {
     case 't-shirt':
       return v === 'back'
-        ? { xPx: 392, yPx: 246, widthPx: 414, heightPx: 552, rotationDeg: 0 }
-        : { xPx: 392, yPx: 276, widthPx: 414, heightPx: 552, rotationDeg: 0 };
+        ? { xPx: 654, yPx: 410, widthPx: 690, heightPx: 920, rotationDeg: 0 }
+        : { xPx: 654, yPx: 460, widthPx: 690, heightPx: 920, rotationDeg: 0 };
     case 'hoodie':
       return v === 'back'
-        ? { xPx: 396, yPx: 294, widthPx: 408, heightPx: 516, rotationDeg: 0 }
-        : { xPx: 410, yPx: 366, widthPx: 379, heightPx: 442, rotationDeg: 0 };
+        ? { xPx: 660, yPx: 490, widthPx: 680, heightPx: 860, rotationDeg: 0 }
+        : { xPx: 684, yPx: 610, widthPx: 632, heightPx: 736, rotationDeg: 0 };
     case 'mug':
-      return { xPx: 330, yPx: 360, widthPx: 480, heightPx: 456, rotationDeg: 0 };
+      return { xPx: 550, yPx: 600, widthPx: 800, heightPx: 760, rotationDeg: 0 };
     case 'poster':
-      return { xPx: 240, yPx: 120, widthPx: 720, heightPx: 960, rotationDeg: 0 };
+      return { xPx: 400, yPx: 200, widthPx: 1200, heightPx: 1600, rotationDeg: 0 };
     case 'tote':
-      return { xPx: 370, yPx: 438, widthPx: 460, heightPx: 460, rotationDeg: 0 };
+      return { xPx: 616, yPx: 730, widthPx: 768, heightPx: 768, rotationDeg: 0 };
     case 'phone-case':
-      return { xPx: 420, yPx: 180, widthPx: 360, heightPx: 840, rotationDeg: 0 };
+      return { xPx: 700, yPx: 300, widthPx: 600, heightPx: 1400, rotationDeg: 0 };
     case 'pillow':
-      return { xPx: 258, yPx: 258, widthPx: 684, heightPx: 684, rotationDeg: 0 };
+      return { xPx: 430, yPx: 430, widthPx: 1140, heightPx: 1140, rotationDeg: 0 };
     default:
-      return { xPx: 300, yPx: 300, widthPx: 600, heightPx: 600, rotationDeg: 0 };
+      return { xPx: 500, yPx: 500, widthPx: 1000, heightPx: 1000, rotationDeg: 0 };
   }
 }
 
@@ -97,6 +103,7 @@ export class SharpBlankCalibratorAdapter implements BlankCalibratorPort {
       .ensureAlpha()
       .resize(OUTPUT_SIZE_PX, OUTPUT_SIZE_PX, {
         fit: 'contain',
+        kernel: 'lanczos3',
         background: { r: 255, g: 255, b: 255, alpha: 1 },
       })
       .raw()
@@ -106,7 +113,7 @@ export class SharpBlankCalibratorAdapter implements BlankCalibratorPort {
     const borderSamples: number[] = [];
     let transparentBorderPixels = 0;
     const stride = OUTPUT_SIZE_PX * 4;
-    for (let x = 0; x < OUTPUT_SIZE_PX; x += 8) {
+    for (let x = 0; x < OUTPUT_SIZE_PX; x += 12) {
       for (const y of [0, 4, OUTPUT_SIZE_PX - 5, OUTPUT_SIZE_PX - 1]) {
         const idx = y * stride + x * 4;
         const r = normalizedRaw[idx]!;
@@ -153,28 +160,37 @@ export class SharpBlankCalibratorAdapter implements BlankCalibratorPort {
 
       if (usesAlphaCutout) {
         maskBuf[p] = a;
+        lumBuf[p] = clampByte(0.299 * r + 0.587 * g + 0.114 * b);
       } else {
         const dr = 255 - fr;
         const dg = 255 - fg;
         const db = 255 - fb;
         const distWhite = Math.sqrt(dr * dr + dg * dg + db * db);
-        const soft = Math.max(0, Math.min(1, (distWhite - 8) / 24));
+        const soft = smoothstep(6, 36, distWhite);
         maskBuf[p] = clampByte(soft * 255);
-      }
 
-      lumBuf[p] = clampByte(0.299 * fr + 0.587 * fg + 0.114 * fb);
+        // Decontaminate white studio fringe on semi-transparent border pixels for clean luminance
+        if (soft > 0.1 && soft < 0.98) {
+          const deR = clampByte((fr - 255 * (1 - soft)) / soft);
+          const deG = clampByte((fg - 255 * (1 - soft)) / soft);
+          const deB = clampByte((fb - 255 * (1 - soft)) / soft);
+          lumBuf[p] = clampByte(0.299 * deR + 0.587 * deG + 0.114 * deB);
+        } else {
+          lumBuf[p] = clampByte(0.299 * fr + 0.587 * fg + 0.114 * fb);
+        }
+      }
     }
 
     const basePngBytes = await sharp(rgbBase, {
       raw: { width: OUTPUT_SIZE_PX, height: OUTPUT_SIZE_PX, channels: 3 },
     })
-      .png({ compressionLevel: 9 })
+      .png({ compressionLevel: 6 })
       .toBuffer();
 
     const maskBlurredRaw = await sharp(maskBuf, {
       raw: { width: OUTPUT_SIZE_PX, height: OUTPUT_SIZE_PX, channels: 1 },
     })
-      .blur(0.6)
+      .blur(0.9)
       .toColorspace('b-w')
       .raw()
       .toBuffer();
@@ -182,7 +198,7 @@ export class SharpBlankCalibratorAdapter implements BlankCalibratorPort {
     const maskPngBytes = await sharp(maskBlurredRaw, {
       raw: { width: OUTPUT_SIZE_PX, height: OUTPUT_SIZE_PX, channels: 1 },
     })
-      .png({ compressionLevel: 9 })
+      .png({ compressionLevel: 6 })
       .toBuffer();
 
     // Fit torso contour for apparel (t-shirt / hoodie) across proportional torso rows
@@ -198,7 +214,7 @@ export class SharpBlankCalibratorAdapter implements BlankCalibratorPort {
       const widths: number[] = [];
       const yStart = Math.round(OUTPUT_SIZE_PX * 0.43);
       const yEnd = Math.round(OUTPUT_SIZE_PX * 0.88);
-      for (let y = yStart; y <= yEnd; y += 12) {
+      for (let y = yStart; y <= yEnd; y += 20) {
         const rowOff = y * OUTPUT_SIZE_PX;
         let left = -1;
         let right = -1;
@@ -208,7 +224,7 @@ export class SharpBlankCalibratorAdapter implements BlankCalibratorPort {
             right = x;
           }
         }
-        if (left !== -1 && right - left > 140) {
+        if (left !== -1 && right - left > 230) {
           ysMeas.push(y);
           centers.push(0.5 * (left + right));
           widths.push(right - left);
@@ -219,17 +235,17 @@ export class SharpBlankCalibratorAdapter implements BlankCalibratorPort {
         const wFit = fitLinearRegression(ysMeas, widths);
         centerXSlope = Number(cFit.slope.toFixed(6));
         centerXIntercept = Number(cFit.intercept.toFixed(2));
-        widthSlope = Number(clampVal(wFit.slope, -0.03, 0.02).toFixed(6));
+        widthSlope = Number(clampVal(wFit.slope, -0.02, 0.015).toFixed(6));
         widthIntercept = Number(wFit.intercept.toFixed(2));
         refWidthPx = Math.max(
-          100,
+          160,
           Number((widthSlope * (OUTPUT_SIZE_PX * 0.45) + widthIntercept).toFixed(2)),
         );
       }
     }
 
-    // Mask-aware normalized-convolution frequency separation (zero background bleed)
-    const maps = await computeMaskAwareMaps(
+    // Guided-filter mask-normalized frequency separation (zero background bleed / heather blotches)
+    const maps = await computeGuidedTextileMaps(
       lumBuf,
       maskBlurredRaw,
       OUTPUT_SIZE_PX,
@@ -240,12 +256,12 @@ export class SharpBlankCalibratorAdapter implements BlankCalibratorPort {
       sharp(maps.displacementRgb, {
         raw: { width: OUTPUT_SIZE_PX, height: OUTPUT_SIZE_PX, channels: 3 },
       })
-        .png({ compressionLevel: 9 })
+        .png({ compressionLevel: 6 })
         .toBuffer(),
       sharp(maps.lightingRgb, {
         raw: { width: OUTPUT_SIZE_PX, height: OUTPUT_SIZE_PX, channels: 3 },
       })
-        .png({ compressionLevel: 9 })
+        .png({ compressionLevel: 6 })
         .toBuffer(),
     ]);
 
@@ -258,7 +274,7 @@ export class SharpBlankCalibratorAdapter implements BlankCalibratorPort {
       widthIntercept,
       refWidthPx,
       drapeCurveFactor: input.category === 't-shirt' || input.category === 'hoodie' ? 0.024 : 0,
-      wrinkleScalePx: input.category === 't-shirt' || input.category === 'hoodie' ? 1.8 : 1.0,
+      wrinkleScalePx: input.category === 't-shirt' || input.category === 'hoodie' ? 2.2 : 1.0,
       inkProfile: 'AUTO',
     };
 

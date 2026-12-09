@@ -176,7 +176,7 @@ export class UploadStudioBlankBaseUseCase {
       geometryCalibration: calibrated.geometryCalibration,
       printZone: input.printZone ?? calibrated.defaultPrintZone,
       outputSizePx: calibrated.outputSizePx,
-      calibrationVersion: 2,
+      calibrationVersion: 3,
       isActive: true,
       createdAt: now,
       updatedAt: now,

@@ -518,7 +518,8 @@ describe('creative-studio HTTP API', () => {
     expect(createdBase.blankFamilyKey).toBe('fam-tee-1');
     expect(createdBase.textilePattern).toBe('HEATHER');
     expect(createdBase.tintMode).toBe('RECOLOR');
-    expect(createdBase.calibrationVersion).toBe(2);
+    expect(createdBase.calibrationVersion).toBe(3);
+    expect(createdBase.outputSizePx).toBe(2000);
     expect(createdBase.assetPackKeys?.baseImageKey).toContain('blanks/');
     expect(createdBase.geometryCalibration?.refWidthPx).toBeGreaterThan(200);
 
@@ -554,7 +555,7 @@ describe('creative-studio HTTP API', () => {
       },
     });
     expect(patchRes.statusCode).toBe(200);
-    expect((patchRes.json() as StudioBlankBaseDto).calibrationVersion).toBe(3);
+    expect((patchRes.json() as StudioBlankBaseDto).calibrationVersion).toBe(4);
 
     // Ephemeral preview renders without creating a persisted MockupAsset
     const previewRes = await app.inject({
