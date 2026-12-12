@@ -14,6 +14,14 @@ export const QUERIES = {
 export type MockupRenderTargetType = 'OFFER' | 'BUNDLE_ITEM';
 export type MockupRenderKind = 'STUDIO_2D' | 'AI_LIFESTYLE';
 export type TextilePattern = 'SOLID' | 'HEATHER' | 'GARMENT_DYED' | 'PATTERNED' | 'RIGID';
+export type PatternSubtype = 'CONTRAST_TRIM' | 'ALLOVER_REPEAT' | 'ORGANIC_DYE';
+export type ContrastAccentZone = 'sleeves' | 'collar_cuffs' | 'hood_pocket' | 'panels';
+
+export interface ColorwayContrastSpec {
+  readonly bodyHex: string;
+  readonly accentHex: string;
+  readonly accentZone: ContrastAccentZone;
+}
 export type MockupRenderJobStatus =
   | 'PENDING'
   | 'RUNNING'
@@ -27,6 +35,8 @@ export interface MockupRenderColorInput {
   readonly colorName?: string;
   readonly colorSlug?: string;
   readonly textilePattern?: TextilePattern;
+  readonly patternSubtype?: PatternSubtype;
+  readonly contrastSpec?: ColorwayContrastSpec;
 }
 
 export interface MockupRenderWorkflowInput {
@@ -109,6 +119,8 @@ export interface CreativeStudioActivities {
     colorName?: string;
     colorSlug?: string;
     textilePattern?: TextilePattern;
+    patternSubtype?: PatternSubtype;
+    contrastSpec?: ColorwayContrastSpec;
     view: string;
     xOffsetPx: number;
     yOffsetPx: number;
@@ -131,7 +143,10 @@ export interface CreativeStudioActivities {
     referenceMockupAssetId: string;
     colorHex: string;
     colorName?: string;
+    colorSlug?: string;
     textilePattern?: TextilePattern;
+    patternSubtype?: PatternSubtype;
+    contrastSpec?: ColorwayContrastSpec;
     view: string;
     scenePreset:
       | 'minimal-studio-model'

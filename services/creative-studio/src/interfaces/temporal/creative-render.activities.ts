@@ -1,11 +1,25 @@
-import type { MockupAssetDto, PrintPlacement, PrintSpecDocumentDto } from '@cilqe/generated-types';
+import { normalizeColorSlug } from '@cilqe/domain-primitives';
+import type {
+  ColorwayContrastSpecDto,
+  MockupAssetDto,
+  PatternSubtype,
+  PrintPlacement,
+  PrintSpecDocumentDto,
+  ProductReferencePhotoDto,
+  TextilePattern,
+} from '@cilqe/generated-types';
 import type { CreativeStudioActivities } from '@cilqe/temporal-contracts';
+import {
+  type GuidedColorResolutionMode,
+  resolveGuidedReferencePhotos,
+} from '../../domain/entities/product-reference-photo.js';
 import {
   resolveStudioBlankBase,
   resolveStudioBlankBaseFromPool,
 } from '../../domain/entities/studio-blank-base.js';
 import type {
   AiMockupGeneratorPort,
+  GuidedPatternSwatchInput,
   GuidedPrintGuideInput,
   GuidedReferenceImageInput,
 } from '../../domain/ports/ai-mockup-generator.port.js';
@@ -47,33 +61,60 @@ async function loadGuidedContext(
     blankFamilyKey?: string;
     referencePhotoIds?: readonly string[];
     printSpecIds?: readonly string[];
+    colorSlug?: string;
+    colorName?: string;
+    colorHex?: string;
+    textilePattern?: TextilePattern;
+    patternSubtype?: PatternSubtype;
+    contrastSpec?: ColorwayContrastSpecDto;
   },
 ): Promise<{
   referencePhotos: GuidedReferenceImageInput[];
+  patternSwatch: GuidedPatternSwatchInput | null;
+  skipRecolor: boolean;
+  resolutionMode: GuidedColorResolutionMode;
   printGuides: GuidedPrintGuideInput[];
   widthInches?: number;
   heightInches?: number;
 }> {
   if (!deps.referencePhotoRepository) {
-    return { referencePhotos: [], printGuides: [] };
+    return {
+      referencePhotos: [],
+      patternSwatch: null,
+      skipRecolor: false,
+      resolutionMode: 'ORIGINAL',
+      printGuides: [],
+    };
   }
 
-  let photoRecords =
-    params.referencePhotoIds && params.referencePhotoIds.length > 0
-      ? await deps.referencePhotoRepository.list({ ids: params.referencePhotoIds })
-      : params.blankFamilyKey
-        ? await deps.referencePhotoRepository.list({ blankFamilyKey: params.blankFamilyKey })
-        : [];
+  const candidateById = new Map<string, ProductReferencePhotoDto>();
+  if (params.referencePhotoIds && params.referencePhotoIds.length > 0) {
+    const listed = await deps.referencePhotoRepository.list({ ids: params.referencePhotoIds });
+    for (const p of listed) candidateById.set(p.id, p);
+  }
+  if (params.blankFamilyKey) {
+    const familyPhotos = await deps.referencePhotoRepository.list({
+      blankFamilyKey: params.blankFamilyKey,
+    });
+    for (const p of familyPhotos) {
+      if (!candidateById.has(p.id)) candidateById.set(p.id, p);
+    }
+  }
 
-  const targetView = params.view.trim().toLowerCase();
-  photoRecords = [...photoRecords].sort((a, b) => {
-    const aMatch = a.view.toLowerCase() === targetView ? 0 : 1;
-    const bMatch = b.view.toLowerCase() === targetView ? 0 : 1;
-    return aMatch - bMatch;
+  const targetSlug = normalizeColorSlug(params.colorName, params.colorSlug);
+  const resolvedRefs = resolveGuidedReferencePhotos({
+    photos: [...candidateById.values()],
+    view: params.view,
+    ...(targetSlug !== undefined ? { colorSlug: targetSlug } : {}),
+    ...(params.colorHex !== undefined ? { colorHex: params.colorHex } : {}),
+    ...(params.colorName !== undefined ? { colorName: params.colorName } : {}),
+    ...(params.textilePattern !== undefined ? { textilePattern: params.textilePattern } : {}),
+    ...(params.patternSubtype !== undefined ? { patternSubtype: params.patternSubtype } : {}),
+    ...(params.contrastSpec !== undefined ? { contrastSpec: params.contrastSpec } : {}),
   });
 
   const referencePhotos: GuidedReferenceImageInput[] = [];
-  for (const photo of photoRecords) {
+  for (const photo of resolvedRefs.basePhotos) {
     const obj = await deps.objectStorage.getObject(photo.storageKey);
     if (!obj) continue;
     referencePhotos.push({
@@ -83,6 +124,18 @@ async function loadGuidedContext(
       label: photo.label,
       notes: photo.notes ?? null,
     });
+  }
+
+  let patternSwatch: GuidedPatternSwatchInput | null = null;
+  if (resolvedRefs.swatchPhoto) {
+    const swatchObj = await deps.objectStorage.getObject(resolvedRefs.swatchPhoto.storageKey);
+    if (swatchObj) {
+      patternSwatch = {
+        bytes: swatchObj.body,
+        mimeType: resolvedRefs.swatchPhoto.mimeType,
+        label: resolvedRefs.swatchPhoto.label,
+      };
+    }
   }
 
   const printGuides: GuidedPrintGuideInput[] = [];
@@ -116,6 +169,9 @@ async function loadGuidedContext(
 
   return {
     referencePhotos,
+    patternSwatch,
+    skipRecolor: resolvedRefs.skipRecolor,
+    resolutionMode: resolvedRefs.mode,
     printGuides,
     ...(widthInches !== undefined ? { widthInches } : {}),
     ...(heightInches !== undefined ? { heightInches } : {}),
@@ -172,6 +228,12 @@ export function createCreativeStudioActivities(
           ? { referencePhotoIds: input.referencePhotoIds }
           : {}),
         ...(input.printSpecIds !== undefined ? { printSpecIds: input.printSpecIds } : {}),
+        ...(input.colorSlug !== undefined ? { colorSlug: input.colorSlug } : {}),
+        ...(input.colorName !== undefined ? { colorName: input.colorName } : {}),
+        colorHex: input.colorHex,
+        ...(input.textilePattern !== undefined ? { textilePattern: input.textilePattern } : {}),
+        ...(input.patternSubtype !== undefined ? { patternSubtype: input.patternSubtype } : {}),
+        ...(input.contrastSpec !== undefined ? { contrastSpec: input.contrastSpec } : {}),
       });
 
       const useGuidedPath =
@@ -196,7 +258,13 @@ export function createCreativeStudioActivities(
           ...(input.placementNotes !== undefined ? { placementNotes: input.placementNotes } : {}),
           colorHex: input.colorHex,
           ...(input.colorName !== undefined ? { colorName: input.colorName } : {}),
+          ...(input.colorSlug !== undefined ? { colorSlug: input.colorSlug } : {}),
           ...(input.textilePattern !== undefined ? { textilePattern: input.textilePattern } : {}),
+          ...(input.patternSubtype !== undefined ? { patternSubtype: input.patternSubtype } : {}),
+          ...(input.contrastSpec !== undefined ? { contrastSpec: input.contrastSpec } : {}),
+          patternSwatch: guidedCtx.patternSwatch,
+          skipRecolor: guidedCtx.skipRecolor,
+          resolutionMode: guidedCtx.resolutionMode,
           scenePreset: null,
         });
       } else {
@@ -207,8 +275,31 @@ export function createCreativeStudioActivities(
         const effectivePattern = input.textilePattern ?? resolvedResult?.inferredPattern;
         const effWidth = input.widthInches ?? guidedCtx.widthInches;
         const effHeight = input.heightInches ?? guidedCtx.heightInches;
+
+        const viewLower = resolvedView.toLowerCase();
+        const lightingSourceBase =
+          studioBase.tintMode === 'NONE' && effectivePattern === 'PATTERNED'
+            ? (calibratedBases.find(
+                (b) =>
+                  b.id !== studioBase.id &&
+                  b.isActive !== false &&
+                  b.view.toLowerCase() === viewLower &&
+                  b.tintMode === 'RECOLOR' &&
+                  b.textilePattern === 'SOLID',
+              ) ??
+              calibratedBases.find(
+                (b) =>
+                  b.id !== studioBase.id &&
+                  b.isActive !== false &&
+                  b.view.toLowerCase() === viewLower &&
+                  b.tintMode === 'RECOLOR',
+              ))
+            : undefined;
+
         rendered = await deps.compositor.renderStudioComposite({
           studioBase,
+          ...(lightingSourceBase ? { lightingSourceBase } : {}),
+          ...(guidedCtx.patternSwatch ? { patternSwatchBytes: guidedCtx.patternSwatch.bytes } : {}),
           colorHex: input.colorHex,
           ...(effectivePattern !== undefined ? { textilePattern: effectivePattern } : {}),
           artworkBytes: storedArtwork.body,
@@ -272,6 +363,12 @@ export function createCreativeStudioActivities(
           ? { referencePhotoIds: input.referencePhotoIds }
           : {}),
         ...(input.printSpecIds !== undefined ? { printSpecIds: input.printSpecIds } : {}),
+        ...(input.colorSlug !== undefined ? { colorSlug: input.colorSlug } : {}),
+        ...(input.colorName !== undefined ? { colorName: input.colorName } : {}),
+        colorHex: input.colorHex,
+        ...(input.textilePattern !== undefined ? { textilePattern: input.textilePattern } : {}),
+        ...(input.patternSubtype !== undefined ? { patternSubtype: input.patternSubtype } : {}),
+        ...(input.contrastSpec !== undefined ? { contrastSpec: input.contrastSpec } : {}),
       });
 
       const rendered =
@@ -299,18 +396,31 @@ export function createCreativeStudioActivities(
                 : {}),
               colorHex: input.colorHex,
               ...(input.colorName !== undefined ? { colorName: input.colorName } : {}),
+              ...(input.colorSlug !== undefined ? { colorSlug: input.colorSlug } : {}),
               ...(input.textilePattern !== undefined
                 ? { textilePattern: input.textilePattern }
                 : {}),
+              ...(input.patternSubtype !== undefined
+                ? { patternSubtype: input.patternSubtype }
+                : {}),
+              ...(input.contrastSpec !== undefined ? { contrastSpec: input.contrastSpec } : {}),
+              patternSwatch: guidedCtx.patternSwatch,
+              skipRecolor: guidedCtx.skipRecolor,
+              resolutionMode: guidedCtx.resolutionMode,
               scenePreset: input.scenePreset,
             })
           : await deps.aiGenerator.generateLifestyleScene({
               category: input.category,
               colorHex: input.colorHex,
               ...(input.colorName !== undefined ? { colorName: input.colorName } : {}),
+              ...(input.colorSlug !== undefined ? { colorSlug: input.colorSlug } : {}),
               ...(input.textilePattern !== undefined
                 ? { textilePattern: input.textilePattern }
                 : {}),
+              ...(input.patternSubtype !== undefined
+                ? { patternSubtype: input.patternSubtype }
+                : {}),
+              ...(input.contrastSpec !== undefined ? { contrastSpec: input.contrastSpec } : {}),
               view: input.view,
               scenePreset: input.scenePreset,
               studioCompositeBytes: refBinary.body,

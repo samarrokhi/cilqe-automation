@@ -16,6 +16,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { MockupLightbox, type LightboxMockupItem } from '@/components/MockupLightbox';
 import { resolveSwatchHex } from '@/components/ProductFamilyVisual';
+import { classifyTextileAppearanceClient } from '@/app/product-templates/wizard/wizard-helpers';
 import {
   computeLiveBundleMarginSummary,
   computeMinRetailCentsForMarginFloor,
@@ -355,7 +356,19 @@ export function BundleDetailClient({
     try {
       const colorMap = new Map<
         string,
-        { colorHex: string; label: string; colorName: string; colorSlug: string }
+        {
+          colorHex: string;
+          label: string;
+          colorName: string;
+          colorSlug: string;
+          textilePattern: ReturnType<typeof classifyTextileAppearanceClient>['textilePattern'];
+          patternSubtype?: NonNullable<
+            ReturnType<typeof classifyTextileAppearanceClient>['patternSubtype']
+          >;
+          contrastSpec?: NonNullable<
+            ReturnType<typeof classifyTextileAppearanceClient>['contrastSpec']
+          >;
+        }
       >();
       for (const v of item.variants) {
         const hex = resolveSwatchHex(v.title, v.colorHex);
@@ -368,12 +381,23 @@ export function BundleDetailClient({
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, '-')
           .replace(/^-+|-+$/g, '');
-        if (!colorMap.has(hex)) {
-          colorMap.set(hex, {
-            colorHex: hex,
+        const key = colorSlug || hex.toLowerCase();
+        if (!colorMap.has(key)) {
+          const classified = classifyTextileAppearanceClient({
+            category,
+            colorName,
+            fabricType: item.fabricSummary ?? null,
+            familyName: item.familyName,
+            familyAttributes: item.familyAttributes,
+          });
+          colorMap.set(key, {
+            colorHex: classified.contrastSpec?.bodyHex ?? hex,
             label: v.title,
             colorName,
             colorSlug: colorSlug || hex.slice(1).toLowerCase(),
+            textilePattern: classified.textilePattern,
+            ...(classified.patternSubtype ? { patternSubtype: classified.patternSubtype } : {}),
+            ...(classified.contrastSpec ? { contrastSpec: classified.contrastSpec } : {}),
           });
         }
       }

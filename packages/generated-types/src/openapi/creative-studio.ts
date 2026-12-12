@@ -397,6 +397,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/reference-photos/synthesize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Synthesize and cache a COLORWAY_EXACT blank reference photo from a base photo and swatch/contrast spec */
+        post: operations["synthesizePatternedBlank"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/reference-photos/{id}": {
         parameters: {
             query?: never;
@@ -536,6 +553,18 @@ export interface components {
         };
         /** @enum {string} */
         TextilePattern: "SOLID" | "HEATHER" | "GARMENT_DYED" | "PATTERNED" | "RIGID";
+        /** @enum {string} */
+        PatternSubtype: "CONTRAST_TRIM" | "ALLOVER_REPEAT" | "ORGANIC_DYE";
+        /** @enum {string} */
+        ReferencePhotoRole: "PRODUCT_BASE" | "COLORWAY_EXACT" | "PATTERN_SWATCH";
+        /** @enum {string} */
+        GuidedOutputQuality: "STANDARD_2K" | "HERO_PRO";
+        ColorwayContrastSpecDto: {
+            bodyHex: string;
+            accentHex: string;
+            /** @enum {string} */
+            accentZone: "sleeves" | "collar_cuffs" | "hood_pocket" | "panels";
+        };
         /** @enum {string} */
         BlankTintMode: "NONE" | "RECOLOR" | "SVG";
         /** @enum {string} */
@@ -691,6 +720,8 @@ export interface components {
             colorName?: string;
             colorSlug?: string;
             textilePattern?: components["schemas"]["TextilePattern"];
+            patternSubtype?: components["schemas"]["PatternSubtype"];
+            contrastSpec?: components["schemas"]["ColorwayContrastSpecDto"];
         };
         CreateMockupRenderJobRequest: {
             targetType: components["schemas"]["MockupRenderTargetType"];
@@ -767,6 +798,10 @@ export interface components {
             view: string;
             label: string;
             notes?: string | null;
+            colorSlug?: string | null;
+            textilePattern?: components["schemas"]["TextilePattern"] | null;
+            patternSubtype?: components["schemas"]["PatternSubtype"] | null;
+            photoRole?: components["schemas"]["ReferencePhotoRole"];
             contentHash: string;
             storageKey: string;
             /** @enum {string} */
@@ -790,7 +825,11 @@ export interface components {
             placementNotes?: string | null;
             colorHex?: string;
             colorName?: string;
+            colorSlug?: string;
             textilePattern?: components["schemas"]["TextilePattern"];
+            patternSubtype?: components["schemas"]["PatternSubtype"];
+            contrastSpec?: components["schemas"]["ColorwayContrastSpecDto"];
+            outputQuality?: components["schemas"]["GuidedOutputQuality"];
             scenePreset?: components["schemas"]["MockupScenePreset"] | null;
             customPrompt?: string;
         };
@@ -807,6 +846,27 @@ export interface components {
             /** @enum {string} */
             engine: "GEMINI_MULTIMODAL" | "GEMINI_MOCK";
             notes?: string | null;
+        };
+        SynthesizePatternedBlankRequest: {
+            blankFamilyKey: string;
+            category: components["schemas"]["BlankCategory"];
+            view: string;
+            baseReferencePhotoId: string;
+            swatchReferencePhotoId?: string | null;
+            colorSlug: string;
+            colorName: string;
+            colorHex?: string;
+            textilePattern: components["schemas"]["TextilePattern"];
+            patternSubtype?: components["schemas"]["PatternSubtype"];
+            contrastSpec?: components["schemas"]["ColorwayContrastSpecDto"];
+            outputQuality?: components["schemas"]["GuidedOutputQuality"];
+            customPrompt?: string;
+        };
+        SynthesizePatternedBlankResponseDto: {
+            photo: components["schemas"]["ProductReferencePhotoDto"];
+            /** @enum {string} */
+            engine: "GEMINI_MULTIMODAL" | "GEMINI_MOCK";
+            replayed: boolean;
         };
     };
     responses: never;
@@ -2038,6 +2098,8 @@ export interface operations {
         parameters: {
             query?: {
                 ids?: string;
+                colorSlug?: string;
+                photoRole?: components["schemas"]["ReferencePhotoRole"];
             };
             header?: never;
             path?: never;
@@ -2073,6 +2135,8 @@ export interface operations {
                 blankFamilyKey?: string;
                 view?: string;
                 ids?: string;
+                colorSlug?: string;
+                photoRole?: components["schemas"]["ReferencePhotoRole"];
             };
             header?: never;
             path?: never;
@@ -2121,6 +2185,10 @@ export interface operations {
                     view: string;
                     label?: string;
                     notes?: string;
+                    colorSlug?: string;
+                    textilePattern?: components["schemas"]["TextilePattern"];
+                    patternSubtype?: components["schemas"]["PatternSubtype"];
+                    photoRole?: components["schemas"]["ReferencePhotoRole"];
                 };
             };
         };
@@ -2180,6 +2248,95 @@ export interface operations {
                 };
             };
             /** @description Invalid image dimensions or unsupported format */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    synthesizePatternedBlank: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SynthesizePatternedBlankRequest"];
+            };
+        };
+        responses: {
+            /** @description Idempotent replay of synthesized colorway reference photo */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SynthesizePatternedBlankResponseDto"];
+                };
+            };
+            /** @description Synthesized and persisted colorway reference photo */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SynthesizePatternedBlankResponseDto"];
+                };
+            };
+            /** @description Invalid request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Base or swatch reference photo not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Idempotency-Key conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Blank synthesis failed */
             422: {
                 headers: {
                     [name: string]: unknown;

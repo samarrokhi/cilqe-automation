@@ -7,6 +7,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./textile-pattern": {
+      "types": "./dist/textile-pattern.d.ts",
+      "import": "./dist/textile-pattern.js"
     }
   },
   "scripts": {

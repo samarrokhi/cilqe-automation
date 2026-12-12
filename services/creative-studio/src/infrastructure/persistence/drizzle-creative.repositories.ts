@@ -582,6 +582,10 @@ function mapReferencePhotoRow(
     view: r.view,
     label: r.label,
     notes: r.notes ?? null,
+    colorSlug: r.colorSlug ?? null,
+    textilePattern: r.textilePattern ?? null,
+    patternSubtype: r.patternSubtype ?? null,
+    photoRole: r.photoRole ?? 'PRODUCT_BASE',
     contentHash: r.contentHash,
     storageKey: r.storageKey,
     mimeType: r.mimeType,
@@ -608,6 +612,14 @@ export class DrizzleProductReferencePhotoRepository implements ProductReferenceP
     }
     if (query.ids && query.ids.length > 0) {
       conditions.push(inArray(productReferencePhotosTable.id, [...query.ids]));
+    }
+    if (query.colorSlug) {
+      conditions.push(
+        eq(productReferencePhotosTable.colorSlug, query.colorSlug.trim().toLowerCase()),
+      );
+    }
+    if (query.photoRole) {
+      conditions.push(eq(productReferencePhotosTable.photoRole, query.photoRole));
     }
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
     const rows = await this.db
@@ -655,6 +667,10 @@ export class DrizzleProductReferencePhotoRepository implements ProductReferenceP
       view: photo.view,
       label: photo.label,
       notes: photo.notes ?? null,
+      colorSlug: photo.colorSlug ?? null,
+      textilePattern: photo.textilePattern ?? null,
+      patternSubtype: photo.patternSubtype ?? null,
+      photoRole: photo.photoRole ?? 'PRODUCT_BASE',
       contentHash: photo.contentHash,
       storageKey: photo.storageKey,
       mimeType: photo.mimeType,

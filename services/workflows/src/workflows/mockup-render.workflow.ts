@@ -56,13 +56,16 @@ export async function mockupRenderWorkflow(
     items: [],
   });
 
-  const studioByColorHex = new Map<
+  const studioByColorKey = new Map<
     string,
     {
       id: string;
       colorHex: string;
       colorName?: string;
+      colorSlug?: string;
       textilePattern?: NonNullable<MockupRenderWorkflowInput['colors'][number]['textilePattern']>;
+      patternSubtype?: NonNullable<MockupRenderWorkflowInput['colors'][number]['patternSubtype']>;
+      contrastSpec?: NonNullable<MockupRenderWorkflowInput['colors'][number]['contrastSpec']>;
       view: string;
     }
   >();
@@ -70,7 +73,10 @@ export async function mockupRenderWorkflow(
     id: string;
     colorHex: string;
     colorName?: string;
+    colorSlug?: string;
     textilePattern?: NonNullable<MockupRenderWorkflowInput['colors'][number]['textilePattern']>;
+    patternSubtype?: NonNullable<MockupRenderWorkflowInput['colors'][number]['patternSubtype']>;
+    contrastSpec?: NonNullable<MockupRenderWorkflowInput['colors'][number]['contrastSpec']>;
     view: string;
   } | null = null;
 
@@ -92,6 +98,8 @@ export async function mockupRenderWorkflow(
           ...(color.colorName !== undefined ? { colorName: color.colorName } : {}),
           ...(color.colorSlug !== undefined ? { colorSlug: color.colorSlug } : {}),
           ...(color.textilePattern !== undefined ? { textilePattern: color.textilePattern } : {}),
+          ...(color.patternSubtype !== undefined ? { patternSubtype: color.patternSubtype } : {}),
+          ...(color.contrastSpec !== undefined ? { contrastSpec: color.contrastSpec } : {}),
           view,
           xOffsetPx: input.xOffsetPx,
           yOffsetPx: input.yOffsetPx,
@@ -111,15 +119,22 @@ export async function mockupRenderWorkflow(
           id: res.mockupAssetId,
           colorHex: color.colorHex,
           ...(color.colorName !== undefined ? { colorName: color.colorName } : {}),
+          ...(color.colorSlug !== undefined ? { colorSlug: color.colorSlug } : {}),
           ...(color.textilePattern !== undefined ? { textilePattern: color.textilePattern } : {}),
+          ...(color.patternSubtype !== undefined ? { patternSubtype: color.patternSubtype } : {}),
+          ...(color.contrastSpec !== undefined ? { contrastSpec: color.contrastSpec } : {}),
           view,
         };
         if (!firstStudioAsset) {
           firstStudioAsset = assetInfo;
         }
+        const slugKey = color.colorSlug?.trim().toLowerCase();
         const hexKey = color.colorHex.toLowerCase();
-        if (!studioByColorHex.has(hexKey)) {
-          studioByColorHex.set(hexKey, assetInfo);
+        if (slugKey && !studioByColorKey.has(slugKey)) {
+          studioByColorKey.set(slugKey, assetInfo);
+        }
+        if (!studioByColorKey.has(hexKey)) {
+          studioByColorKey.set(hexKey, assetInfo);
         }
         items.push({
           kind: 'STUDIO_2D',
@@ -150,7 +165,7 @@ export async function mockupRenderWorkflow(
   const heroTargets =
     input.aiHeroColors && input.aiHeroColors.length > 0
       ? input.aiHeroColors
-          .map((hex) => studioByColorHex.get(hex.toLowerCase()))
+          .map((key) => studioByColorKey.get(key.trim().toLowerCase()))
           .filter((entry): entry is NonNullable<typeof entry> => entry !== undefined)
       : firstStudioAsset
         ? [firstStudioAsset]
@@ -197,7 +212,10 @@ export async function mockupRenderWorkflow(
         referenceMockupAssetId: target.id,
         colorHex: target.colorHex,
         ...(target.colorName !== undefined ? { colorName: target.colorName } : {}),
+        ...(target.colorSlug !== undefined ? { colorSlug: target.colorSlug } : {}),
         ...(target.textilePattern !== undefined ? { textilePattern: target.textilePattern } : {}),
+        ...(target.patternSubtype !== undefined ? { patternSubtype: target.patternSubtype } : {}),
+        ...(target.contrastSpec !== undefined ? { contrastSpec: target.contrastSpec } : {}),
         view: target.view,
         scenePreset: preset,
         ...(input.referencePhotoIds !== undefined

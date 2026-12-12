@@ -182,4 +182,117 @@ test.describe('Cilqe Product Template 5-Step Wizard & Print-Spec Auto-Parsing E2
     await expect(page.getByTestId('offer-template-badge')).toContainText('From Template');
     await expect(page.getByTestId('offer-guided-ai-badge')).toContainText('Guided AI Ready');
   });
+
+  test('uploads pattern swatches, synthesizes a patterned blank, and previews camo + contrast raglan mockups (Spec 009)', async ({
+    page,
+  }) => {
+    await page.goto('/login');
+    await page.getByLabel('Email').fill('operator@cilqe.local');
+    await page.getByLabel('Password').fill('cilqe-operator-dev');
+    await page.getByRole('button', { name: 'Sign In' }).click();
+    await expect(page).toHaveURL(/\/$/);
+
+    const uniqueSuffix = Date.now();
+    const createTplRes = await page.request.post('/api/merchandising/product-templates', {
+      headers: {
+        'idempotency-key': `e2e-patterned-tpl-${uniqueSuffix}`,
+      },
+      data: {
+        title: `E2E Patterned Raglan ${uniqueSuffix}`,
+        slug: `e2e-patterned-raglan-${uniqueSuffix}`,
+        status: 'DRAFT',
+        wizardStep: 4,
+        category: 't-shirt',
+        provider: 'gelato',
+        catalogUid: 't-shirts',
+        externalFamilyKey: `e2e-patterned-raglan-${uniqueSuffix}`,
+        familyName: 'Unisex Baseball Raglan & Camo Tee',
+        brand: 'Cilqe Studio',
+        printPlacementLabel: 'Front Print',
+        fabricSummary: '100% Combed Ring-Spun Cotton',
+        familyAttributes: {
+          ApparelCut: 'Raglan',
+          GarmentPrint: '4-0',
+        },
+        variantAxes: ['GarmentColor', 'GarmentSize'],
+        variants: [
+          {
+            externalProductUid: `e2e-camo-m-${uniqueSuffix}`,
+            title: 'Woodland Camo / M',
+            options: { GarmentColor: 'Woodland Camo', GarmentSize: 'M' },
+            colorHex: null,
+            weightGrams: 180,
+            dimensions: [],
+            supportedCountries: ['US', 'DE'],
+            notSupportedCountries: [],
+          },
+          {
+            externalProductUid: `e2e-raglan-m-${uniqueSuffix}`,
+            title: 'White / Black / M',
+            options: { GarmentColor: 'White / Black', GarmentSize: 'M' },
+            colorHex: null,
+            weightGrams: 180,
+            dimensions: [],
+            supportedCountries: ['US', 'DE'],
+            notSupportedCountries: [],
+          },
+        ],
+        printZones: [
+          {
+            placement: 'default',
+            view: 'front',
+            widthInches: 12,
+            heightInches: 16,
+            minDpi: 300,
+            printSpecId: null,
+            printSpecPreviewUrl: null,
+            printSpecIds: [],
+            referencePhotoIds: [],
+            placementNotes: null,
+            studioBlankBaseIds: [],
+          },
+        ],
+      },
+    });
+    expect(createTplRes.ok()).toBe(true);
+    const tpl = (await createTplRes.json()) as { id: string };
+
+    await page.goto(`/product-templates/${tpl.id}`);
+    await expect(page.getByTestId('patterned-colorways-panel')).toBeVisible();
+    await expect(page.getByTestId('patterned-color-card-woodland-camo')).toBeVisible();
+    await expect(page.getByTestId('patterned-color-card-white-black')).toBeVisible();
+
+    const baseTeePng = buildSolidPng(600, 225, 225, 225);
+    await page.getByTestId('reference-photo-file-input').setInputFiles([
+      { name: 'raglan-base-front.png', mimeType: 'image/png', buffer: baseTeePng },
+    ]);
+    await expect(page.getByTestId('reference-photo-card')).toHaveCount(1);
+
+    const camoSwatchPng = buildSolidPng(256, 74, 93, 63);
+    await page.getByTestId('pattern-swatch-input-woodland-camo').setInputFiles([
+      { name: 'woodland-camo-swatch.png', mimeType: 'image/png', buffer: camoSwatchPng },
+    ]);
+    await expect(page.getByTestId('patterned-color-card-woodland-camo')).toContainText(
+      'Swatch Ready',
+    );
+
+    await page.getByTestId('synthesize-blank-btn-woodland-camo').click();
+    await expect(page.getByTestId('patterned-color-card-woodland-camo')).toContainText(
+      'Exact Photo',
+    );
+    await expect(page.getByTestId('reference-photo-card')).toHaveCount(2);
+
+    const artworkPng = buildSolidPng(3600, 16, 185, 129);
+    await page.getByTestId('inline-artwork-upload-input').setInputFiles({
+      name: 'e2e-patterned-art.png',
+      mimeType: 'image/png',
+      buffer: artworkPng,
+    });
+    await expect(page.getByText(/Uploaded artwork "e2e-patterned-art"/)).toBeVisible();
+
+    await page.getByTestId('mockup-color-chip-woodland-camo').click();
+    await page.getByTestId('mockup-color-chip-white-black').click();
+    await page.getByTestId('generate-guided-mockup-btn').click();
+    await expect(page.getByTestId('guided-mockup-preview-img')).toHaveCount(2);
+  });
 });

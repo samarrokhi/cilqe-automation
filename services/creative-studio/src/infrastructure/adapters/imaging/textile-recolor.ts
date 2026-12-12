@@ -969,6 +969,8 @@ export interface BlendDtgInkPixelInput {
   readonly smoothFoldL: number;
   readonly seamDetail?: number;
   readonly medianChestLum: number;
+  readonly hasWhiteUnderbase?: boolean;
+  readonly foldDampening?: number;
   readonly x?: number;
   readonly y?: number;
   readonly canvasScale?: number;
@@ -982,9 +984,214 @@ export interface BlendDtgInkLinearInput {
   readonly smoothFoldL: number;
   readonly seamDetail?: number;
   readonly medianChestLum: number;
+  readonly hasWhiteUnderbase?: boolean;
+  readonly foldDampening?: number;
   readonly x?: number;
   readonly y?: number;
   readonly canvasScale?: number;
+}
+
+/**
+ * Exterior border-seeded BFS flood-fill mask extraction over near-white studio pixels.
+ * Preserves interior #FFFFFF stripes, tie-dye patches, and white raglan panels at 255
+ * while feathering only the exterior silhouette boundary.
+ */
+export function extractExteriorWhiteMask(
+  rgbBuf: Uint8Array | Buffer,
+  width: number,
+  height: number,
+  channels: 3 | 4 = 3,
+): Uint8Array {
+  const total = width * height;
+  const exterior = new Uint8Array(total);
+  const distBuf = new Float32Array(total);
+  const queue = new Int32Array(total);
+  let head = 0;
+  let tail = 0;
+
+  for (let p = 0; p < total; p++) {
+    const si = p * channels;
+    const r = rgbBuf[si]!;
+    const g = rgbBuf[si + 1]!;
+    const b = rgbBuf[si + 2]!;
+    const dr = 255 - r;
+    const dg = 255 - g;
+    const db = 255 - b;
+    distBuf[p] = Math.sqrt(dr * dr + dg * dg + db * db);
+  }
+
+  const trySeed = (p: number) => {
+    if (exterior[p]! === 1) return;
+    if (distBuf[p]! < 38) {
+      exterior[p] = 1;
+      queue[tail++] = p;
+    }
+  };
+
+  for (let x = 0; x < width; x++) {
+    trySeed(x);
+    trySeed((height - 1) * width + x);
+  }
+  for (let y = 1; y < height - 1; y++) {
+    trySeed(y * width);
+    trySeed(y * width + width - 1);
+  }
+
+  while (head < tail) {
+    const p = queue[head++]!;
+    const x = p % width;
+    const y = (p - x) / width;
+
+    if (x > 0) {
+      const n = p - 1;
+      if (exterior[n] === 0 && distBuf[n]! < 34) {
+        exterior[n] = 1;
+        queue[tail++] = n;
+      }
+    }
+    if (x + 1 < width) {
+      const n = p + 1;
+      if (exterior[n] === 0 && distBuf[n]! < 34) {
+        exterior[n] = 1;
+        queue[tail++] = n;
+      }
+    }
+    if (y > 0) {
+      const n = p - width;
+      if (exterior[n] === 0 && distBuf[n]! < 34) {
+        exterior[n] = 1;
+        queue[tail++] = n;
+      }
+    }
+    if (y + 1 < height) {
+      const n = p + width;
+      if (exterior[n] === 0 && distBuf[n]! < 34) {
+        exterior[n] = 1;
+        queue[tail++] = n;
+      }
+    }
+  }
+
+  const mask = new Uint8Array(total);
+  for (let y = 0; y < height; y++) {
+    const row = y * width;
+    for (let x = 0; x < width; x++) {
+      const p = row + x;
+      if (exterior[p] === 1) {
+        mask[p] = 0;
+        continue;
+      }
+      const touchesExterior =
+        (x > 0 && exterior[p - 1] === 1) ||
+        (x + 1 < width && exterior[p + 1] === 1) ||
+        (y > 0 && exterior[p - width] === 1) ||
+        (y + 1 < height && exterior[p + width] === 1);
+      if (touchesExterior) {
+        mask[p] = clampByte(smoothstep(6, 36, distBuf[p]!) * 255);
+      } else {
+        mask[p] = 255;
+      }
+    }
+  }
+
+  return mask;
+}
+
+export interface RenderTiledPatternCanvasInput {
+  readonly width: number;
+  readonly height: number;
+  readonly maskAlpha: Uint8Array;
+  readonly maps: GuidedTextileMaps;
+  readonly medianChestLum: number;
+  readonly swatchRgb: Uint8Array | Buffer;
+  readonly swatchW: number;
+  readonly swatchH: number;
+  readonly tileRepeatScale?: number;
+  readonly outLinearRgb: Float32Array;
+}
+
+/**
+ * Wraps a repeating fabric swatch across garment displacement fields and shades
+ * it in linear RGB using two-lobe fold irradiance, softbox sheen, and seams.
+ */
+export function renderTiledPatternCanvasLinear(input: RenderTiledPatternCanvasInput): void {
+  const { width, height, maskAlpha, maps, medianChestLum, swatchRgb, swatchW, swatchH, outLinearRgb } =
+    input;
+  const { smoothFoldBuf, seamDetailBuf, dispXBuf, dispYBuf } = maps;
+  const [bgLinR, bgLinG, bgLinB] = STUDIO_BACKDROP_LINEAR_RGB;
+
+  const tileWorldSize = Math.max(64, Math.round(width * (input.tileRepeatScale ?? 0.28)));
+  const scaleToSwatchX = swatchW / tileWorldSize;
+  const scaleToSwatchY = swatchH / tileWorldSize;
+  const invMedian = 1 / medianChestLum;
+  const dispGain = (width / 1000) * 1.4;
+
+  for (let y = 0; y < height; y++) {
+    const rowOff = y * width;
+    for (let x = 0; x < width; x++) {
+      const p = rowOff + x;
+      const ri = p * 3;
+      const alpha = maskAlpha[p]! / 255;
+      if (alpha <= 0.002) {
+        outLinearRgb[ri] = bgLinR;
+        outLinearRgb[ri + 1] = bgLinG;
+        outLinearRgb[ri + 2] = bgLinB;
+        continue;
+      }
+
+      const sxRaw = (x + dispXBuf[p]! * dispGain) * scaleToSwatchX;
+      const syRaw = (y + dispYBuf[p]! * dispGain) * scaleToSwatchY;
+      const sxWrap = ((sxRaw % swatchW) + swatchW) % swatchW;
+      const syWrap = ((syRaw % swatchH) + swatchH) % swatchH;
+
+      const x0 = Math.floor(sxWrap) % swatchW;
+      const y0 = Math.floor(syWrap) % swatchH;
+      const x1 = (x0 + 1) % swatchW;
+      const y1 = (y0 + 1) % swatchH;
+      const wx = sxWrap - Math.floor(sxWrap);
+      const wy = syWrap - Math.floor(syWrap);
+
+      const i00 = (y0 * swatchW + x0) * 3;
+      const i10 = (y0 * swatchW + x1) * 3;
+      const i01 = (y1 * swatchW + x0) * 3;
+      const i11 = (y1 * swatchW + x1) * 3;
+
+      const w00 = (1 - wx) * (1 - wy);
+      const w10 = wx * (1 - wy);
+      const w01 = (1 - wx) * wy;
+      const w11 = wx * wy;
+
+      const tR =
+        srgbToLinear(swatchRgb[i00]!) * w00 +
+        srgbToLinear(swatchRgb[i10]!) * w10 +
+        srgbToLinear(swatchRgb[i01]!) * w01 +
+        srgbToLinear(swatchRgb[i11]!) * w11;
+      const tG =
+        srgbToLinear(swatchRgb[i00 + 1]!) * w00 +
+        srgbToLinear(swatchRgb[i10 + 1]!) * w10 +
+        srgbToLinear(swatchRgb[i01 + 1]!) * w01 +
+        srgbToLinear(swatchRgb[i11 + 1]!) * w11;
+      const tB =
+        srgbToLinear(swatchRgb[i00 + 2]!) * w00 +
+        srgbToLinear(swatchRgb[i10 + 2]!) * w10 +
+        srgbToLinear(swatchRgb[i01 + 2]!) * w01 +
+        srgbToLinear(swatchRgb[i11 + 2]!) * w11;
+
+      const effL = smoothFoldBuf[p]! + 0.9 * seamDetailBuf[p]!;
+      const irr = lookupIrr(effL * invMedian);
+      const shade = clampVal(1.0 + 0.95 * (irr - 1.0), 0.35, 1.38);
+      const sheen = 0.015 * smoothstep(0.9, 1.35, irr);
+
+      const sr = clampVal(tR * shade + sheen, 0, 1);
+      const sg = clampVal(tG * shade + sheen, 0, 1);
+      const sb = clampVal(tB * shade + sheen, 0, 1);
+
+      const invAlpha = 1 - alpha;
+      outLinearRgb[ri] = bgLinR * invAlpha + sr * alpha;
+      outLinearRgb[ri + 1] = bgLinG * invAlpha + sg * alpha;
+      outLinearRgb[ri + 2] = bgLinB * invAlpha + sb * alpha;
+    }
+  }
 }
 
 /**
@@ -1001,16 +1208,22 @@ export function blendDtgInkFromLinear(
   const baseInkB = INK_FLOOR_LINEAR + aLinB * (1 - INK_FLOOR_LINEAR);
 
   const artLum = 0.2126 * aLinR + 0.7152 * aLinG + 0.0722 * aLinB;
-  const effFold = input.smoothFoldL + 0.35 * (input.seamDetail ?? 0);
+  const damp = clampVal(input.foldDampening ?? 0, 0, 0.9);
+  const baseFold =
+    input.smoothFoldL * (1 - damp) + input.medianChestLum * damp;
+  const seamWeight = input.hasWhiteUnderbase ? 0.15 * (1 - damp) : 0.35;
+  const effFold = baseFold + seamWeight * (input.seamDetail ?? 0);
   const foldIrr = Math.pow(clampVal(effFold / input.medianChestLum, 0.58, 1.35), 2.1);
 
   const weave =
     input.x !== undefined && input.y !== undefined
       ? sampleCottonMicroGrain(input.x, input.y, input.canvasScale ?? 1)
       : 0;
-  const darkWeight = clampVal((0.4 - input.targetLum) / 0.28, 0, 1);
-  const foldGain = 1.0 + (1.12 - 0.22 * darkWeight) * (foldIrr - 1.0);
-  const weaveGain = 1.0 + (0.018 - 0.008 * darkWeight) * weave;
+  const darkWeight = input.hasWhiteUnderbase
+    ? 1.0
+    : clampVal((0.4 - input.targetLum) / 0.28, 0, 1);
+  const foldGain = 1.0 + (1.12 - 0.35 * darkWeight) * (foldIrr - 1.0);
+  const weaveGain = 1.0 + (0.018 - 0.01 * darkWeight) * weave;
   const gain = foldGain * weaveGain;
   const inkSpec = (0.014 + 0.016 * (1 - artLum)) * smoothstep(0.92, 1.35, foldIrr);
 
@@ -1036,6 +1249,8 @@ export function blendDtgInkPixelLinear(
     smoothFoldL: input.smoothFoldL,
     ...(input.seamDetail !== undefined ? { seamDetail: input.seamDetail } : {}),
     medianChestLum: input.medianChestLum,
+    ...(input.hasWhiteUnderbase !== undefined ? { hasWhiteUnderbase: input.hasWhiteUnderbase } : {}),
+    ...(input.foldDampening !== undefined ? { foldDampening: input.foldDampening } : {}),
     ...(input.x !== undefined ? { x: input.x } : {}),
     ...(input.y !== undefined ? { y: input.y } : {}),
     ...(input.canvasScale !== undefined ? { canvasScale: input.canvasScale } : {}),

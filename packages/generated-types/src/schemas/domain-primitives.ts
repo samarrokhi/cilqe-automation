@@ -91,6 +91,18 @@ export interface PaginatedArtworkPackagesResponseDto {
 
 export type TextilePattern = "SOLID" | "HEATHER" | "GARMENT_DYED" | "PATTERNED" | "RIGID";
 
+export type PatternSubtype = "CONTRAST_TRIM" | "ALLOVER_REPEAT" | "ORGANIC_DYE";
+
+export type ReferencePhotoRole = "PRODUCT_BASE" | "COLORWAY_EXACT" | "PATTERN_SWATCH";
+
+export type GuidedOutputQuality = "STANDARD_2K" | "HERO_PRO";
+
+export interface ColorwayContrastSpecDto {
+  bodyHex: string;
+  accentHex: string;
+  accentZone: "sleeves" | "collar_cuffs" | "hood_pocket" | "panels";
+}
+
 export type BlankTintMode = "NONE" | "RECOLOR" | "SVG";
 
 export type BlankReadinessStatus = "PHOTOREAL_READY" | "PARTIAL" | "SVG_FALLBACK";
@@ -260,6 +272,8 @@ export interface CreateMockupRenderJobColorDto {
   colorName?: string;
   colorSlug?: string;
   textilePattern?: TextilePattern;
+  patternSubtype?: PatternSubtype;
+  contrastSpec?: ColorwayContrastSpecDto;
 }
 
 export interface CreateMockupRenderJobRequest {
@@ -1091,6 +1105,10 @@ export interface ProductReferencePhotoDto {
   view: string;
   label: string;
   notes?: string | null;
+  colorSlug?: string | null;
+  textilePattern?: TextilePattern | null;
+  patternSubtype?: PatternSubtype | null;
+  photoRole?: ReferencePhotoRole;
   contentHash: string;
   storageKey: string;
   mimeType: "image/png" | "image/jpeg" | "image/webp";
@@ -1135,7 +1153,11 @@ export interface GenerateGuidedMockupPreviewRequest {
   placementNotes?: string | null;
   colorHex?: string;
   colorName?: string;
+  colorSlug?: string;
   textilePattern?: TextilePattern;
+  patternSubtype?: PatternSubtype;
+  contrastSpec?: ColorwayContrastSpecDto;
+  outputQuality?: GuidedOutputQuality;
   scenePreset?: MockupScenePreset | null;
   customPrompt?: string;
 }
@@ -1151,6 +1173,28 @@ export interface GenerateGuidedMockupPreviewResponseDto {
   printGuideCount: number;
   engine: "GEMINI_MULTIMODAL" | "GEMINI_MOCK";
   notes?: string | null;
+}
+
+export interface SynthesizePatternedBlankRequest {
+  blankFamilyKey: string;
+  category: BlankCategory;
+  view: string;
+  baseReferencePhotoId: string;
+  swatchReferencePhotoId?: string | null;
+  colorSlug: string;
+  colorName: string;
+  colorHex?: string;
+  textilePattern: TextilePattern;
+  patternSubtype?: PatternSubtype;
+  contrastSpec?: ColorwayContrastSpecDto;
+  outputQuality?: GuidedOutputQuality;
+  customPrompt?: string;
+}
+
+export interface SynthesizePatternedBlankResponseDto {
+  photo: ProductReferencePhotoDto;
+  engine: "GEMINI_MULTIMODAL" | "GEMINI_MOCK";
+  replayed: boolean;
 }
 
 export interface SupplierPrintZoneDto {

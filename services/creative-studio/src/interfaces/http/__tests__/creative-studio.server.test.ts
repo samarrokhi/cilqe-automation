@@ -266,6 +266,9 @@ describe('creative-studio HTTP API', () => {
       async generateGuidedMockup() {
         throw new Error('Upstream Gemini quota exhausted');
       },
+      async synthesizePatternedBlank() {
+        throw new Error('Upstream Gemini quota exhausted');
+      },
     };
     const app = buildServer({ aiGenerator: failingAi, auth: { allowMockKey: true } });
     const operator = await issueMockInternalJwt({ roles: ['operator'], sub: 'op-1' });
@@ -1177,5 +1180,199 @@ describe('creative-studio HTTP API', () => {
     const latestItems = (latestRes.json() as { items: MockupAssetDto[] }).items;
     expect(latestItems).toHaveLength(2);
     expect(latestItems.every((m) => m.jobId === job2.jobId)).toBe(true);
+  });
+
+  it('supports photoRole, colorSlug filtering, and idempotent POST /v1/reference-photos/synthesize (Spec 009)', async () => {
+    const app = buildServer({ auth: { allowMockKey: true } });
+    const operator = await issueMockInternalJwt({ roles: ['operator'], sub: 'op-1' });
+    const viewer = await issueMockInternalJwt({ roles: ['viewer'], sub: 'viewer-1' });
+
+    const pngBytes = await sharp({
+      create: { width: 400, height: 400, channels: 3, background: { r: 220, g: 220, b: 220 } },
+    })
+      .png()
+      .toBuffer();
+    const swatchBytes = await sharp({
+      create: { width: 256, height: 256, channels: 3, background: { r: 74, g: 93, b: 63 } },
+    })
+      .png()
+      .toBuffer();
+
+    const makeMultipart = (fields: Record<string, string>, file: Buffer, filename = 'img.png') => {
+      const boundary = '----Spec009Boundary';
+      const chunks: Buffer[] = [];
+      for (const [k, v] of Object.entries(fields)) {
+        chunks.push(
+          Buffer.from(
+            `--${boundary}\r\nContent-Disposition: form-data; name="${k}"\r\n\r\n${v}\r\n`,
+          ),
+        );
+      }
+      chunks.push(
+        Buffer.from(
+          `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: image/png\r\n\r\n`,
+        ),
+        file,
+        Buffer.from(`\r\n--${boundary}--\r\n`),
+      );
+      return {
+        boundary,
+        payload: Buffer.concat(chunks),
+      };
+    };
+
+    // Missing colorSlug for PATTERN_SWATCH fails with 400 COLOR_SLUG_REQUIRED
+    const missingSlugForm = makeMultipart(
+      {
+        blankFamilyKey: 'fam-camo-009',
+        category: 't-shirt',
+        view: 'front',
+        photoRole: 'PATTERN_SWATCH',
+      },
+      swatchBytes,
+      'swatch.png',
+    );
+    const badSwatchRes = await app.inject({
+      method: 'POST',
+      url: '/v1/reference-photos',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'content-type': `multipart/form-data; boundary=${missingSlugForm.boundary}`,
+      },
+      payload: missingSlugForm.payload,
+    });
+    expect(badSwatchRes.statusCode).toBe(400);
+    expect(badSwatchRes.json()).toMatchObject({ code: 'COLOR_SLUG_REQUIRED' });
+
+    // Upload PRODUCT_BASE photo
+    const baseForm = makeMultipart(
+      {
+        blankFamilyKey: 'fam-camo-009',
+        category: 't-shirt',
+        view: 'front',
+        photoRole: 'PRODUCT_BASE',
+        label: 'Master White Tee',
+      },
+      pngBytes,
+      'base.png',
+    );
+    const baseRes = await app.inject({
+      method: 'POST',
+      url: '/v1/reference-photos',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'content-type': `multipart/form-data; boundary=${baseForm.boundary}`,
+      },
+      payload: baseForm.payload,
+    });
+    expect(baseRes.statusCode).toBe(201);
+    const basePhoto = baseRes.json() as { id: string; photoRole: string };
+    expect(basePhoto.photoRole).toBe('PRODUCT_BASE');
+
+    // Upload PATTERN_SWATCH photo
+    const swatchForm = makeMultipart(
+      {
+        blankFamilyKey: 'fam-camo-009',
+        category: 't-shirt',
+        view: 'front',
+        photoRole: 'PATTERN_SWATCH',
+        colorSlug: 'woodland-camo',
+        textilePattern: 'PATTERNED',
+        patternSubtype: 'ALLOVER_REPEAT',
+        label: 'Woodland Camo Swatch',
+      },
+      swatchBytes,
+      'camo-swatch.png',
+    );
+    const swatchRes = await app.inject({
+      method: 'POST',
+      url: '/v1/reference-photos',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'content-type': `multipart/form-data; boundary=${swatchForm.boundary}`,
+      },
+      payload: swatchForm.payload,
+    });
+    expect(swatchRes.statusCode).toBe(201);
+    const swatchPhoto = swatchRes.json() as { id: string; colorSlug: string; photoRole: string };
+    expect(swatchPhoto.photoRole).toBe('PATTERN_SWATCH');
+    expect(swatchPhoto.colorSlug).toBe('woodland-camo');
+
+    // Filter by photoRole & colorSlug
+    const filteredRes = await app.inject({
+      method: 'GET',
+      url: '/v1/reference-photos?blankFamilyKey=fam-camo-009&photoRole=PATTERN_SWATCH&colorSlug=woodland-camo',
+      headers: { authorization: `Bearer ${viewer.token}` },
+    });
+    expect(filteredRes.statusCode).toBe(200);
+    expect((filteredRes.json() as { items: Array<{ id: string }> }).items.map((p) => p.id)).toEqual([
+      swatchPhoto.id,
+    ]);
+
+    // Viewer RBAC on synthesize -> 403
+    const synthPayload = {
+      blankFamilyKey: 'fam-camo-009',
+      category: 't-shirt',
+      view: 'front',
+      baseReferencePhotoId: basePhoto.id,
+      swatchReferencePhotoId: swatchPhoto.id,
+      colorSlug: 'woodland-camo',
+      colorName: 'Woodland Camo',
+      textilePattern: 'PATTERNED',
+      patternSubtype: 'ALLOVER_REPEAT',
+    };
+    const viewerSynthRes = await app.inject({
+      method: 'POST',
+      url: '/v1/reference-photos/synthesize',
+      headers: { authorization: `Bearer ${viewer.token}` },
+      payload: synthPayload,
+    });
+    expect(viewerSynthRes.statusCode).toBe(403);
+
+    // Operator synthesize -> 201, replay -> 200, conflict -> 409
+    const synth1 = await app.inject({
+      method: 'POST',
+      url: '/v1/reference-photos/synthesize',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'idempotency-key': 'synth-idem-1',
+      },
+      payload: synthPayload,
+    });
+    expect(synth1.statusCode).toBe(201);
+    const synthBody1 = synth1.json() as {
+      photo: { id: string; photoRole: string; colorSlug: string };
+      engine: string;
+      replayed: boolean;
+    };
+    expect(synthBody1.photo.photoRole).toBe('COLORWAY_EXACT');
+    expect(synthBody1.photo.colorSlug).toBe('woodland-camo');
+    expect(synthBody1.engine).toBe('GEMINI_MOCK');
+    expect(synthBody1.replayed).toBe(false);
+
+    const synthReplay = await app.inject({
+      method: 'POST',
+      url: '/v1/reference-photos/synthesize',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'idempotency-key': 'synth-idem-1',
+      },
+      payload: synthPayload,
+    });
+    expect(synthReplay.statusCode).toBe(200);
+    expect((synthReplay.json() as { photo: { id: string }; replayed: boolean }).replayed).toBe(
+      true,
+    );
+
+    const synthConflict = await app.inject({
+      method: 'POST',
+      url: '/v1/reference-photos/synthesize',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'idempotency-key': 'synth-idem-1',
+      },
+      payload: { ...synthPayload, colorName: 'Desert Camo' },
+    });
+    expect(synthConflict.statusCode).toBe(409);
   });
 });

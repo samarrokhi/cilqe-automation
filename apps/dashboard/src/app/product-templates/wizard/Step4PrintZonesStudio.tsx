@@ -5,14 +5,18 @@ import type {
   BlankCategory,
   CatalogFamilyPrintZonesResponseDto,
   GenerateGuidedMockupPreviewResponseDto,
+  GuidedOutputQuality,
   MockupScenePreset,
+  PatternSubtype,
   PrintPlacement,
   PrintProfileDto,
   PrintSpecDocumentDto,
   ProductReferencePhotoDto,
   ProductTemplatePrintZoneDto,
   ProviderId,
+  ReferencePhotoRole,
   SupplierPrintZoneDto,
+  SynthesizePatternedBlankResponseDto,
   TemplateVariantSnapshotDto,
 } from '@cilqe/generated-types';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -79,7 +83,9 @@ function getZonePhotoIds(
   const familyMatches = referencePhotos
     .filter(
       (p) =>
-        p.blankFamilyKey === externalFamilyKey && p.view.toLowerCase() === viewLower,
+        p.blankFamilyKey === externalFamilyKey &&
+        p.photoRole !== 'PATTERN_SWATCH' &&
+        p.view.toLowerCase() === viewLower,
     )
     .map((p) => p.id);
   return [...new Set([...explicit, ...familyMatches])];
@@ -144,13 +150,22 @@ export function Step4PrintZonesStudio({
   const [loadingSupplierZones, setLoadingSupplierZones] = useState(false);
 
   const [uploadingPhotos, setUploadingPhotos] = useState(false);
+  const [synthesizingColorSlug, setSynthesizingColorSlug] = useState<string | null>(null);
   const [deletingPhotoId, setDeletingPhotoId] = useState<string | null>(null);
   const [parsingSpecs, setParsingSpecs] = useState(false);
   const [uploadingArtwork, setUploadingArtwork] = useState(false);
 
   const distinctColors = useMemo(
-    () => extractDistinctColors(variants, category, fabricSummary),
-    [variants, category, fabricSummary],
+    () =>
+      extractDistinctColors(variants, category, fabricSummary, {
+        familyName,
+        familyAttributes,
+      }),
+    [variants, category, fabricSummary, familyName, familyAttributes],
+  );
+  const patternedColors = useMemo(
+    () => distinctColors.filter((c) => c.textilePattern === 'PATTERNED'),
+    [distinctColors],
   );
 
   const [selectedArtworkId, setSelectedArtworkId] = useState<string>(artworks[0]?.id ?? '');
@@ -161,6 +176,7 @@ export function Step4PrintZonesStudio({
     distinctColors[0] ? [distinctColors[0].slug] : ['original'],
   );
   const [scenePreset, setScenePreset] = useState<'' | MockupScenePreset>('');
+  const [outputQuality, setOutputQuality] = useState<GuidedOutputQuality>('STANDARD_2K');
   const [customPrompt, setCustomPrompt] = useState<string>('');
   const [generatingMockups, setGeneratingMockups] = useState(false);
   const [generatedMockups, setGeneratedMockups] = useState<GeneratedMockupResult[]>([]);
@@ -358,8 +374,42 @@ export function Step4PrintZonesStudio({
 
   const activePhotos = useMemo(() => {
     const idSet = new Set(activePhotoIds);
-    return referencePhotos.filter((p) => idSet.has(p.id));
+    return referencePhotos.filter((p) => idSet.has(p.id) && p.photoRole !== 'PATTERN_SWATCH');
   }, [activePhotoIds, referencePhotos]);
+
+  const familySwatchesBySlug = useMemo(() => {
+    const map = new Map<string, ProductReferencePhotoDto>();
+    for (const p of referencePhotos) {
+      if (p.blankFamilyKey !== externalFamilyKey || p.photoRole !== 'PATTERN_SWATCH') continue;
+      if (p.colorSlug && !map.has(p.colorSlug)) {
+        map.set(p.colorSlug, p);
+      }
+    }
+    return map;
+  }, [referencePhotos, externalFamilyKey]);
+
+  const activeExactBySlug = useMemo(() => {
+    const map = new Map<string, ProductReferencePhotoDto>();
+    const viewLower = activeView.toLowerCase();
+    for (const p of referencePhotos) {
+      if (
+        p.blankFamilyKey !== externalFamilyKey ||
+        p.photoRole !== 'COLORWAY_EXACT' ||
+        p.view.toLowerCase() !== viewLower
+      ) {
+        continue;
+      }
+      if (p.colorSlug && !map.has(p.colorSlug)) {
+        map.set(p.colorSlug, p);
+      }
+    }
+    return map;
+  }, [referencePhotos, externalFamilyKey, activeView]);
+
+  const activeBasePhoto = useMemo(
+    () => activePhotos.find((p) => (p.photoRole ?? 'PRODUCT_BASE') === 'PRODUCT_BASE') ?? activePhotos[0] ?? null,
+    [activePhotos],
+  );
 
   const activeSpecIds = useMemo(() => getZoneSpecIds(activeZone), [activeZone]);
   const activeGuides = useMemo(() => {
@@ -414,7 +464,15 @@ export function Step4PrintZonesStudio({
     }
   }
 
-  async function handleReferencePhotosUpload(files: FileList | null) {
+  async function handleReferencePhotosUpload(
+    files: FileList | null,
+    roleMeta?: {
+      readonly photoRole: ReferencePhotoRole;
+      readonly colorSlug: string;
+      readonly colorName: string;
+      readonly patternSubtype: PatternSubtype | null;
+    },
+  ) {
     if (!files || files.length === 0) return;
     setUploadingPhotos(true);
     setError(null);
@@ -430,8 +488,18 @@ export function Step4PrintZonesStudio({
         form.set('view', activeView);
         form.set(
           'label',
-          `${familyName || 'Product'} (${placementLabel(activeZone.placement)}) — ${file.name.replace(/\.[^.]+$/, '')}`,
+          roleMeta
+            ? `${familyName || 'Product'} (${roleMeta.colorName}${roleMeta.photoRole === 'PATTERN_SWATCH' ? ' Swatch' : ` · ${placementLabel(activeZone.placement)}`})`
+            : `${familyName || 'Product'} (${placementLabel(activeZone.placement)}) — ${file.name.replace(/\.[^.]+$/, '')}`,
         );
+        if (roleMeta) {
+          form.set('photoRole', roleMeta.photoRole);
+          form.set('colorSlug', roleMeta.colorSlug);
+          form.set('textilePattern', 'PATTERNED');
+          if (roleMeta.patternSubtype) {
+            form.set('patternSubtype', roleMeta.patternSubtype);
+          }
+        }
         form.set('file', file);
 
         const res = await fetch('/api/creative/reference-photos', {
@@ -449,7 +517,9 @@ export function Step4PrintZonesStudio({
           continue;
         }
         onReferencePhotoUploaded(body);
-        addedIds.push(body.id);
+        if (!roleMeta || roleMeta.photoRole !== 'PATTERN_SWATCH') {
+          addedIds.push(body.id);
+        }
       }
 
       if (addedIds.length > 0) {
@@ -461,12 +531,65 @@ export function Step4PrintZonesStudio({
         setFeedback(
           `Uploaded ${addedIds.length} ${placementLabel(activeZone.placement)} reference photo${addedIds.length === 1 ? '' : 's'}.`,
         );
+      } else if (roleMeta?.photoRole === 'PATTERN_SWATCH' && errors.length === 0) {
+        setFeedback(`Uploaded fabric pattern swatch for ${roleMeta.colorName}.`);
       }
       if (errors.length > 0) {
         setError(errors.join(' · '));
       }
     } finally {
       setUploadingPhotos(false);
+    }
+  }
+
+  async function handleSynthesizePatternedBlank(color: (typeof distinctColors)[number]) {
+    if (!activeBasePhoto) {
+      setError(`Upload at least 1 base ${activeEntry.label} product photo first.`);
+      return;
+    }
+    const swatch = familySwatchesBySlug.get(color.slug);
+    if (!swatch && !color.contrastSpec) {
+      setError(`Upload a fabric swatch for ${color.name} before synthesizing a blank.`);
+      return;
+    }
+    setSynthesizingColorSlug(color.slug);
+    setError(null);
+    setFeedback(null);
+    try {
+      const res = await fetch('/api/creative/reference-photos/synthesize', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'idempotency-key': `synth-blank-${externalFamilyKey}-${activeView}-${color.slug}-${Date.now()}`,
+        },
+        body: JSON.stringify({
+          blankFamilyKey: externalFamilyKey || 'custom-product',
+          category,
+          view: activeView,
+          baseReferencePhotoId: activeBasePhoto.id,
+          ...(swatch ? { swatchReferencePhotoId: swatch.id } : {}),
+          colorSlug: color.slug,
+          colorName: color.name,
+          colorHex: color.hex,
+          textilePattern: color.textilePattern,
+          ...(color.patternSubtype ? { patternSubtype: color.patternSubtype } : {}),
+          ...(color.contrastSpec ? { contrastSpec: color.contrastSpec } : {}),
+          outputQuality,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as SynthesizePatternedBlankResponseDto & {
+        message?: string;
+      };
+      if (!res.ok || !data.photo) {
+        setError(data.message ?? `Failed to synthesize patterned blank for ${color.name}.`);
+        return;
+      }
+      onReferencePhotoUploaded(data.photo);
+      const mergedPhotoIds = [...new Set([...activePhotoIds, data.photo.id])];
+      ensureZoneInTemplate(activeZone.placement, { referencePhotoIds: mergedPhotoIds });
+      setFeedback(`Synthesized and cached exact blank photo for ${color.name} (${data.engine}).`);
+    } finally {
+      setSynthesizingColorSlug(null);
     }
   }
 
@@ -714,6 +837,23 @@ export function Step4PrintZonesStudio({
         const zoneSpecIds = getZoneSpecIds(zone);
 
         for (const selectedColor of effectiveColors) {
+          const swatchForColor = selectedColor ? familySwatchesBySlug.get(selectedColor.slug) : undefined;
+          const exactForColor = selectedColor
+            ? referencePhotos.find(
+                (p) =>
+                  p.blankFamilyKey === externalFamilyKey &&
+                  p.photoRole === 'COLORWAY_EXACT' &&
+                  p.colorSlug === selectedColor.slug &&
+                  p.view.toLowerCase() === zone.view.toLowerCase(),
+              )
+            : undefined;
+          const effectivePhotoIds = [
+            ...new Set([
+              ...(exactForColor ? [exactForColor.id] : []),
+              ...(swatchForColor ? [swatchForColor.id] : []),
+              ...zonePhotoIds,
+            ]),
+          ];
           const res = await fetch('/api/creative/mockups/guided-preview', {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
@@ -722,16 +862,24 @@ export function Step4PrintZonesStudio({
               view: zone.view,
               placement: zone.placement,
               artworkPackageId: artworkId,
-              referencePhotoIds: zonePhotoIds.slice(0, 8),
+              referencePhotoIds: effectivePhotoIds.slice(0, 8),
               printSpecIds: zoneSpecIds.slice(0, 6),
               widthInches: zone.widthInches,
               heightInches: zone.heightInches,
               placementNotes: zone.placementNotes ?? null,
+              outputQuality,
               ...(selectedColor
                 ? {
                     colorHex: selectedColor.hex,
                     colorName: selectedColor.name,
+                    colorSlug: selectedColor.slug,
                     textilePattern: selectedColor.textilePattern,
+                    ...(selectedColor.patternSubtype
+                      ? { patternSubtype: selectedColor.patternSubtype }
+                      : {}),
+                    ...(selectedColor.contrastSpec
+                      ? { contrastSpec: selectedColor.contrastSpec }
+                      : {}),
                   }
                 : {}),
               scenePreset: scenePreset || null,
@@ -938,9 +1086,12 @@ export function Step4PrintZonesStudio({
                   <p className="truncate font-medium text-white" title={photo.label}>
                     {photo.label}
                   </p>
-                  <div className="flex items-center justify-between text-slate-400">
+                  <div className="flex items-center justify-between gap-1 text-slate-400">
                     <span>
                       {photo.widthPx}&times;{photo.heightPx}
+                      {photo.photoRole === 'COLORWAY_EXACT' && photo.colorSlug
+                        ? ` · ${photo.colorSlug}`
+                        : ''}
                     </span>
                     <button
                       type="button"
@@ -956,6 +1107,141 @@ export function Step4PrintZonesStudio({
             ))}
           </div>
         )}
+
+        {patternedColors.length > 0 ? (
+          <div
+            data-testid="patterned-colorways-panel"
+            className="space-y-3 rounded-lg border border-amber-700/40 bg-slate-950/70 p-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h4 className="text-xs font-semibold text-amber-200">
+                  Specialty &amp; Patterned Colors ({patternedColors.length})
+                </h4>
+                <p className="text-[11px] text-slate-400">
+                  Upload an exact photo, upload a fabric swatch, or synthesize a cached patterned
+                  blank from your {activeEntry.label} base photo for higher fidelity.
+                </p>
+              </div>
+            </div>
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {patternedColors.map((pc) => {
+                const exactPhoto = activeExactBySlug.get(pc.slug);
+                const swatchPhoto = familySwatchesBySlug.get(pc.slug);
+                const canSynthesize =
+                  Boolean(activeBasePhoto) && (Boolean(swatchPhoto) || Boolean(pc.contrastSpec));
+                const badgeLabel = exactPhoto
+                  ? 'Exact Photo'
+                  : swatchPhoto
+                    ? 'Swatch Ready'
+                    : pc.contrastSpec
+                      ? 'Auto Contrast'
+                      : 'Needs Swatch';
+
+                return (
+                  <div
+                    key={pc.slug}
+                    data-testid={`patterned-color-card-${pc.slug}`}
+                    className="flex flex-col justify-between gap-2.5 rounded-lg border border-slate-800 bg-slate-900/70 p-3 text-[11px]"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-2">
+                        {swatchPhoto ? (
+                          <img
+                            src={`/api/creative/reference-photos/${encodeURIComponent(swatchPhoto.id)}/image`}
+                            alt={pc.name}
+                            className="h-5 w-5 shrink-0 rounded-full border border-slate-600 object-cover"
+                          />
+                        ) : (
+                          <span
+                            className="h-5 w-5 shrink-0 rounded-full border border-slate-600"
+                            style={
+                              pc.contrastSpec
+                                ? {
+                                    background: `linear-gradient(90deg, ${pc.contrastSpec.bodyHex} 50%, ${pc.contrastSpec.accentHex} 50%)`,
+                                  }
+                                : { backgroundColor: pc.hex }
+                            }
+                          />
+                        )}
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-white">{pc.name}</p>
+                          <p className="text-[10px] text-slate-400">
+                            {pc.patternSubtype ?? 'PATTERNED'}
+                            {pc.contrastSpec ? ` · ${pc.contrastSpec.accentZone}` : ''}
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                          exactPhoto
+                            ? 'bg-emerald-500/20 text-emerald-300'
+                            : swatchPhoto || pc.contrastSpec
+                              ? 'bg-sky-500/20 text-sky-300'
+                              : 'bg-amber-500/20 text-amber-300'
+                        }`}
+                      >
+                        {badgeLabel}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <label className="cursor-pointer rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[10px] font-medium text-slate-200 hover:border-emerald-500">
+                        <span>Exact Photo</span>
+                        <input
+                          type="file"
+                          data-testid={`exact-photo-input-${pc.slug}`}
+                          accept="image/png,image/jpeg,image/webp"
+                          disabled={uploadingPhotos}
+                          onChange={(e) => {
+                            void handleReferencePhotosUpload(e.target.files, {
+                              photoRole: 'COLORWAY_EXACT',
+                              colorSlug: pc.slug,
+                              colorName: pc.name,
+                              patternSubtype: pc.patternSubtype,
+                            });
+                            e.target.value = '';
+                          }}
+                          className="sr-only"
+                        />
+                      </label>
+                      <label className="cursor-pointer rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[10px] font-medium text-slate-200 hover:border-sky-500">
+                        <span>{swatchPhoto ? 'Replace Swatch' : 'Upload Swatch'}</span>
+                        <input
+                          type="file"
+                          data-testid={`pattern-swatch-input-${pc.slug}`}
+                          accept="image/png,image/jpeg,image/webp"
+                          disabled={uploadingPhotos}
+                          onChange={(e) => {
+                            void handleReferencePhotosUpload(e.target.files, {
+                              photoRole: 'PATTERN_SWATCH',
+                              colorSlug: pc.slug,
+                              colorName: pc.name,
+                              patternSubtype: pc.patternSubtype,
+                            });
+                            e.target.value = '';
+                          }}
+                          className="sr-only"
+                        />
+                      </label>
+                      <button
+                        type="button"
+                        data-testid={`synthesize-blank-btn-${pc.slug}`}
+                        disabled={!canSynthesize || synthesizingColorSlug === pc.slug}
+                        onClick={() => void handleSynthesizePatternedBlank(pc)}
+                        className="rounded border border-emerald-700/70 bg-emerald-950/50 px-2 py-1 text-[10px] font-semibold text-emerald-300 hover:border-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        {synthesizingColorSlug === pc.slug
+                          ? 'Synthesizing...'
+                          : 'Generate Patterned Blank'}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : null}
       </section>
 
       {/* Part 2: Print Placement & Size Guides (PDF / Image) */}
@@ -1279,6 +1565,18 @@ export function Step4PrintZonesStudio({
               </button>
               {distinctColors.slice(0, 12).map((c) => {
                 const active = selectedColorSlugs.includes(c.slug);
+                const swatch = familySwatchesBySlug.get(c.slug);
+                const exact = activeExactBySlug.get(c.slug);
+                const patternTag =
+                  c.textilePattern === 'PATTERNED'
+                    ? exact
+                      ? 'Exact'
+                      : swatch
+                        ? 'Swatch'
+                        : c.contrastSpec
+                          ? 'Contrast'
+                          : 'No swatch'
+                    : null;
                 return (
                   <button
                     key={c.slug}
@@ -1292,11 +1590,30 @@ export function Step4PrintZonesStudio({
                         : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500'
                     }`}
                   >
-                    <span
-                      className="h-3 w-3 rounded-full border border-slate-500"
-                      style={{ backgroundColor: c.hex }}
-                    />
+                    {swatch ? (
+                      <img
+                        src={`/api/creative/reference-photos/${encodeURIComponent(swatch.id)}/image`}
+                        alt=""
+                        className="h-3 w-3 rounded-full border border-slate-500 object-cover"
+                      />
+                    ) : (
+                      <span
+                        className="h-3 w-3 rounded-full border border-slate-500"
+                        style={
+                          c.contrastSpec
+                            ? {
+                                background: `linear-gradient(90deg, ${c.contrastSpec.bodyHex} 50%, ${c.contrastSpec.accentHex} 50%)`,
+                              }
+                            : { backgroundColor: c.hex }
+                        }
+                      />
+                    )}
                     <span className="max-w-[80px] truncate">{c.name}</span>
+                    {patternTag ? (
+                      <span className="rounded bg-slate-800 px-1 text-[9px] text-slate-300">
+                        {patternTag}
+                      </span>
+                    ) : null}
                   </button>
                 );
               })}
@@ -1325,7 +1642,7 @@ export function Step4PrintZonesStudio({
           </div>
 
           {showSceneOptions ? (
-            <div className="grid gap-3 rounded-lg border border-slate-800 bg-slate-950/60 p-3 md:grid-cols-2">
+            <div className="grid gap-3 rounded-lg border border-slate-800 bg-slate-950/60 p-3 md:grid-cols-3">
               <label className="text-xs text-slate-300">
                 Scene Style
                 <select
@@ -1339,6 +1656,18 @@ export function Step4PrintZonesStudio({
                       {opt.label}
                     </option>
                   ))}
+                </select>
+              </label>
+              <label className="text-xs text-slate-300">
+                Output Quality
+                <select
+                  aria-label="Output Quality"
+                  value={outputQuality}
+                  onChange={(e) => setOutputQuality(e.target.value as GuidedOutputQuality)}
+                  className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                >
+                  <option value="STANDARD_2K">Standard 2K (Nano Banana 2.1)</option>
+                  <option value="HERO_PRO">Hero Pro 2K (Nano Banana Pro)</option>
                 </select>
               </label>
               <label className="text-xs text-slate-300">

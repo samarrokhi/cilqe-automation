@@ -339,8 +339,15 @@ export class InMemoryProductReferencePhotoRepository implements ProductReference
       const idSet = new Set(query.ids);
       items = items.filter((p) => idSet.has(p.id));
     }
+    if (query.colorSlug) {
+      const slug = query.colorSlug.trim().toLowerCase();
+      items = items.filter((p) => (p.colorSlug ?? '').toLowerCase() === slug);
+    }
+    if (query.photoRole) {
+      items = items.filter((p) => (p.photoRole ?? 'PRODUCT_BASE') === query.photoRole);
+    }
     items.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    return structuredClone(items);
+    return structuredClone(items.map((p) => ({ ...p, photoRole: p.photoRole ?? 'PRODUCT_BASE' })));
   }
 
   public async findById(id: string): Promise<ProductReferencePhotoDto | null> {

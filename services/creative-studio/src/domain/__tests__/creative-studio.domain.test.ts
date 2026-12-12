@@ -10,6 +10,7 @@ import {
   evaluateArtworkPreflight,
   resolveDynamicPrintProfiles,
 } from '../entities/print-profile.js';
+import { resolveGuidedReferencePhotos } from '../entities/product-reference-photo.js';
 import {
   evaluateBlankFamilyReadiness,
   inferTextilePattern,
@@ -436,5 +437,104 @@ describe('creative-studio Domain Layer', () => {
       heatherOnlyPool,
     );
     expect(heatherOnlyReadiness[0]!.status).toBe('PHOTOREAL_READY');
+  });
+
+  it('resolves ProductReferencePhoto by role and colorSlug priority without leaking swatches (Spec 009)', () => {
+    const baseFront = {
+      id: 'ref-base-front',
+      blankFamilyKey: 'fam-camo',
+      category: 't-shirt' as const,
+      view: 'front',
+      label: 'Base Front',
+      notes: null,
+      colorSlug: null,
+      textilePattern: null,
+      patternSubtype: null,
+      photoRole: 'PRODUCT_BASE' as const,
+      contentHash: 'h1',
+      storageKey: 'reference-photos/h1.png',
+      mimeType: 'image/png' as const,
+      widthPx: 1000,
+      heightPx: 1000,
+      imageUrl: '/v1/reference-photos/ref-base-front/image',
+      createdBy: 'op-1',
+      createdAt: '2026-12-11T00:00:00.000Z',
+    };
+    const camoExact = {
+      ...baseFront,
+      id: 'ref-camo-exact',
+      label: 'Woodland Camo Front',
+      colorSlug: 'woodland-camo',
+      textilePattern: 'PATTERNED' as const,
+      patternSubtype: 'ALLOVER_REPEAT' as const,
+      photoRole: 'COLORWAY_EXACT' as const,
+    };
+    const tieDyeSwatch = {
+      ...baseFront,
+      id: 'ref-tiedye-swatch',
+      label: 'Spiral Tie-Dye Swatch',
+      colorSlug: 'spiral-tie-dye',
+      textilePattern: 'PATTERNED' as const,
+      patternSubtype: 'ORGANIC_DYE' as const,
+      photoRole: 'PATTERN_SWATCH' as const,
+    };
+    const pool = [baseFront, camoExact, tieDyeSwatch];
+
+    const exact = resolveGuidedReferencePhotos({
+      photos: pool,
+      view: 'front',
+      colorSlug: 'woodland-camo',
+      colorName: 'Woodland Camo',
+      textilePattern: 'PATTERNED',
+    });
+    expect(exact.mode).toBe('EXACT_PHOTO');
+    expect(exact.skipRecolor).toBe(true);
+    expect(exact.basePhotos.map((p) => p.id)).toEqual(['ref-camo-exact']);
+    expect(exact.swatchPhoto).toBeNull();
+
+    const swatch = resolveGuidedReferencePhotos({
+      photos: pool,
+      view: 'back',
+      colorSlug: 'spiral-tie-dye',
+      colorName: 'Spiral Tie-Dye',
+      textilePattern: 'PATTERNED',
+    });
+    expect(swatch.mode).toBe('SWATCH_TRANSFER');
+    expect(swatch.skipRecolor).toBe(false);
+    expect(swatch.basePhotos.map((p) => p.id)).toEqual(['ref-base-front']);
+    expect(swatch.swatchPhoto?.id).toBe('ref-tiedye-swatch');
+
+    const contrast = resolveGuidedReferencePhotos({
+      photos: pool,
+      view: 'front',
+      colorSlug: 'white-black',
+      colorName: 'White / Black',
+      colorHex: '#F4F6F8',
+      textilePattern: 'PATTERNED',
+      patternSubtype: 'CONTRAST_TRIM',
+      contrastSpec: { bodyHex: '#F4F6F8', accentHex: '#1F2429', accentZone: 'sleeves' },
+    });
+    expect(contrast.mode).toBe('CONTRAST_SPLIT');
+    expect(contrast.skipRecolor).toBe(false);
+    expect(contrast.basePhotos.map((p) => p.id)).toEqual(['ref-base-front']);
+
+    const solid = resolveGuidedReferencePhotos({
+      photos: pool,
+      view: 'front',
+      colorSlug: 'black',
+      colorName: 'Black',
+      colorHex: '#1F2429',
+      textilePattern: 'SOLID',
+    });
+    expect(solid.mode).toBe('SOLID_RECOLOR');
+    expect(solid.basePhotos.map((p) => p.id)).toEqual(['ref-base-front']);
+
+    const original = resolveGuidedReferencePhotos({
+      photos: pool,
+      view: 'front',
+    });
+    expect(original.mode).toBe('ORIGINAL');
+    expect(original.skipRecolor).toBe(true);
+    expect(original.basePhotos.map((p) => p.id)).toEqual(['ref-base-front']);
   });
 });

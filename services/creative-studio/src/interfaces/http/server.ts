@@ -11,10 +11,13 @@ import {
   validateGenerateGuidedMockupPreviewRequest,
   validatePreviewStudioBlankRequest,
   validateResolvePrintProfilesRequest,
+  validateSynthesizePatternedBlankRequest,
   validateUpdateStudioBlankCalibrationRequest,
   type BlankCategory,
   type BlankTintMode,
+  type PatternSubtype,
   type PrintPlacement,
+  type ReferencePhotoRole,
   type StudioPrintZoneDto,
   type TextilePattern,
 } from '@cilqe/generated-types';
@@ -44,6 +47,7 @@ import { ParsePrintSpecDocumentUseCase } from '../../application/use-cases/parse
 import { PreviewStudioBlankBaseUseCase } from '../../application/use-cases/preview-studio-blank-base.use-case.js';
 import { ResolvePrintProfilesUseCase } from '../../application/use-cases/resolve-print-profiles.use-case.js';
 import { StartMockupRenderJobUseCase } from '../../application/use-cases/start-mockup-render-job.use-case.js';
+import { SynthesizePatternedBlankUseCase } from '../../application/use-cases/synthesize-patterned-blank.use-case.js';
 import { UpdateStudioBlankCalibrationUseCase } from '../../application/use-cases/update-studio-blank-calibration.use-case.js';
 import { UploadArtworkPackageUseCase } from '../../application/use-cases/upload-artwork-package.use-case.js';
 import { UploadProductReferencePhotoUseCase } from '../../application/use-cases/upload-product-reference-photo.use-case.js';
@@ -120,6 +124,16 @@ const VALID_TEXTILE_PATTERNS = new Set<TextilePattern>([
 ]);
 
 const VALID_TINT_MODES = new Set<BlankTintMode>(['NONE', 'RECOLOR', 'SVG']);
+const VALID_PATTERN_SUBTYPES = new Set<PatternSubtype>([
+  'CONTRAST_TRIM',
+  'ALLOVER_REPEAT',
+  'ORGANIC_DYE',
+]);
+const VALID_REFERENCE_ROLES = new Set<ReferencePhotoRole>([
+  'PRODUCT_BASE',
+  'COLORWAY_EXACT',
+  'PATTERN_SWATCH',
+]);
 const VALID_BLANK_LAYERS = new Set<BlankAssetLayer>([
   'base',
   'mask',
@@ -200,6 +214,12 @@ export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance
     objectStorage,
   );
   const deleteReferencePhoto = new DeleteProductReferencePhotoUseCase(referencePhotoRepository);
+  const synthesizePatternedBlank = new SynthesizePatternedBlankUseCase(
+    referencePhotoRepository,
+    objectStorage,
+    aiGenerator,
+    providerConfig.mode,
+  );
   const generateGuidedPreview = new GenerateGuidedMockupPreviewUseCase(
     artworkRepository,
     referencePhotoRepository,
@@ -1010,7 +1030,15 @@ export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance
     },
   );
 
-  app.get<{ Querystring: { blankFamilyKey?: string; view?: string; ids?: string } }>(
+  app.get<{
+    Querystring: {
+      blankFamilyKey?: string;
+      view?: string;
+      ids?: string;
+      colorSlug?: string;
+      photoRole?: string;
+    };
+  }>(
     '/v1/reference-photos',
     { preHandler: viewerOrAbove },
     async (request, reply) => {
@@ -1020,12 +1048,19 @@ export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance
             .map((s) => s.trim())
             .filter(Boolean)
         : undefined;
+      const roleRaw = request.query.photoRole?.trim().toUpperCase();
+      const photoRole =
+        roleRaw && VALID_REFERENCE_ROLES.has(roleRaw as ReferencePhotoRole)
+          ? (roleRaw as ReferencePhotoRole)
+          : undefined;
       const items = await listReferencePhotos.execute({
         ...(request.query.blankFamilyKey?.trim()
           ? { blankFamilyKey: request.query.blankFamilyKey.trim() }
           : {}),
         ...(request.query.view?.trim() ? { view: request.query.view.trim() } : {}),
         ...(ids && ids.length > 0 ? { ids } : {}),
+        ...(request.query.colorSlug?.trim() ? { colorSlug: request.query.colorSlug.trim() } : {}),
+        ...(photoRole ? { photoRole } : {}),
       });
       return reply.status(200).send({ items });
     },
@@ -1050,6 +1085,10 @@ export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance
       let label = '';
       let blankFamilyKey = '';
       let notes: string | undefined;
+      let colorSlug: string | undefined;
+      let textilePatternRaw = '';
+      let patternSubtypeRaw = '';
+      let photoRoleRaw = '';
 
       for await (const part of request.parts()) {
         if (part.type === 'file') {
@@ -1063,6 +1102,10 @@ export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance
           else if (part.fieldname === 'label') label = val;
           else if (part.fieldname === 'blankFamilyKey') blankFamilyKey = val;
           else if (part.fieldname === 'notes' && val) notes = val;
+          else if (part.fieldname === 'colorSlug' && val) colorSlug = val;
+          else if (part.fieldname === 'textilePattern' && val) textilePatternRaw = val;
+          else if (part.fieldname === 'patternSubtype' && val) patternSubtypeRaw = val;
+          else if (part.fieldname === 'photoRole' && val) photoRoleRaw = val;
         }
       }
 
@@ -1078,6 +1121,27 @@ export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance
           message: `Unsupported category: ${categoryRaw || 'missing'}`,
         });
       }
+      if (textilePatternRaw && !VALID_TEXTILE_PATTERNS.has(textilePatternRaw as TextilePattern)) {
+        return reply.status(400).send({
+          code: 'INVALID_TEXTILE_PATTERN',
+          message: `Unsupported textilePattern: ${textilePatternRaw}`,
+        });
+      }
+      if (
+        patternSubtypeRaw &&
+        !VALID_PATTERN_SUBTYPES.has(patternSubtypeRaw as PatternSubtype)
+      ) {
+        return reply.status(400).send({
+          code: 'INVALID_PATTERN_SUBTYPE',
+          message: `Unsupported patternSubtype: ${patternSubtypeRaw}`,
+        });
+      }
+      if (photoRoleRaw && !VALID_REFERENCE_ROLES.has(photoRoleRaw as ReferencePhotoRole)) {
+        return reply.status(400).send({
+          code: 'INVALID_PHOTO_ROLE',
+          message: `Unsupported photoRole: ${photoRoleRaw}`,
+        });
+      }
 
       const rawIdem = request.headers['idempotency-key'];
       const idempotencyKey = typeof rawIdem === 'string' ? rawIdem : undefined;
@@ -1090,6 +1154,10 @@ export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance
         view,
         label: label || filename.replace(/\.[^.]+$/, '') || 'Product Reference Photo',
         ...(notes !== undefined ? { notes } : {}),
+        ...(colorSlug !== undefined ? { colorSlug } : {}),
+        ...(textilePatternRaw ? { textilePattern: textilePatternRaw as TextilePattern } : {}),
+        ...(patternSubtypeRaw ? { patternSubtype: patternSubtypeRaw as PatternSubtype } : {}),
+        ...(photoRoleRaw ? { photoRole: photoRoleRaw as ReferencePhotoRole } : {}),
         ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
         createdBy: request.actor?.sub ?? 'unknown',
       });
@@ -1110,6 +1178,46 @@ export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance
       }
 
       return reply.status(result.value.replayed ? 200 : 201).send(result.value.photo);
+    },
+  );
+
+  app.post(
+    '/v1/reference-photos/synthesize',
+    { preHandler: operatorOrAbove },
+    async (request, reply) => {
+      const validation = validateSynthesizePatternedBlankRequest(request.body ?? {});
+      if (!validation.ok || !validation.data) {
+        return reply.status(400).send({
+          code: 'CONTRACT_VALIDATION_ERROR',
+          message: 'Request body failed SynthesizePatternedBlankRequest schema validation.',
+        });
+      }
+
+      const rawIdem = request.headers['idempotency-key'];
+      const idempotencyKey = typeof rawIdem === 'string' ? rawIdem : undefined;
+
+      const result = await synthesizePatternedBlank.execute({
+        request: validation.data,
+        ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
+        createdBy: request.actor?.sub ?? 'unknown',
+      });
+
+      if (!result.ok) {
+        const status =
+          result.error.code === 'IDEMPOTENCY_KEY_CONFLICT'
+            ? 409
+            : result.error.code === 'REFERENCE_PHOTO_NOT_FOUND'
+              ? 404
+              : result.error.code === 'COLOR_SLUG_REQUIRED'
+                ? 400
+                : 422;
+        return reply.status(status).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+
+      return reply.status(result.value.replayed ? 200 : 201).send(result.value);
     },
   );
 

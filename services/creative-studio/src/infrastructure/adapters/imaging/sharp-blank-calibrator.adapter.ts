@@ -16,7 +16,7 @@ import {
   clampByte,
   clampVal,
   computeGuidedTextileMaps,
-  smoothstep,
+  extractExteriorWhiteMask,
 } from './textile-recolor.js';
 
 const OUTPUT_SIZE_PX = RENDER_TARGET_SIZE_PX;
@@ -140,6 +140,10 @@ export class SharpBlankCalibratorAdapter implements BlankCalibratorPort {
     const lumBuf = Buffer.allocUnsafe(totalPixels);
     const usesAlphaCutout = transparentBorderPixels > 10;
 
+    const exteriorWhiteMask = usesAlphaCutout
+      ? null
+      : extractExteriorWhiteMask(normalizedRaw, OUTPUT_SIZE_PX, OUTPUT_SIZE_PX, 4);
+
     for (let p = 0; p < totalPixels; p++) {
       const si = p * 4;
       const ri = p * 3;
@@ -162,12 +166,9 @@ export class SharpBlankCalibratorAdapter implements BlankCalibratorPort {
         maskBuf[p] = a;
         lumBuf[p] = clampByte(0.299 * r + 0.587 * g + 0.114 * b);
       } else {
-        const dr = 255 - fr;
-        const dg = 255 - fg;
-        const db = 255 - fb;
-        const distWhite = Math.sqrt(dr * dr + dg * dg + db * db);
-        const soft = smoothstep(6, 36, distWhite);
-        maskBuf[p] = clampByte(soft * 255);
+        const mByte = exteriorWhiteMask![p]!;
+        const soft = mByte / 255;
+        maskBuf[p] = mByte;
 
         // Decontaminate white studio fringe on semi-transparent border pixels for clean luminance
         if (soft > 0.1 && soft < 0.98) {

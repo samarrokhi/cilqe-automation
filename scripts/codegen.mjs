@@ -141,6 +141,7 @@ const VALIDATOR_EXPORTS = [
   { file: 'domain-primitives.json', base: 'domain-primitives', def: 'BlankFamilyReadinessRequest' },
   { file: 'domain-primitives.json', base: 'domain-primitives', def: 'CreateMockupRenderJobRequest' },
   { file: 'domain-primitives.json', base: 'domain-primitives', def: 'GenerateGuidedMockupPreviewRequest' },
+  { file: 'domain-primitives.json', base: 'domain-primitives', def: 'SynthesizePatternedBlankRequest' },
   { file: 'domain-primitives.json', base: 'domain-primitives', def: 'CreateProductOfferRequest' },
   { file: 'domain-primitives.json', base: 'domain-primitives', def: 'UpdateProductOfferRequest' },
   { file: 'domain-primitives.json', base: 'domain-primitives', def: 'RefreshOfferPricesRequest' },

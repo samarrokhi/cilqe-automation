@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Creative Studio Service API
-  version: 0.5.0
+  version: 0.6.0
   description: Print-profile registry, artwork 300+ DPI pre-flight, content-addressed MinIO/S3 storage, product reference photos, print-spec guides, and hybrid 2D + Gemini multimodal mockup generation.
 paths:
   /health:
@@ -986,6 +986,16 @@ paths:
           required: false
           schema:
             type: string
+        - name: colorSlug
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: photoRole
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ReferencePhotoRole'
       responses:
         '200':
           description: PrintSpecDocument list
@@ -1025,6 +1035,16 @@ paths:
           required: false
           schema:
             type: string
+        - name: colorSlug
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: photoRole
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/ReferencePhotoRole'
       responses:
         '200':
           description: Product reference photos
@@ -1074,6 +1094,14 @@ paths:
                   type: string
                 notes:
                   type: string
+                colorSlug:
+                  type: string
+                textilePattern:
+                  $ref: '#/components/schemas/TextilePattern'
+                patternSubtype:
+                  $ref: '#/components/schemas/PatternSubtype'
+                photoRole:
+                  $ref: '#/components/schemas/ReferencePhotoRole'
       responses:
         '201':
           description: Stored product reference photo
@@ -1113,6 +1141,71 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
           description: Invalid image dimensions or unsupported format
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/reference-photos/synthesize:
+    post:
+      operationId: synthesizePatternedBlank
+      summary: Synthesize and cache a COLORWAY_EXACT blank reference photo from a base photo and swatch/contrast spec
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SynthesizePatternedBlankRequest'
+      responses:
+        '201':
+          description: Synthesized and persisted colorway reference photo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SynthesizePatternedBlankResponseDto'
+        '200':
+          description: Idempotent replay of synthesized colorway reference photo
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SynthesizePatternedBlankResponseDto'
+        '400':
+          description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Base or swatch reference photo not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Idempotency-Key conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Blank synthesis failed
           content:
             application/json:
               schema:
@@ -1387,6 +1480,23 @@ components:
     TextilePattern:
       type: string
       enum: [SOLID, HEATHER, GARMENT_DYED, PATTERNED, RIGID]
+    PatternSubtype:
+      type: string
+      enum: [CONTRAST_TRIM, ALLOVER_REPEAT, ORGANIC_DYE]
+    ReferencePhotoRole:
+      type: string
+      enum: [PRODUCT_BASE, COLORWAY_EXACT, PATTERN_SWATCH]
+    GuidedOutputQuality:
+      type: string
+      enum: [STANDARD_2K, HERO_PRO]
+    ColorwayContrastSpecDto:
+      type: object
+      additionalProperties: false
+      required: [bodyHex, accentHex, accentZone]
+      properties:
+        bodyHex: { type: string }
+        accentHex: { type: string }
+        accentZone: { type: string, enum: [sleeves, collar_cuffs, hood_pocket, panels] }
     BlankTintMode:
       type: string
       enum: [NONE, RECOLOR, SVG]
@@ -1635,6 +1745,8 @@ components:
         colorName: { type: string }
         colorSlug: { type: string }
         textilePattern: { $ref: '#/components/schemas/TextilePattern' }
+        patternSubtype: { $ref: '#/components/schemas/PatternSubtype' }
+        contrastSpec: { $ref: '#/components/schemas/ColorwayContrastSpecDto' }
     CreateMockupRenderJobRequest:
       type: object
       additionalProperties: false
@@ -1778,6 +1890,16 @@ components:
         view: { type: string }
         label: { type: string }
         notes: { type: [string, 'null'] }
+        colorSlug: { type: [string, 'null'] }
+        textilePattern:
+          oneOf:
+            - $ref: '#/components/schemas/TextilePattern'
+            - type: 'null'
+        patternSubtype:
+          oneOf:
+            - $ref: '#/components/schemas/PatternSubtype'
+            - type: 'null'
+        photoRole: { $ref: '#/components/schemas/ReferencePhotoRole' }
         contentHash: { type: string }
         storageKey: { type: string }
         mimeType: { type: string, enum: [image/png, image/jpeg, image/webp] }
@@ -1811,7 +1933,11 @@ components:
         placementNotes: { type: [string, 'null'] }
         colorHex: { type: string }
         colorName: { type: string }
+        colorSlug: { type: string }
         textilePattern: { $ref: '#/components/schemas/TextilePattern' }
+        patternSubtype: { $ref: '#/components/schemas/PatternSubtype' }
+        contrastSpec: { $ref: '#/components/schemas/ColorwayContrastSpecDto' }
+        outputQuality: { $ref: '#/components/schemas/GuidedOutputQuality' }
         scenePreset:
           oneOf:
             - $ref: '#/components/schemas/MockupScenePreset'
@@ -1841,3 +1967,29 @@ components:
         printGuideCount: { type: integer }
         engine: { type: string, enum: [GEMINI_MULTIMODAL, GEMINI_MOCK] }
         notes: { type: [string, 'null'] }
+    SynthesizePatternedBlankRequest:
+      type: object
+      additionalProperties: false
+      required: [blankFamilyKey, category, view, baseReferencePhotoId, colorSlug, colorName, textilePattern]
+      properties:
+        blankFamilyKey: { type: string }
+        category: { $ref: '#/components/schemas/BlankCategory' }
+        view: { type: string }
+        baseReferencePhotoId: { type: string }
+        swatchReferencePhotoId: { type: [string, 'null'] }
+        colorSlug: { type: string }
+        colorName: { type: string }
+        colorHex: { type: string }
+        textilePattern: { $ref: '#/components/schemas/TextilePattern' }
+        patternSubtype: { $ref: '#/components/schemas/PatternSubtype' }
+        contrastSpec: { $ref: '#/components/schemas/ColorwayContrastSpecDto' }
+        outputQuality: { $ref: '#/components/schemas/GuidedOutputQuality' }
+        customPrompt: { type: string }
+    SynthesizePatternedBlankResponseDto:
+      type: object
+      additionalProperties: false
+      required: [photo, engine, replayed]
+      properties:
+        photo: { $ref: '#/components/schemas/ProductReferencePhotoDto' }
+        engine: { type: string, enum: [GEMINI_MULTIMODAL, GEMINI_MOCK] }
+        replayed: { type: boolean }

@@ -25,6 +25,7 @@ import {
   linearToSrgb,
   parseHexRgb,
   recolorCanvasLinear,
+  renderTiledPatternCanvasLinear,
   srgbToLinear,
 } from './textile-recolor.js';
 
@@ -152,6 +153,55 @@ function computeMedianChestLuminance(
   if (samples.length === 0) return 140;
   samples.sort((a, b) => a - b);
   return Math.max(32, samples[Math.floor(samples.length / 2)]!);
+}
+
+function computeZoneSubstrateMetrics(
+  baseRgb: Uint8Array,
+  maskAlpha: Uint8Array,
+  width: number,
+  height: number,
+  scaledPrintZone: StudioPrintZoneDto,
+): { medianLum: number; lumStdDev: number } {
+  const xStart = Math.max(0, Math.min(width - 1, Math.round(scaledPrintZone.xPx)));
+  const xEnd = Math.max(
+    xStart + 1,
+    Math.min(width, Math.round(scaledPrintZone.xPx + scaledPrintZone.widthPx)),
+  );
+  const yStart = Math.max(0, Math.min(height - 1, Math.round(scaledPrintZone.yPx)));
+  const yEnd = Math.max(
+    yStart + 1,
+    Math.min(height, Math.round(scaledPrintZone.yPx + scaledPrintZone.heightPx)),
+  );
+
+  const lums: number[] = [];
+  for (let y = yStart; y < yEnd; y += 8) {
+    const rowOff = y * width;
+    for (let x = xStart; x < xEnd; x += 8) {
+      const p = rowOff + x;
+      if (maskAlpha[p]! > 160) {
+        const ri = p * 3;
+        const l =
+          (0.299 * baseRgb[ri]! + 0.587 * baseRgb[ri + 1]! + 0.114 * baseRgb[ri + 2]!) / 255;
+        lums.push(l);
+      }
+    }
+  }
+  if (lums.length === 0) {
+    return { medianLum: 0.25, lumStdDev: 0.15 };
+  }
+  let sum = 0;
+  for (const l of lums) sum += l;
+  const mean = sum / lums.length;
+  let sq = 0;
+  for (const l of lums) {
+    const d = l - mean;
+    sq += d * d;
+  }
+  lums.sort((a, b) => a - b);
+  return {
+    medianLum: lums[Math.floor(lums.length / 2)]!,
+    lumStdDev: Math.sqrt(sq / lums.length),
+  };
 }
 
 function buildPremulLinearArtwork(
@@ -335,6 +385,22 @@ export class SharpMockupCompositorAdapter implements MockupCompositorPort {
       inkProfile: 'AUTO',
     };
 
+    const lightingPack =
+      input.lightingSourceBase &&
+      input.lightingSourceBase.id !== input.studioBase.id &&
+      input.lightingSourceBase.assetPackKeys
+        ? await this.loadAssetPack(input.lightingSourceBase)
+        : null;
+    const hasBorrowedLighting = lightingPack !== null;
+    const activeMaps = lightingPack ? lightingPack.maps : maps;
+    const activeMedianChestLum = lightingPack ? lightingPack.medianChestLum : medianChestLum;
+    const isUnborrowedPatterned =
+      tintMode === 'NONE' && textilePattern === 'PATTERNED' && !hasBorrowedLighting;
+
+    const rawWrinkle = isLegacyCalibration
+      ? Math.min(rawCal.wrinkleScalePx * sf, 2.4 * (width / 1200))
+      : rawCal.wrinkleScalePx * sf;
+
     const cal: BlankGeometryCalibrationDto = {
       centerXSlope: rawCal.centerXSlope,
       centerXIntercept: rawCal.centerXIntercept * sf,
@@ -342,9 +408,7 @@ export class SharpMockupCompositorAdapter implements MockupCompositorPort {
       widthIntercept: rawCal.widthIntercept * sf,
       refWidthPx: Math.max(100, rawCal.refWidthPx * sf),
       drapeCurveFactor: rawCal.drapeCurveFactor,
-      wrinkleScalePx: isLegacyCalibration
-        ? Math.min(rawCal.wrinkleScalePx * sf, 2.4 * (width / 1200))
-        : rawCal.wrinkleScalePx * sf,
+      wrinkleScalePx: isUnborrowedPatterned ? Math.min(rawWrinkle, 0.75 * sf) : rawWrinkle,
       inkProfile: rawCal.inkProfile,
     };
 
@@ -360,7 +424,7 @@ export class SharpMockupCompositorAdapter implements MockupCompositorPort {
     const totalPixels = width * height;
     const canvasLinearRgb = new Float32Array(totalPixels * 3);
 
-    // Step 1: Linear-light garment recoloring or decontaminated NONE compositing onto studio backdrop
+    // Step 1: Linear-light garment recoloring, seamless swatch tiling, or decontaminated NONE compositing
     if (tintMode === 'NONE') {
       for (let p = 0; p < totalPixels; p++) {
         const ri = p * 3;
@@ -384,13 +448,30 @@ export class SharpMockupCompositorAdapter implements MockupCompositorPort {
         canvasLinearRgb[ri + 1] = bgLinG * invAlpha + srgbToLinear(g) * alpha;
         canvasLinearRgb[ri + 2] = bgLinB * invAlpha + srgbToLinear(b) * alpha;
       }
+    } else if (input.patternSwatchBytes && input.patternSwatchBytes.byteLength > 0) {
+      const swatchRaw = await sharp(Buffer.from(input.patternSwatchBytes))
+        .toColorspace('srgb')
+        .removeAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      renderTiledPatternCanvasLinear({
+        width,
+        height,
+        maskAlpha,
+        maps: activeMaps,
+        medianChestLum: activeMedianChestLum,
+        swatchRgb: swatchRaw.data,
+        swatchW: swatchRaw.info.width,
+        swatchH: swatchRaw.info.height,
+        outLinearRgb: canvasLinearRgb,
+      });
     } else {
       recolorCanvasLinear({
         width,
         height,
         maskAlpha,
-        maps,
-        medianChestLum,
+        maps: activeMaps,
+        medianChestLum: activeMedianChestLum,
         targetLinearRgb,
         targetLum,
         targetPattern: textilePattern,
@@ -457,16 +538,26 @@ export class SharpMockupCompositorAdapter implements MockupCompositorPort {
     const minX = Math.max(0, Math.floor(zoneCenterOffset - zoneW * 0.65 - pad));
     const maxX = Math.min(width - 1, Math.ceil(zoneCenterOffset + zoneW * 0.65 + pad));
 
+    const zoneMetrics =
+      tintMode === 'NONE'
+        ? computeZoneSubstrateMetrics(baseRgb, maskAlpha, width, height, scaledPrintZone)
+        : null;
     const effectiveSubstrateLum =
       cal.inkProfile === 'DARK'
         ? 0.1
         : cal.inkProfile === 'LIGHT'
           ? 0.9
-          : tintMode === 'NONE'
-            ? 0.2
+          : zoneMetrics
+            ? zoneMetrics.medianLum
             : targetLum;
+    const hasWhiteUnderbase =
+      cal.inkProfile === 'DARK' ||
+      textilePattern === 'PATTERNED' ||
+      (zoneMetrics !== null && zoneMetrics.lumStdDev > 0.14) ||
+      effectiveSubstrateLum < 0.32;
+    const foldDampening = isUnborrowedPatterned ? 0.7 : 0;
 
-    const { dispXBuf, dispYBuf, smoothFoldBuf, seamDetailBuf } = maps;
+    const { dispXBuf, dispYBuf, smoothFoldBuf, seamDetailBuf } = activeMaps;
     const maxWorkX = workW - 1.001;
     const maxWorkY = workH - 1.001;
     const invZoneH = 1 / zoneH;
@@ -597,7 +688,9 @@ export class SharpMockupCompositorAdapter implements MockupCompositorPort {
           targetLum: effectiveSubstrateLum,
           smoothFoldL: smoothFoldBuf[p]!,
           seamDetail: seamDetailBuf[p]!,
-          medianChestLum,
+          medianChestLum: activeMedianChestLum,
+          hasWhiteUnderbase,
+          foldDampening,
           x,
           y,
           canvasScale,

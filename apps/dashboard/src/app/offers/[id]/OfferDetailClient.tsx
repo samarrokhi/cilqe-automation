@@ -23,6 +23,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { MockupLightbox, type LightboxMockupItem } from '@/components/MockupLightbox';
 import { resolveSwatchHex } from '@/components/ProductFamilyVisual';
+import { classifyTextileAppearanceClient } from '@/app/product-templates/wizard/wizard-helpers';
 import {
   computeLiveOfferMarginSummary,
   computeLiveVariantMargin,
@@ -196,22 +197,41 @@ export function OfferDetailClient({
   const uniqueColors = useMemo(() => {
     const map = new Map<
       string,
-      { colorHex: string; label: string; colorName: string; colorSlug: string }
+      {
+        colorHex: string;
+        label: string;
+        colorName: string;
+        colorSlug: string;
+        textilePattern: ReturnType<typeof classifyTextileAppearanceClient>['textilePattern'];
+        patternSubtype: ReturnType<typeof classifyTextileAppearanceClient>['patternSubtype'];
+        contrastSpec: ReturnType<typeof classifyTextileAppearanceClient>['contrastSpec'];
+      }
     >();
     for (const v of offer.variants) {
       const hex = resolveSwatchHex(v.title, v.colorHex);
       const { colorName, colorSlug } = extractVariantDisplay(v);
-      if (!map.has(hex)) {
-        map.set(hex, {
-          colorHex: hex,
+      const key = colorSlug || hex.toLowerCase();
+      if (!map.has(key)) {
+        const classified = classifyTextileAppearanceClient({
+          category,
+          colorName,
+          fabricType: offer.fabricSummary ?? null,
+          familyName: offer.familyName,
+          familyAttributes: offer.familyAttributes,
+        });
+        map.set(key, {
+          colorHex: classified.contrastSpec?.bodyHex ?? hex,
           label: v.title,
           colorName,
           colorSlug: colorSlug || hex.slice(1).toLowerCase(),
+          textilePattern: classified.textilePattern,
+          patternSubtype: classified.patternSubtype,
+          contrastSpec: classified.contrastSpec,
         });
       }
     }
     return [...map.values()];
-  }, [offer.variants]);
+  }, [offer.variants, offer.fabricSummary, offer.familyName, offer.familyAttributes, category]);
 
   // Default studio render color selection to all unique colors on initial load / variant change
   useEffect(() => {
@@ -905,14 +925,18 @@ export function OfferDetailClient({
             : {}),
           colors: chosenColors.slice(0, 36).map((c) => {
             const resolved = blankReadiness?.colorResolutions.find(
-              (r) => r.colorHex.toLowerCase() === c.colorHex.toLowerCase(),
+              (r) =>
+                (r.colorSlug && r.colorSlug === c.colorSlug) ||
+                r.colorHex.toLowerCase() === c.colorHex.toLowerCase(),
             );
             return {
               colorHex: c.colorHex,
               label: c.label,
               colorName: c.colorName,
               colorSlug: c.colorSlug,
-              ...(resolved ? { textilePattern: resolved.inferredPattern } : {}),
+              textilePattern: resolved?.inferredPattern ?? c.textilePattern,
+              ...(c.patternSubtype ? { patternSubtype: c.patternSubtype } : {}),
+              ...(c.contrastSpec ? { contrastSpec: c.contrastSpec } : {}),
             };
           }),
           xOffsetPx,
@@ -2305,7 +2329,7 @@ export function OfferDetailClient({
                     const active = selectedStudioColorHexes.includes(c.colorHex);
                     return (
                       <button
-                        key={c.colorHex}
+                        key={`${c.colorSlug}-${c.colorHex}`}
                         type="button"
                         disabled={!canOperate}
                         onClick={() => {
@@ -2326,7 +2350,13 @@ export function OfferDetailClient({
                       >
                         <span
                           className="h-2.5 w-2.5 rounded-full border border-slate-600"
-                          style={{ backgroundColor: c.colorHex }}
+                          style={
+                            c.contrastSpec
+                              ? {
+                                  background: `linear-gradient(90deg, ${c.contrastSpec.bodyHex} 50%, ${c.contrastSpec.accentHex} 50%)`,
+                                }
+                              : { backgroundColor: c.colorHex }
+                          }
                         />
                         <span>{c.colorName}</span>
                       </button>

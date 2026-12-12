@@ -4,6 +4,8 @@ import type {
   BlankCategory,
   CatalogFamilyVariantsResponseDto,
   CatalogVariantDetailDto,
+  ColorwayContrastSpecDto,
+  PatternSubtype,
   PrintPlacement,
   ProductSizeGuideDto,
   ProductSizeGuideRowDto,
@@ -13,6 +15,17 @@ import type {
   TextilePattern,
 } from '@cilqe/generated-types';
 import { resolveSwatchHex } from '@/components/ProductFamilyVisual';
+import {
+  classifyTextileAppearanceClient,
+  inferTextilePatternClient,
+  parseContrastColorwayClient,
+} from '@/lib/textile-pattern-client';
+
+export {
+  classifyTextileAppearanceClient,
+  inferTextilePatternClient,
+  parseContrastColorwayClient,
+};
 
 const SIZE_ORDER = [
   'XXS',
@@ -36,32 +49,6 @@ const SIZE_ORDER = [
 ];
 
 export const CM_PER_INCH = 2.54;
-
-export function inferTextilePatternClient(
-  category: BlankCategory,
-  colorName?: string | null,
-  fabricType?: string | null,
-): TextilePattern {
-  if (category === 'mug' || category === 'poster' || category === 'phone-case') {
-    return 'RIGID';
-  }
-  const c = (colorName ?? '').trim();
-  const f = (fabricType ?? '').trim();
-  if (
-    /camo|camouflage|tie[-\s_]?dye|stripe[ds]?|raglan|ringer|color[-\s_]?block|splatter|animal/i.test(
-      c,
-    )
-  ) {
-    return 'PATTERNED';
-  }
-  if (/heather|melange|marl|tri[-\s_]?blend|sport\s?grey|ash|oatmeal/i.test(`${c} ${f}`)) {
-    return 'HEATHER';
-  }
-  if (/garment[-\s_]?dyed|pigment|mineral|acid[-\s_]?wash|vintage\s?wash/i.test(`${c} ${f}`)) {
-    return 'GARMENT_DYED';
-  }
-  return 'SOLID';
-}
 
 export function normalizeColorSlugClient(name?: string | null): string {
   return (name ?? '')
@@ -119,23 +106,38 @@ export interface DistinctColorEntry {
   readonly slug: string;
   readonly hex: string;
   readonly textilePattern: TextilePattern;
+  readonly patternSubtype: PatternSubtype | null;
+  readonly contrastSpec: ColorwayContrastSpecDto | null;
 }
 
 export function extractDistinctColors(
   variants: readonly TemplateVariantSnapshotDto[],
   category: BlankCategory,
   fabricSummary?: string | null,
+  familyContext?: {
+    readonly familyName?: string | null;
+    readonly familyAttributes?: Readonly<Record<string, string>> | null;
+  },
 ): DistinctColorEntry[] {
   const seen = new Map<string, DistinctColorEntry>();
   for (const v of variants) {
     const name = extractVariantColor(v);
     const slug = normalizeColorSlugClient(name) || 'default';
     if (!seen.has(slug)) {
+      const classified = classifyTextileAppearanceClient({
+        category,
+        colorName: name,
+        fabricType: fabricSummary ?? null,
+        familyName: familyContext?.familyName ?? null,
+        familyAttributes: familyContext?.familyAttributes ?? null,
+      });
       seen.set(slug, {
         name,
         slug,
-        hex: resolveSwatchHex(name, v.colorHex),
-        textilePattern: inferTextilePatternClient(category, name, fabricSummary),
+        hex: classified.contrastSpec?.bodyHex ?? resolveSwatchHex(name, v.colorHex),
+        textilePattern: classified.textilePattern,
+        patternSubtype: classified.patternSubtype,
+        contrastSpec: classified.contrastSpec,
       });
     }
   }

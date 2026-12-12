@@ -1,12 +1,15 @@
-import { DomainError, err, ok, type Result } from '@cilqe/domain-primitives';
+import { DomainError, err, normalizeColorSlug, ok, type Result } from '@cilqe/domain-primitives';
 import type {
   GenerateGuidedMockupPreviewRequest,
   GenerateGuidedMockupPreviewResponseDto,
   PrintSpecDocumentDto,
+  ProductReferencePhotoDto,
 } from '@cilqe/generated-types';
 import type { ProviderMode } from '@cilqe/observability';
+import { resolveGuidedReferencePhotos } from '../../domain/entities/product-reference-photo.js';
 import type {
   AiMockupGeneratorPort,
+  GuidedPatternSwatchInput,
   GuidedPrintGuideInput,
   GuidedReferenceImageInput,
 } from '../../domain/ports/ai-mockup-generator.port.js';
@@ -59,10 +62,54 @@ export class GenerateGuidedMockupPreviewUseCase {
     }
 
     const uniquePhotoIds = [...new Set(req.referencePhotoIds.map((id) => id.trim()).filter(Boolean))];
-    const loadedPhotos: GuidedReferenceImageInput[] = [];
+    const candidatePhotosById = new Map<string, ProductReferencePhotoDto>();
     for (const photoId of uniquePhotoIds) {
       const photo = await this.referencePhotoRepository.findById(photoId);
-      if (!photo) continue;
+      if (photo) {
+        candidatePhotosById.set(photo.id, photo);
+      }
+    }
+
+    const targetColorSlug = normalizeColorSlug(req.colorName, req.colorSlug);
+    if (targetColorSlug && candidatePhotosById.size > 0) {
+      const familyKeys = new Set(
+        [...candidatePhotosById.values()].map((p) => p.blankFamilyKey).filter(Boolean),
+      );
+      for (const familyKey of familyKeys) {
+        const familyColorPhotos = await this.referencePhotoRepository.list({
+          blankFamilyKey: familyKey,
+          colorSlug: targetColorSlug,
+        });
+        for (const p of familyColorPhotos) {
+          if (!candidatePhotosById.has(p.id)) {
+            candidatePhotosById.set(p.id, p);
+          }
+        }
+      }
+    }
+
+    if (candidatePhotosById.size === 0) {
+      return err(
+        new DomainError(
+          'REFERENCE_PHOTO_NOT_FOUND',
+          'No uploaded product reference photos could be resolved for this preview.',
+        ),
+      );
+    }
+
+    const resolvedRefs = resolveGuidedReferencePhotos({
+      photos: [...candidatePhotosById.values()],
+      view: req.view,
+      ...(targetColorSlug !== undefined ? { colorSlug: targetColorSlug } : {}),
+      ...(req.colorHex !== undefined ? { colorHex: req.colorHex } : {}),
+      ...(req.colorName !== undefined ? { colorName: req.colorName } : {}),
+      ...(req.textilePattern !== undefined ? { textilePattern: req.textilePattern } : {}),
+      ...(req.patternSubtype !== undefined ? { patternSubtype: req.patternSubtype } : {}),
+      ...(req.contrastSpec !== undefined ? { contrastSpec: req.contrastSpec } : {}),
+    });
+
+    const loadedPhotos: GuidedReferenceImageInput[] = [];
+    for (const photo of resolvedRefs.basePhotos) {
       const obj = await this.objectStorage.getObject(photo.storageKey);
       if (!obj) continue;
       loadedPhotos.push({
@@ -83,12 +130,17 @@ export class GenerateGuidedMockupPreviewUseCase {
       );
     }
 
-    const targetView = req.view.trim().toLowerCase();
-    loadedPhotos.sort((a, b) => {
-      const aMatch = a.view.toLowerCase() === targetView ? 0 : 1;
-      const bMatch = b.view.toLowerCase() === targetView ? 0 : 1;
-      return aMatch - bMatch;
-    });
+    let patternSwatch: GuidedPatternSwatchInput | null = null;
+    if (resolvedRefs.swatchPhoto) {
+      const swatchObj = await this.objectStorage.getObject(resolvedRefs.swatchPhoto.storageKey);
+      if (swatchObj) {
+        patternSwatch = {
+          bytes: swatchObj.body,
+          mimeType: resolvedRefs.swatchPhoto.mimeType,
+          label: resolvedRefs.swatchPhoto.label,
+        };
+      }
+    }
 
     const uniqueGuideIds = [...new Set((req.printSpecIds ?? []).map((id) => id.trim()).filter(Boolean))];
     const loadedGuides: GuidedPrintGuideInput[] = [];
@@ -137,7 +189,14 @@ export class GenerateGuidedMockupPreviewUseCase {
         ...(req.placementNotes !== undefined ? { placementNotes: req.placementNotes } : {}),
         ...(req.colorHex !== undefined ? { colorHex: req.colorHex } : {}),
         ...(req.colorName !== undefined ? { colorName: req.colorName } : {}),
+        ...(targetColorSlug !== undefined ? { colorSlug: targetColorSlug } : {}),
         ...(req.textilePattern !== undefined ? { textilePattern: req.textilePattern } : {}),
+        ...(req.patternSubtype !== undefined ? { patternSubtype: req.patternSubtype } : {}),
+        ...(req.contrastSpec !== undefined ? { contrastSpec: req.contrastSpec } : {}),
+        patternSwatch,
+        skipRecolor: resolvedRefs.skipRecolor,
+        resolutionMode: resolvedRefs.mode,
+        ...(req.outputQuality !== undefined ? { outputQuality: req.outputQuality } : {}),
         ...(req.scenePreset !== undefined ? { scenePreset: req.scenePreset } : {}),
         ...(req.customPrompt !== undefined ? { customPrompt: req.customPrompt } : {}),
       });

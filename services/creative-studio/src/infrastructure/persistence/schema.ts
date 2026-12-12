@@ -10,8 +10,10 @@ import type {
   MockupRenderJobStatus,
   MockupRenderTargetType,
   MockupScenePreset,
+  PatternSubtype,
   PrintSpecExtractedAreaDto,
   PrintSpecParseConfidence,
+  ReferencePhotoRole,
   StudioPrintZoneDto,
   TextilePattern,
 } from '@cilqe/generated-types';
@@ -156,6 +158,10 @@ export const productReferencePhotosTable = creativeSchema.table(
     view: text('view').notNull(),
     label: text('label').notNull(),
     notes: text('notes'),
+    colorSlug: text('color_slug'),
+    textilePattern: text('textile_pattern').$type<TextilePattern | null>(),
+    patternSubtype: text('pattern_subtype').$type<PatternSubtype | null>(),
+    photoRole: text('photo_role').$type<ReferencePhotoRole>().notNull().default('PRODUCT_BASE'),
     contentHash: text('content_hash').notNull(),
     storageKey: text('storage_key').notNull(),
     mimeType: text('mime_type').$type<'image/png' | 'image/jpeg' | 'image/webp'>().notNull(),
@@ -169,5 +175,11 @@ export const productReferencePhotosTable = creativeSchema.table(
   (t) => [
     uniqueIndex('product_reference_photos_idempotency_uidx').on(t.idempotencyKey),
     index('product_reference_photos_family_view_idx').on(t.blankFamilyKey, t.view),
+    index('product_reference_photos_role_color_idx').on(
+      t.blankFamilyKey,
+      t.view,
+      t.colorSlug,
+      t.photoRole,
+    ),
   ],
 );

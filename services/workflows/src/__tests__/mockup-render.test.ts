@@ -189,6 +189,60 @@ describe('mockupRenderWorkflow determinism & orchestration', () => {
       }),
     );
 
+    // Verify patterned colorways sharing fallback colorHex do not collide and propagate pattern metadata
+    renderStudioComposite.mockClear();
+    generateAiLifestyleScene.mockClear();
+    const patternedResult = await mockupRenderWorkflow({
+      jobId: 'job-patterned',
+      targetType: 'OFFER',
+      targetId: 'offer-patterned',
+      category: 't-shirt',
+      blankFamilyKey: 'raglan-family',
+      artworkPackageId: 'art-1',
+      printProfileId: 't-shirt-front',
+      placement: 'default',
+      colors: [
+        {
+          colorHex: '#475569',
+          colorName: 'Woodland Camo',
+          colorSlug: 'woodland-camo',
+          textilePattern: 'PATTERNED',
+          patternSubtype: 'ALLOVER_REPEAT',
+        },
+        {
+          colorHex: '#475569',
+          colorName: 'White / Black',
+          colorSlug: 'white-black',
+          textilePattern: 'PATTERNED',
+          patternSubtype: 'CONTRAST_TRIM',
+          contrastSpec: { bodyHex: '#F4F6F8', accentHex: '#1F2429', accentZone: 'sleeves' },
+        },
+      ],
+      views: ['front'],
+      xOffsetPx: 0,
+      yOffsetPx: 0,
+      scale: 1,
+      aiScenePresets: ['minimal-studio-model'],
+      aiHeroColors: ['white-black'],
+      requestedBy: 'op-1',
+    });
+    expect(patternedResult.status).toBe('COMPLETED');
+    expect(renderStudioComposite).toHaveBeenCalledTimes(2);
+    expect(renderStudioComposite).toHaveBeenCalledWith(
+      expect.objectContaining({
+        colorSlug: 'white-black',
+        patternSubtype: 'CONTRAST_TRIM',
+        contrastSpec: { bodyHex: '#F4F6F8', accentHex: '#1F2429', accentZone: 'sleeves' },
+      }),
+    );
+    expect(generateAiLifestyleScene).toHaveBeenCalledWith(
+      expect.objectContaining({
+        colorSlug: 'white-black',
+        patternSubtype: 'CONTRAST_TRIM',
+        contrastSpec: { bodyHex: '#F4F6F8', accentHex: '#1F2429', accentZone: 'sleeves' },
+      }),
+    );
+
     vi.doUnmock('@temporalio/workflow');
   });
 });

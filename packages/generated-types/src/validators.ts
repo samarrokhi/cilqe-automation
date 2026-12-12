@@ -14,6 +14,7 @@ import type {
   BlankFamilyReadinessRequest,
   CreateMockupRenderJobRequest,
   GenerateGuidedMockupPreviewRequest,
+  SynthesizePatternedBlankRequest,
   CreateProductOfferRequest,
   UpdateProductOfferRequest,
   RefreshOfferPricesRequest,
@@ -588,6 +589,57 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
         "PATTERNED",
         "RIGID"
       ]
+    },
+    "PatternSubtype": {
+      "type": "string",
+      "enum": [
+        "CONTRAST_TRIM",
+        "ALLOVER_REPEAT",
+        "ORGANIC_DYE"
+      ]
+    },
+    "ReferencePhotoRole": {
+      "type": "string",
+      "enum": [
+        "PRODUCT_BASE",
+        "COLORWAY_EXACT",
+        "PATTERN_SWATCH"
+      ]
+    },
+    "GuidedOutputQuality": {
+      "type": "string",
+      "enum": [
+        "STANDARD_2K",
+        "HERO_PRO"
+      ]
+    },
+    "ColorwayContrastSpecDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "bodyHex",
+        "accentHex",
+        "accentZone"
+      ],
+      "properties": {
+        "bodyHex": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "accentHex": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "accentZone": {
+          "type": "string",
+          "enum": [
+            "sleeves",
+            "collar_cuffs",
+            "hood_pocket",
+            "panels"
+          ]
+        }
+      }
     },
     "BlankTintMode": {
       "type": "string",
@@ -1305,6 +1357,12 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
         },
         "textilePattern": {
           "$ref": "#/definitions/TextilePattern"
+        },
+        "patternSubtype": {
+          "$ref": "#/definitions/PatternSubtype"
+        },
+        "contrastSpec": {
+          "$ref": "#/definitions/ColorwayContrastSpecDto"
         }
       }
     },
@@ -4500,6 +4558,35 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
             "null"
           ]
         },
+        "colorSlug": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "textilePattern": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TextilePattern"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "patternSubtype": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/PatternSubtype"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "photoRole": {
+          "$ref": "#/definitions/ReferencePhotoRole"
+        },
         "contentHash": {
           "type": "string",
           "minLength": 1
@@ -4602,8 +4689,21 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
           "type": "string",
           "maxLength": 100
         },
+        "colorSlug": {
+          "type": "string",
+          "maxLength": 100
+        },
         "textilePattern": {
           "$ref": "#/definitions/TextilePattern"
+        },
+        "patternSubtype": {
+          "$ref": "#/definitions/PatternSubtype"
+        },
+        "contrastSpec": {
+          "$ref": "#/definitions/ColorwayContrastSpecDto"
+        },
+        "outputQuality": {
+          "$ref": "#/definitions/GuidedOutputQuality"
         },
         "scenePreset": {
           "anyOf": [
@@ -4681,6 +4781,96 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
             "string",
             "null"
           ]
+        }
+      }
+    },
+    "SynthesizePatternedBlankRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "blankFamilyKey",
+        "category",
+        "view",
+        "baseReferencePhotoId",
+        "colorSlug",
+        "colorName",
+        "textilePattern"
+      ],
+      "properties": {
+        "blankFamilyKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "category": {
+          "$ref": "#/definitions/BlankCategory"
+        },
+        "view": {
+          "type": "string",
+          "minLength": 1
+        },
+        "baseReferencePhotoId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "swatchReferencePhotoId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "colorSlug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "colorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "colorHex": {
+          "type": "string",
+          "pattern": "^#[0-9A-Fa-f]{6}$"
+        },
+        "textilePattern": {
+          "$ref": "#/definitions/TextilePattern"
+        },
+        "patternSubtype": {
+          "$ref": "#/definitions/PatternSubtype"
+        },
+        "contrastSpec": {
+          "$ref": "#/definitions/ColorwayContrastSpecDto"
+        },
+        "outputQuality": {
+          "$ref": "#/definitions/GuidedOutputQuality"
+        },
+        "customPrompt": {
+          "type": "string",
+          "maxLength": 500
+        }
+      }
+    },
+    "SynthesizePatternedBlankResponseDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "photo",
+        "engine",
+        "replayed"
+      ],
+      "properties": {
+        "photo": {
+          "$ref": "#/definitions/ProductReferencePhotoDto"
+        },
+        "engine": {
+          "type": "string",
+          "enum": [
+            "GEMINI_MULTIMODAL",
+            "GEMINI_MOCK"
+          ]
+        },
+        "replayed": {
+          "type": "boolean"
         }
       }
     },
@@ -4819,6 +5009,7 @@ export const validatePreviewStudioBlankRequest = makeValidator<PreviewStudioBlan
 export const validateBlankFamilyReadinessRequest = makeValidator<BlankFamilyReadinessRequest>('domain-primitives.json', 'BlankFamilyReadinessRequest');
 export const validateCreateMockupRenderJobRequest = makeValidator<CreateMockupRenderJobRequest>('domain-primitives.json', 'CreateMockupRenderJobRequest');
 export const validateGenerateGuidedMockupPreviewRequest = makeValidator<GenerateGuidedMockupPreviewRequest>('domain-primitives.json', 'GenerateGuidedMockupPreviewRequest');
+export const validateSynthesizePatternedBlankRequest = makeValidator<SynthesizePatternedBlankRequest>('domain-primitives.json', 'SynthesizePatternedBlankRequest');
 export const validateCreateProductOfferRequest = makeValidator<CreateProductOfferRequest>('domain-primitives.json', 'CreateProductOfferRequest');
 export const validateUpdateProductOfferRequest = makeValidator<UpdateProductOfferRequest>('domain-primitives.json', 'UpdateProductOfferRequest');
 export const validateRefreshOfferPricesRequest = makeValidator<RefreshOfferPricesRequest>('domain-primitives.json', 'RefreshOfferPricesRequest');

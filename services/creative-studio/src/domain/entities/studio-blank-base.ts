@@ -1,3 +1,7 @@
+import {
+  inferTextilePattern as canonicalInferTextilePattern,
+  normalizeColorSlug as canonicalNormalizeColorSlug,
+} from '@cilqe/domain-primitives';
 import type {
   BlankCategory,
   BlankColorwayResolutionDto,
@@ -129,47 +133,18 @@ export function resolveStudioBlankBase(
 }
 
 export function normalizeColorSlug(colorName?: string, colorSlug?: string): string | undefined {
-  const raw = (colorSlug ?? colorName ?? '').trim().toLowerCase();
-  if (!raw) return undefined;
-  const normalized = raw
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  return normalized || undefined;
+  return canonicalNormalizeColorSlug(colorName, colorSlug);
 }
 
 export function inferTextilePattern(input: {
   readonly category: BlankCategory;
   readonly colorName?: string;
   readonly fabricType?: string;
+  readonly familyName?: string;
+  readonly familyAttributes?: Readonly<Record<string, string>>;
   readonly explicitPattern?: TextilePattern;
 }): TextilePattern {
-  if (input.explicitPattern) return input.explicitPattern;
-  if (
-    input.category === 'mug' ||
-    input.category === 'poster' ||
-    input.category === 'phone-case'
-  ) {
-    return 'RIGID';
-  }
-
-  const colorText = (input.colorName ?? '').trim();
-  const fabricText = (input.fabricType ?? '').trim();
-  const combined = `${colorText} ${fabricText}`.trim();
-
-  if (
-    /camo|camouflage|tie[-\s_]?dye|stripe[ds]?|raglan|ringer|color[-\s_]?block|splatter|animal/i.test(
-      colorText,
-    )
-  ) {
-    return 'PATTERNED';
-  }
-  if (/heather|melange|marl|tri[-\s_]?blend|sport[-\s_]?gr[ae]y|ash|oatmeal/i.test(combined)) {
-    return 'HEATHER';
-  }
-  if (/garment[-\s_]?dyed|pigment|mineral|acid[-\s_]?wash|vintage\s?wash/i.test(combined)) {
-    return 'GARMENT_DYED';
-  }
-  return 'SOLID';
+  return canonicalInferTextilePattern(input);
 }
 
 export interface ResolveStudioBlankInput {

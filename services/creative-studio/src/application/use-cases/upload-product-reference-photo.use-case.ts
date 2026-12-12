@@ -2,12 +2,20 @@ import {
   DomainError,
   computeCanonicalSha256,
   err,
+  normalizeColorSlug,
   ok,
   type Result,
 } from '@cilqe/domain-primitives';
-import type { BlankCategory, ProductReferencePhotoDto } from '@cilqe/generated-types';
+import type {
+  BlankCategory,
+  PatternSubtype,
+  ProductReferencePhotoDto,
+  ReferencePhotoRole,
+  TextilePattern,
+} from '@cilqe/generated-types';
 import {
   MAX_REFERENCE_PHOTO_BYTES,
+  normalizeReferencePhotoRole,
   normalizeReferencePhotoView,
 } from '../../domain/entities/product-reference-photo.js';
 import type { ImageProcessorPort } from '../../domain/ports/image-processor.port.js';
@@ -22,6 +30,10 @@ export interface UploadProductReferencePhotoInput {
   readonly view: string;
   readonly label?: string;
   readonly notes?: string | null;
+  readonly colorSlug?: string | null;
+  readonly textilePattern?: TextilePattern | null;
+  readonly patternSubtype?: PatternSubtype | null;
+  readonly photoRole?: ReferencePhotoRole | string | null;
   readonly idempotencyKey?: string;
   readonly createdBy: string;
 }
@@ -65,6 +77,20 @@ export class UploadProductReferencePhotoUseCase {
     }
 
     const view = normalizeReferencePhotoView(input.view);
+    const photoRole = normalizeReferencePhotoRole(input.photoRole);
+    const colorSlug = normalizeColorSlug(undefined, input.colorSlug) ?? null;
+
+    if ((photoRole === 'COLORWAY_EXACT' || photoRole === 'PATTERN_SWATCH') && !colorSlug) {
+      return err(
+        new DomainError(
+          'COLOR_SLUG_REQUIRED',
+          `colorSlug is required when photoRole is ${photoRole}.`,
+        ),
+      );
+    }
+
+    const textilePattern = input.textilePattern ?? null;
+    const patternSubtype = input.patternSubtype ?? null;
     const label = (input.label ?? '').trim().slice(0, 200) || `Reference photo (${view})`;
     const notes = input.notes?.trim() ? input.notes.trim().slice(0, 500) : null;
 
@@ -93,6 +119,10 @@ export class UploadProductReferencePhotoUseCase {
       view,
       label,
       notes,
+      colorSlug,
+      textilePattern,
+      patternSubtype,
+      photoRole,
     });
 
     const idempotencyKey = input.idempotencyKey?.trim() || null;
@@ -128,6 +158,10 @@ export class UploadProductReferencePhotoUseCase {
       view,
       label,
       notes,
+      colorSlug,
+      textilePattern,
+      patternSubtype,
+      photoRole,
       contentHash: inspected.contentHash,
       storageKey,
       mimeType: inspected.mimeType,

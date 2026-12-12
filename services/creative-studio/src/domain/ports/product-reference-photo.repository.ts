@@ -1,9 +1,11 @@
-import type { ProductReferencePhotoDto } from '@cilqe/generated-types';
+import type { ProductReferencePhotoDto, ReferencePhotoRole } from '@cilqe/generated-types';
 
 export interface ListProductReferencePhotosQuery {
   readonly blankFamilyKey?: string;
   readonly view?: string;
   readonly ids?: readonly string[];
+  readonly colorSlug?: string;
+  readonly photoRole?: ReferencePhotoRole;
 }
 
 export interface StoredProductReferencePhotoRecord {

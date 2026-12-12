@@ -15,6 +15,11 @@ import { SharpBlankCalibratorAdapter } from '../imaging/sharp-blank-calibrator.a
 import { SharpImageProcessorAdapter } from '../imaging/sharp-image-processor.adapter.js';
 import { SharpMockupCompositorAdapter } from '../imaging/sharp-mockup-compositor.adapter.js';
 import { SharpPdfPrintSpecExtractorAdapter } from '../imaging/sharp-pdf-print-spec-extractor.adapter.js';
+import {
+  computeGuidedTextileMaps,
+  extractExteriorWhiteMask,
+  renderTiledPatternCanvasLinear,
+} from '../imaging/textile-recolor.js';
 import { InMemoryObjectStorageAdapter } from '../storage/in-memory-object-storage.adapter.js';
 
 async function buildSampleBlankAndArt(): Promise<{ blankPng: Buffer; artPng: Buffer }> {
@@ -221,6 +226,7 @@ describe('creative-studio Imaging & Gemini Adapters', () => {
     const spyAi: AiMockupGeneratorPort = {
       generateLifestyleScene: vi.fn(async (inp) => gemini.generateLifestyleScene(inp)),
       generateGuidedMockup: vi.fn(async (inp) => gemini.generateGuidedMockup(inp)),
+      synthesizePatternedBlank: vi.fn(async (inp) => gemini.synthesizePatternedBlank(inp)),
     };
     const activities = createCreativeStudioActivities({
       artworkRepository: artworkRepo,
@@ -730,5 +736,153 @@ describe('creative-studio Imaging & Gemini Adapters', () => {
     };
     // Fine 2px stitch dip (18/185 ~= 10% luminance drop) stays crisp (>12 sRGB dip)
     expect(lumAt(1000, 1530) - lumAt(1000, 1550)).toBeGreaterThan(12);
+  });
+
+  it('keeps interior #FFFFFF stripes opaque via extractExteriorWhiteMask and supports tiled swatch warping + borrowed lighting (Spec 009)', async () => {
+    const w = 200;
+    const h = 200;
+    const rgb = Buffer.alloc(w * h * 3, 255);
+    // Draw a shirt rectangle [40..160, 40..160] with a dark border and an interior pure-white stripe [60..140, 85..115]
+    for (let y = 40; y < 160; y++) {
+      for (let x = 40; x < 160; x++) {
+        const isWhiteStripe = y >= 85 && y <= 115 && x >= 55 && x <= 145;
+        if (!isWhiteStripe) {
+          const i = (y * w + x) * 3;
+          rgb[i] = 30;
+          rgb[i + 1] = 45;
+          rgb[i + 2] = 75;
+        }
+      }
+    }
+
+    const mask = extractExteriorWhiteMask(rgb, w, h, 3);
+    // Exterior white corner is transparent (0)
+    expect(mask[5 * w + 5]).toBe(0);
+    // Interior #FFFFFF stripe remains 100% opaque (255)
+    expect(mask[100 * w + 100]).toBe(255);
+
+    // Tiled swatch rendering produces non-uniform patterned linear RGB over garment folds
+    const lumBuf = new Uint8Array(w * h);
+    for (let p = 0; p < w * h; p++) {
+      const i = p * 3;
+      lumBuf[p] = Math.round(0.299 * rgb[i]! + 0.587 * rgb[i + 1]! + 0.114 * rgb[i + 2]!);
+    }
+    const maps = await computeGuidedTextileMaps(lumBuf, mask, w, h);
+    const swatchRgb = Buffer.alloc(32 * 32 * 3);
+    for (let y = 0; y < 32; y++) {
+      for (let x = 0; x < 32; x++) {
+        const i = (y * 32 + x) * 3;
+        const checker = ((x >> 3) + (y >> 3)) % 2 === 0;
+        swatchRgb[i] = checker ? 60 : 190;
+        swatchRgb[i + 1] = checker ? 110 : 150;
+        swatchRgb[i + 2] = checker ? 50 : 90;
+      }
+    }
+    const outLin = new Float32Array(w * h * 3);
+    renderTiledPatternCanvasLinear({
+      width: w,
+      height: h,
+      maskAlpha: mask,
+      maps,
+      medianChestLum: 120,
+      swatchRgb,
+      swatchW: 32,
+      swatchH: 32,
+      outLinearRgb: outLin,
+    });
+    const pA = (100 * w + 70) * 3;
+    const pB = (100 * w + 90) * 3;
+    const diff =
+      Math.abs(outLin[pA]! - outLin[pB]!) +
+      Math.abs(outLin[pA + 1]! - outLin[pB + 1]!) +
+      Math.abs(outLin[pA + 2]! - outLin[pB + 2]!);
+    expect(diff).toBeGreaterThan(0.02);
+
+    // Borrowed lightingSourceBase renders patterned NONE base cleanly without crashing
+    const { blankPng, artPng } = await buildSampleBlankAndArt();
+    const storage = new InMemoryObjectStorageAdapter();
+    const repo = new InMemoryStudioBlankBaseRepository();
+    const calibrator = new SharpBlankCalibratorAdapter();
+    const uploadBase = new UploadStudioBlankBaseUseCase(repo, calibrator, storage);
+
+    const solidRes = await uploadBase.execute({
+      fileBytes: blankPng,
+      category: 't-shirt',
+      view: 'front',
+      title: 'Clean Solid Base',
+      blankFamilyKey: 'fam-borrowed',
+      textilePattern: 'SOLID',
+      tintMode: 'RECOLOR',
+      createdBy: 'op-1',
+    });
+    const camoRes = await uploadBase.execute({
+      fileBytes: blankPng,
+      category: 't-shirt',
+      view: 'front',
+      title: 'Camo Exact Base',
+      blankFamilyKey: 'fam-borrowed',
+      textilePattern: 'PATTERNED',
+      tintMode: 'NONE',
+      colorSlug: 'woodland-camo',
+      createdBy: 'op-1',
+    });
+    expect(solidRes.ok && camoRes.ok).toBe(true);
+    if (!solidRes.ok || !camoRes.ok) return;
+
+    const compositor = new SharpMockupCompositorAdapter(storage);
+    const out = await compositor.renderStudioComposite({
+      studioBase: camoRes.value.blankBase,
+      lightingSourceBase: solidRes.value.blankBase,
+      colorHex: '#475569',
+      textilePattern: 'PATTERNED',
+      artworkBytes: artPng,
+      xOffsetPx: 0,
+      yOffsetPx: 0,
+      scale: 1,
+    });
+    expect(out.widthPx).toBe(2000);
+    expect(out.heightPx).toBe(2000);
+  });
+
+  it('supports offline synthesizePatternedBlank and 2K/swatch/contrast prompts in GeminiMockupAdapter (Spec 009)', async () => {
+    const { blankPng, artPng } = await buildSampleBlankAndArt();
+    const swatchPng = await sharp({
+      create: { width: 128, height: 128, channels: 3, background: { r: 78, g: 112, b: 64 } },
+    })
+      .png()
+      .toBuffer();
+
+    const mockAdapter = new GeminiMockupAdapter({ mode: 'mock' });
+    const synthOut = await mockAdapter.synthesizePatternedBlank({
+      category: 't-shirt',
+      view: 'front',
+      basePhoto: { bytes: blankPng, mimeType: 'image/png', view: 'front', label: 'Base' },
+      patternSwatch: { bytes: swatchPng, mimeType: 'image/png', label: 'Camo Swatch' },
+      colorSlug: 'woodland-camo',
+      colorName: 'Woodland Camo',
+      textilePattern: 'PATTERNED',
+      patternSubtype: 'ALLOVER_REPEAT',
+    });
+    expect(synthOut.widthPx).toBe(2000);
+    expect(synthOut.heightPx).toBe(2000);
+    expect(synthOut.mimeType).toBe('image/webp');
+
+    const guidedMock = await mockAdapter.generateGuidedMockup({
+      category: 't-shirt',
+      view: 'front',
+      placement: 'default',
+      artworkBytes: artPng,
+      artworkMimeType: 'image/png',
+      referencePhotos: [{ bytes: blankPng, mimeType: 'image/png', view: 'front', label: 'Base' }],
+      printGuides: [],
+      patternSwatch: { bytes: swatchPng, mimeType: 'image/png', label: 'Camo Swatch' },
+      colorHex: '#475569',
+      colorName: 'Woodland Camo',
+      colorSlug: 'woodland-camo',
+      textilePattern: 'PATTERNED',
+      resolutionMode: 'SWATCH_TRANSFER',
+    });
+    expect(guidedMock.widthPx).toBe(2000);
+    expect(guidedMock.heightPx).toBe(2000);
   });
 });
