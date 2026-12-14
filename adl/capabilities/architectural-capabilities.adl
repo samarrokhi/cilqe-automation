@@ -1,0 +1,23 @@
+TYPE operational
+CAPABILITY architecture-governance
+DESCRIPTION Quantified Architectural Capabilities and Safety Invariants for Cilqe Automation
+DEFINE SYSTEM Cilqe Automation AS cilqe-automation
+    DEFINE CONST MIN_PRINT_DPI = 300
+    DEFINE CONST MAX_INTERNAL_JWT_TTL_SECONDS = 300
+    DEFINE CONST DEFAULT_PROVIDER_MODE = "mock"
+    DEFINE CONST DEFAULT_DRY_RUN_PUBLISH = true
+    DEFINE CAPABILITY Print Readiness AS DPI >= MIN_PRINT_DPI FOR Creative Studio Service
+    DEFINE CAPABILITY Internal Auth Security AS JWT TTL <= MAX_INTERNAL_JWT_TTL_SECONDS FOR all SERVICES
+    DEFINE CAPABILITY Provider Safety AS {
+        PROVIDER_MODE = DEFAULT_PROVIDER_MODE,
+        DRY_RUN_PUBLISH = DEFAULT_DRY_RUN_PUBLISH } FOR all SERVICES
+
+# Operational capability and verification assertions
+ASSERT(Artwork packages meet Print Readiness before mockup or print fulfillment)
+ASSERT(Internal JWTs expire within MAX_INTERNAL_JWT_TTL_SECONDS seconds)
+ASSERT(All external provider adapters default to DEFAULT_PROVIDER_MODE and DEFAULT_DRY_RUN_PUBLISH)
+
+FOREACH TEST t IN all tests DO
+    ASSERT(t contains at least one assertion)
+    ASSERT(t includes no tautology assertion)
+END

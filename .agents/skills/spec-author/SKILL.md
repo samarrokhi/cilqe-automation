@@ -20,6 +20,7 @@ Every non-trivial feature or Tier-1 harness change begins with an approved speci
    - Fill out Problem & Non-Goals, Contract & Schema Changes, Edge Cases (idempotency, rate limits, `PROVIDER_MODE`, HITL version binding), and testable **Given / When / Then** Acceptance Criteria.
 3. **Pressure-Test Before Locking:**
    - Check whether an ADR is needed using [adr.md](../../../specs/templates/adr.md).
+   - Check whether the feature alters load-bearing architectural boundaries (new service, DB schema, provider ACL, workflow/saga, or communication edge) and note the required `adl/` update per [adl-architecture](../adl-architecture/SKILL.md).
    - Verify no acceptance criterion violates HITL approval, 300+ DPI print readiness, or merchandising lead-time invariants.
 4. **Decompose Into Beads (`bd`) — Never `tasks.md`:**
    - Create an epic linked to the spec:

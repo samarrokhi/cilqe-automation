@@ -1,0 +1,24 @@
+DESCRIPTION Define Bounded Context Database Schemas and Object Storage Ownership
+CATEGORY Data
+NAMESPACE DataNS
+DEFINE SYSTEM Cilqe Automation AS cilqe-automation
+    DEFINE DATABASE Auth Schema AS auth
+    DEFINE DATABASE Creative Schema AS creative
+    DEFINE DATABASE Merchandising Schema AS merchandising
+    DEFINE DATABASE Creative Object Store AS minio-s3
+    DEFINE CACHE Supplier Catalog Cache AS gelato-ttl-cache
+    DEFINE DOMAIN Supply And Commerce Services AS services
+        DEFINE SERVICE Identity Service AS services/identity
+        DEFINE SERVICE Creative Studio Service AS services/creative-studio
+        DEFINE SERVICE Merchandising Service AS services/merchandising
+        DEFINE SERVICE Catalog Templates Service AS services/catalog-templates
+
+# Data ownership and isolation assertions
+ASSERT(Auth Schema is only accessed by Identity Service)
+ASSERT(Creative Schema is only accessed by Creative Studio Service)
+ASSERT(Merchandising Schema is only accessed by Merchandising Service)
+ASSERT(Creative Object Store is only accessed by Creative Studio Service)
+ASSERT(Supplier Catalog Cache is only accessed by Catalog Templates Service)
+ASSERT(No cross-schema foreign keys or SQL joins exist between
+       Auth Schema, Creative Schema, and Merchandising Schema)
+ASSERT(No SERVICE publishes a shared-database channel)

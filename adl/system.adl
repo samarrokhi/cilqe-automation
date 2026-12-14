@@ -1,0 +1,48 @@
+DESCRIPTION Define Cilqe Automation Monorepo System Topology
+CATEGORY Structural
+NAMESPACE CilqeNS
+DEFINE STYLE Cilqe Architecture AS Service Based
+DEFINE SYSTEM Cilqe Automation AS cilqe-automation
+    DEFINE DOMAIN Shared Libraries AS packages
+        DEFINE LIBRARY Auth Library AS packages/auth
+        DEFINE LIBRARY Domain Primitives Library AS packages/domain-primitives
+        DEFINE LIBRARY Generated Types Library AS packages/generated-types
+        DEFINE LIBRARY Observability Library AS packages/observability
+        DEFINE LIBRARY Temporal Contracts Library AS packages/temporal-contracts
+    DEFINE DOMAIN Supply And Commerce Services AS services
+        DEFINE SERVICE Catalog Templates Service AS services/catalog-templates
+        DEFINE SERVICE Creative Studio Service AS services/creative-studio
+        DEFINE SERVICE Identity Service AS services/identity
+        DEFINE SERVICE Merchandising Service AS services/merchandising
+        DEFINE SERVICE Workflows Service AS services/workflows
+    DEFINE DOMAIN Control Plane AS apps
+        DEFINE SERVICE Dashboard Control Plane AS apps/dashboard
+
+# Structural assertions
+ASSERT(All domain SERVICES under Supply And Commerce Services except Workflows Service
+       are structured into four Clean Architecture LAYERS)
+
+# Allowed dependencies
+ASSERT(Dashboard Control Plane IS DEPENDENT ON Generated Types Library)
+ASSERT(Creative Studio Service IS DEPENDENT ON
+       Generated Types Library, Auth Library, Domain Primitives Library,
+       Observability Library, Temporal Contracts Library)
+ASSERT(Workflows Service IS DEPENDENT ON Temporal Contracts Library, Observability Library)
+ASSERT(Catalog Templates Service IS DEPENDENT ON
+       Generated Types Library, Auth Library, Domain Primitives Library, Observability Library)
+ASSERT(Identity Service IS DEPENDENT ON
+       Generated Types Library, Auth Library, Domain Primitives Library, Observability Library)
+ASSERT(Merchandising Service IS DEPENDENT ON
+       Generated Types Library, Auth Library, Domain Primitives Library, Observability Library)
+
+# Disallowed dependencies
+ASSERT(Catalog Templates Service HAS NO DEPENDENCY ON other SERVICES)
+ASSERT(Creative Studio Service HAS NO DEPENDENCY ON other SERVICES)
+ASSERT(Identity Service HAS NO DEPENDENCY ON other SERVICES)
+ASSERT(Merchandising Service HAS NO DEPENDENCY ON other SERVICES)
+ASSERT(Workflows Service HAS NO DEPENDENCY ON other SERVICES)
+ASSERT(Dashboard Control Plane HAS NO DEPENDENCY ON any SERVICE)
+
+FOREACH COMPONENT c IN Cilqe Automation DO
+    ASSERT(no cycles exist between c and other COMPONENTS)
+END

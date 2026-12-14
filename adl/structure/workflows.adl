@@ -1,0 +1,16 @@
+DESCRIPTION Describe Temporal Workflows Orchestrator
+CATEGORY Structural
+NAMESPACE WorkflowsNS
+DEFINE SYSTEM Cilqe Automation AS cilqe-automation
+    DEFINE DOMAIN Supply And Commerce Services AS services
+        DEFINE SERVICE Workflows Service AS services/workflows
+            DEFINE COMPONENT Deterministic Workflows AS src/workflows
+            DEFINE COMPONENT Workflow Activities AS src/activities
+
+# Determinism and boundary assertions
+ASSERT(CLASSES in Workflows Service are only CONTAINED within
+       Deterministic Workflows, Workflow Activities, or service root entrypoint)
+ASSERT(Deterministic Workflows IS DEPENDENT ON CilqeNS.Temporal Contracts Library)
+ASSERT(Deterministic Workflows contains zero non-deterministic I/O, filesystem, network,
+       random, or external SDK imports)
+ASSERT(Workflows Service HAS NO DEPENDENCY ON other SERVICES)

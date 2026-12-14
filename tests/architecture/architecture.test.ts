@@ -54,7 +54,10 @@ describe('Architecture & Clean-DDD Fitness Tests', () => {
   });
 
   it('catches intentional Clean Arch, cross-service, and ACL violations in negative fixtures', () => {
-    const res = runDepcruiseJson(['tests/architecture/negative-fixtures/services']);
+    const res = runDepcruiseJson([
+      'tests/architecture/negative-fixtures/services',
+      'tests/architecture/negative-fixtures/apps',
+    ]);
     expect(res.report.summary.error).toBeGreaterThanOrEqual(4);
 
     const ruleNames = new Set(
@@ -63,6 +66,12 @@ describe('Architecture & Clean-DDD Fitness Tests', () => {
     expect(ruleNames.has('domain-no-outer-layers')).toBe(true);
     expect(ruleNames.has('no-cross-service-imports')).toBe(true);
     expect(ruleNames.has('acl-isolation')).toBe(true);
+    expect(ruleNames.has('better-auth-acl-only')).toBe(true);
+    expect(ruleNames.has('genai-acl-only')).toBe(true);
+    expect(ruleNames.has('storage-acl-only')).toBe(true);
+    expect(ruleNames.has('sharp-acl-only')).toBe(true);
+    expect(ruleNames.has('dashboard-no-db-or-provider-sdks')).toBe(true);
+    expect(ruleNames.has('workflows-deterministic-isolation')).toBe(true);
 
     const violations = res.report.summary.violations as Array<{
       from: string;

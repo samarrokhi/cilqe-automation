@@ -21,6 +21,8 @@ All domain microservices mirror [catalog-templates](../../../services/catalog-te
      - `src/application/` (use cases depending only on `domain/`)
      - `src/infrastructure/` (Drizzle `pgSchema('<name>')` repo + `adapters/<provider>/` ACL mappers)
      - `src/interfaces/` (Fastify `buildServer` + `/health` + `@cilqe/generated-types` validation)
-3. **Register & Verify:**
+3. **Update ADL Blueprint (`adl/`):**
+   - Register the new service in `adl/system.adl`, create `adl/structure/<name>.adl`, and update `adl/data/database-topology.adl` and `adl/coupling/integration-coupling.adl` following [adl-architecture](../adl-architecture/SKILL.md).
+4. **Register & Verify:**
    - Run `pnpm install` to link workspace dependencies.
    - Run `pnpm arch:check`, `pnpm test:arch`, `pnpm --filter @cilqe/<name> typecheck`, and `pnpm --filter @cilqe/<name> test` to verify all Clean Arch and structural fitness checks pass.

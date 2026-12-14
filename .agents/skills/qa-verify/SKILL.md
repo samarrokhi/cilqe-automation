@@ -15,6 +15,7 @@ Do not treat a green compile as sufficient. Verify every acceptance criterion an
 1. **Spec Traceability Audit:**
    - Read the target `specs/features/<id>/spec.md` (or `specs/platform/...`) and list every `AC-xx` criterion and failure mode.
    - Confirm each `AC-xx` maps to at least one automated unit, workflow, HTTP `inject()`, or E2E test.
+   - Confirm any load-bearing architectural change introduced by the feature is reflected in `adl/` per [adl-architecture](../adl-architecture/SKILL.md).
 2. **Adversarial Edge-Case Check:**
    - Verify boundary cases: `< 300` DPI rejection, stale HITL `ReviewVersion` clicks, duplicate webhooks, `PROVIDER_MODE=mock` / `DRY_RUN_PUBLISH=true` enforcement, and partial channel publish failures.
 3. **Run Full Verification Suite:**

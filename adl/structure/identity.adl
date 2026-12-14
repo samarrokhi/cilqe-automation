@@ -1,0 +1,27 @@
+DESCRIPTION Describe Identity Bounded Context
+CATEGORY Structural
+NAMESPACE IdentityNS
+DEFINE SYSTEM Cilqe Automation AS cilqe-automation
+    DEFINE DOMAIN Supply And Commerce Services AS services
+        DEFINE SERVICE Identity Service AS services/identity
+            DEFINE LAYER Domain Layer AS src/domain
+            DEFINE LAYER Application Layer AS src/application
+            DEFINE LAYER Infrastructure Layer AS src/infrastructure
+                DEFINE COMPONENT Better Auth ACL Adapter AS src/infrastructure/adapters/better-auth
+                DEFINE COMPONENT JWT Minting Adapter AS src/infrastructure/adapters/jwt
+                DEFINE COMPONENT Rate Limit Adapter AS src/infrastructure/adapters/rate-limit
+                DEFINE COMPONENT Identity Persistence AS src/infrastructure/persistence
+            DEFINE LAYER Interfaces Layer AS src/interfaces
+
+# Clean Architecture layer assertions
+ASSERT(Domain Layer HAS NO DEPENDENCY ON any other LAYER)
+ASSERT(Domain Layer contains pure TypeScript with zero I/O or framework dependencies)
+ASSERT(Application Layer IS DEPENDENT ON Domain Layer)
+ASSERT(Application Layer HAS NO DEPENDENCY ON Infrastructure Layer, Interfaces Layer)
+ASSERT(Infrastructure Layer IS DEPENDENT ON Domain Layer, Application Layer)
+ASSERT(Interfaces Layer IS DEPENDENT ON Application Layer, Domain Layer)
+
+# Bounded context and security assertions
+ASSERT(Authentication via better-auth is only CONTAINED within Better Auth ACL Adapter)
+ASSERT(Identity Service is the only SERVICE holding INTERNAL_JWT_PRIVATE_KEY)
+ASSERT(Identity Service HAS NO DEPENDENCY ON other SERVICES)

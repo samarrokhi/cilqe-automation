@@ -1,0 +1,56 @@
+DESCRIPTION Define Architecture Quanta, Service Communication, Contracts, and Sagas
+CATEGORY Static Coupling
+NAMESPACE CouplingNS
+DEFINE SYSTEM Cilqe Automation AS cilqe-automation
+    DEFINE QUANTUM Identity Quantum
+    DEFINE QUANTUM Catalog Quantum
+    DEFINE QUANTUM Creative Quantum
+    DEFINE QUANTUM Merchandising Quantum
+    DEFINE QUANTUM Orchestration Quantum
+    DEFINE QUANTUM Dashboard Quantum
+    DEFINE BROKER Temporal Server AS temporal WITHIN Orchestration Quantum
+
+    DEFINE DOMAIN Supply And Commerce Services AS services
+        DEFINE SERVICE Identity Service AS services/identity WITHIN Identity Quantum
+        DEFINE SERVICE Catalog Templates Service AS services/catalog-templates WITHIN Catalog Quantum
+        DEFINE SERVICE Creative Studio Service AS services/creative-studio WITHIN Creative Quantum
+        DEFINE SERVICE Merchandising Service AS services/merchandising WITHIN Merchandising Quantum
+        DEFINE SERVICE Workflows Service AS services/workflows WITHIN Orchestration Quantum
+    DEFINE DOMAIN Control Plane AS apps
+        DEFINE SERVICE Dashboard Control Plane AS apps/dashboard WITHIN Dashboard Quantum
+
+    # Dynamic communication edges
+    DEFINE COMMUNICATION Dashboard Control Plane TO Identity Service AS synchronous
+    DEFINE COMMUNICATION Dashboard Control Plane TO Catalog Templates Service AS synchronous
+    DEFINE COMMUNICATION Dashboard Control Plane TO Creative Studio Service AS synchronous
+    DEFINE COMMUNICATION Dashboard Control Plane TO Merchandising Service AS synchronous
+    DEFINE COMMUNICATION Creative Studio Service TO Workflows Service AS asynchronous
+    DEFINE COMMUNICATION Workflows Service TO Creative Studio Service AS asynchronous
+
+    # Interaction contracts (schemas live in contracts/; never duplicate schemas here)
+    DEFINE CONTRACT identity-api
+           BETWEEN {Dashboard Control Plane, Identity Service} AS STRICT USING OpenAPI
+    DEFINE CONTRACT catalog-templates-api
+           BETWEEN {Dashboard Control Plane, Catalog Templates Service} AS STRICT USING OpenAPI
+    DEFINE CONTRACT creative-studio-api
+           BETWEEN {Dashboard Control Plane, Creative Studio Service} AS STRICT USING OpenAPI
+    DEFINE CONTRACT merchandising-api
+           BETWEEN {Dashboard Control Plane, Merchandising Service} AS STRICT USING OpenAPI
+    DEFINE CONTRACT temporal-workflow-contracts
+           BETWEEN {Creative Studio Service, Workflows Service} AS STRICT USING TypeScript
+
+    # Distributed sagas
+    DEFINE SAGA Mockup Render Saga AS
+        DEFINE COMMUNICATION Creative Studio Service TO Workflows Service AS asynchronous
+        DEFINE COMMUNICATION Workflows Service TO Creative Studio Service AS asynchronous
+        DEFINE COORDINATION Orchestrated
+        DEFINE CONSISTENCY Eventual
+
+# Coupling and contract assertions
+ASSERT(Communication between SERVICES adheres to the defined communication declarations)
+ASSERT(Do not allow static coupling between quanta not specified here)
+ASSERT(Workflow is managed by orchestrator)
+ASSERT(all SERVICES and brokers referenced in this system reside in
+       {Identity Quantum, Catalog Quantum, Creative Quantum, Merchandising Quantum,
+        Orchestration Quantum, Dashboard Quantum})
+ASSERT(Generated contract types in packages/generated-types/src are read-only and match contracts/)
