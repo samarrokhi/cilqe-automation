@@ -125,6 +125,51 @@ describe('GeminiMockupAdapter live/sandbox payload & 2K configuration (Spec 009)
     expect(splitMeta.height).toBe(128);
     expect(call3.input[0]?.text).toContain('TWO-TONE CONTRAST GARMENT REQUIREMENT');
 
+    // 4. Zero-guide anatomical prompt branching (Spec 010): no "Print Guides" mention + anatomical rules
+    await adapter.generateGuidedMockup({
+      category: 't-shirt',
+      view: 'front',
+      placement: 'default',
+      artworkBytes: sampleImg,
+      artworkMimeType: 'image/png',
+      referencePhotos: [
+        { bytes: sampleImg, mimeType: 'image/png', view: 'front', label: 'Plain Tee' },
+      ],
+      printGuides: [],
+      specProvenance: 'MANUAL_ESTIMATE',
+      visualCalibration: null,
+    });
+    const call4 = createCalls[3]!;
+    expect(call4.input[0]?.text).not.toContain('Print Guides');
+    expect(call4.input[0]?.text).not.toContain('0 Print Guide');
+    expect(call4.input[0]?.text).toContain('Anatomical placement requirement');
+    expect(call4.input[0]?.text).toContain('collar');
+
+    // 5. Synthetic visual calibration guide branching (Spec 010): attaches overlay + strip instruction
+    await adapter.generateGuidedMockup({
+      category: 'hoodie',
+      view: 'front',
+      placement: 'default',
+      artworkBytes: sampleImg,
+      artworkMimeType: 'image/png',
+      referencePhotos: [
+        { bytes: sampleImg, mimeType: 'image/png', view: 'front', label: 'Plain Hoodie' },
+      ],
+      printGuides: [
+        {
+          bytes: sampleImg,
+          mimeType: 'image/png',
+          previewPngBytes: sampleImg,
+          filename: 'synthetic-visual-guide.png',
+          summary: 'Calibrated hoodie box',
+          isSynthetic: true,
+        },
+      ],
+    });
+    const call5 = createCalls[4]!;
+    expect(call5.input[0]?.text).toContain('SYNTHETIC VISUAL CALIBRATION GUIDE REQUIREMENT');
+    expect(call5.input.filter((i) => i.type === 'image')).toHaveLength(3);
+
     vi.doUnmock('@google/genai');
   });
 });

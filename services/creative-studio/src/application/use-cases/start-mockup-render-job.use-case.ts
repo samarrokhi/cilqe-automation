@@ -4,6 +4,7 @@ import {
   computeCanonicalSha256,
   err,
   ok,
+  validatePrintZoneVisualCalibration,
   type Result,
 } from '@cilqe/domain-primitives';
 import type { CreateMockupRenderJobRequest, MockupRenderJobDto } from '@cilqe/generated-types';
@@ -28,6 +29,12 @@ export class StartMockupRenderJobUseCase {
 
   public async execute(input: StartMockupRenderJobInput): Promise<Result<MockupRenderJobDto>> {
     const req = input.request;
+    if (req.visualCalibration) {
+      const calValidation = validatePrintZoneVisualCalibration(req.visualCalibration);
+      if (!calValidation.ok) {
+        return err(new DomainError(calValidation.code, calValidation.message));
+      }
+    }
     const requestHash = computeCanonicalSha256(req);
     const jobId = globalThis.crypto.randomUUID();
     const idempotencyKey =
@@ -80,9 +87,15 @@ export class StartMockupRenderJobUseCase {
           widthPx: artwork.widthPx,
           heightPx: artwork.heightPx,
           hasAlpha: artwork.hasAlpha,
+          ...(artwork.hardBorderNearEdgeWarning !== undefined
+            ? { hardBorderNearEdgeWarning: artwork.hardBorderNearEdgeWarning }
+            : {}),
         },
         undefined,
         [req.printProfile],
+        ...(req.specProvenance !== undefined
+          ? [{ specProvenance: req.specProvenance }]
+          : []),
       );
       if (!preflight.ok) return preflight;
       if (preflight.value.compatibleProfileIds.length === 0) {
@@ -160,6 +173,10 @@ export class StartMockupRenderJobUseCase {
       ...(resolvedWidthInches !== undefined ? { widthInches: resolvedWidthInches } : {}),
       ...(resolvedHeightInches !== undefined ? { heightInches: resolvedHeightInches } : {}),
       ...(req.useGuidedAi !== undefined ? { useGuidedAi: req.useGuidedAi } : {}),
+      ...(req.specProvenance !== undefined ? { specProvenance: req.specProvenance } : {}),
+      ...(req.visualCalibration !== undefined
+        ? { visualCalibration: req.visualCalibration }
+        : {}),
       requestedBy: input.requestedBy,
     });
 

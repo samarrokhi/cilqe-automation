@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { getAnatomicalPlacementGuidance } from '@cilqe/domain-primitives';
 import type {
   ColorwayContrastSpecDto,
   GuidedOutputQuality,
@@ -535,19 +536,57 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
       promptLines.push(`Additional styling instructions: ${input.customPrompt.trim()}.`);
     }
 
-    promptLines.push(
-      `Attachments (${photos.length} Product Reference Photo(s), ${guides.length} Print Guide(s), and 1 Final Artwork Image):`,
-      ...photos.map(
-        (p, idx) =>
-          `- Product Reference Photo ${idx + 1} (${p.view}): ${p.label}${p.notes ? ` — ${p.notes}` : ''}`,
-      ),
-      ...guides.map(
-        (g, idx) => `- Print Placement Guide ${idx + 1} (${g.filename}): ${g.summary}`,
-      ),
-      ...(swatchAttachment ? [`- ${swatchAttachment.label}`] : []),
-      '- Final Image: The print artwork to place onto the product.',
-      'Strict rules: Place the artwork at the exact position, orientation, and relative scale indicated by the Print Guides and Product Reference Photos. Preserve 100% of the artwork shapes, colors, and typography without hallucinating extra text. Blend ink realistically into the fabric/surface texture, seams, and lighting. Do NOT draw guide boxes, measurement numbers, arrows, or ruler lines on the final mockup.',
-    );
+    const hasGuides = guides.length > 0;
+    const hasSyntheticGuide = guides.some((g) => g.isSynthetic === true);
+
+    if (!hasGuides) {
+      const anatomicalGuidance = getAnatomicalPlacementGuidance(
+        input.category,
+        input.placement,
+        input.visualCalibration?.region.anchorMode,
+      );
+      promptLines.push(
+        `Attachments (${photos.length} Product Reference Photo(s) and 1 Final Artwork Image):`,
+        ...photos.map(
+          (p, idx) =>
+            `- Product Reference Photo ${idx + 1} (${p.view}): ${p.label}${p.notes ? ` — ${p.notes}` : ''}`,
+        ),
+        ...(swatchAttachment ? [`- ${swatchAttachment.label}`] : []),
+        '- Final Image: The print artwork to place onto the product.',
+        `No supplier print guide was provided. Anatomical placement requirement: ${anatomicalGuidance}`,
+        'Strict rules: Place the artwork accurately on the Product Reference Photo(s) following the anatomical placement requirement and target print size. Preserve 100% of the artwork shapes, colors, and typography without hallucinating extra text. Blend ink realistically into the fabric/surface texture, seams, and lighting. Do NOT draw guide boxes, measurement numbers, arrows, or ruler lines on the final mockup.',
+      );
+    } else if (hasSyntheticGuide) {
+      promptLines.push(
+        `Attachments (${photos.length} Product Reference Photo(s), ${guides.length} Synthetic Visual Calibration Guide(s), and 1 Final Artwork Image):`,
+        ...photos.map(
+          (p, idx) =>
+            `- Product Reference Photo ${idx + 1} (${p.view}): ${p.label}${p.notes ? ` — ${p.notes}` : ''}`,
+        ),
+        ...guides.map((g, idx) =>
+          g.isSynthetic
+            ? `- Synthetic Visual Calibration Guide ${idx + 1}: ${g.summary}`
+            : `- Print Placement Guide ${idx + 1} (${g.filename}): ${g.summary}`,
+        ),
+        ...(swatchAttachment ? [`- ${swatchAttachment.label}`] : []),
+        '- Final Image: The print artwork to place onto the product.',
+        'SYNTHETIC VISUAL CALIBRATION GUIDE REQUIREMENT: The annotated overlay marks the exact cyan dashed printable rectangle and any amber NO-PRINT exclusion zones on the reference photo. Fit the artwork strictly inside the cyan printable rectangle (avoiding amber exclusion zones) and completely strip all dashed borders, crosshairs, hatch marks, and dimension labels from the final photorealistic mockup. Preserve 100% of the artwork shapes, colors, and typography without hallucinating extra text, and blend ink realistically into the fabric/surface texture, seams, and lighting.',
+      );
+    } else {
+      promptLines.push(
+        `Attachments (${photos.length} Product Reference Photo(s), ${guides.length} Print Guide(s), and 1 Final Artwork Image):`,
+        ...photos.map(
+          (p, idx) =>
+            `- Product Reference Photo ${idx + 1} (${p.view}): ${p.label}${p.notes ? ` — ${p.notes}` : ''}`,
+        ),
+        ...guides.map(
+          (g, idx) => `- Print Placement Guide ${idx + 1} (${g.filename}): ${g.summary}`,
+        ),
+        ...(swatchAttachment ? [`- ${swatchAttachment.label}`] : []),
+        '- Final Image: The print artwork to place onto the product.',
+        'Strict rules: Place the artwork at the exact position, orientation, and relative scale indicated by the Print Guides and Product Reference Photos. Preserve 100% of the artwork shapes, colors, and typography without hallucinating extra text. Blend ink realistically into the fabric/surface texture, seams, and lighting. Do NOT draw guide boxes, measurement numbers, arrows, or ruler lines on the final mockup.',
+      );
+    }
 
     const interactionInput: Array<
       | { type: 'text'; text: string }
@@ -817,33 +856,92 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
       input.placement.startsWith('sleeve') ||
       input.placement.startsWith('neck');
 
-    const maxArtW = isSmallZone ? 350 : 700;
-    const maxArtH = isSmallZone ? 350 : 860;
-    const widthIn = input.widthInches && input.widthInches > 0 ? input.widthInches : 12;
-    const heightIn = input.heightInches && input.heightInches > 0 ? input.heightInches : 16;
-    const ratio = widthIn / heightIn;
-    const targetW =
-      ratio >= maxArtW / maxArtH ? maxArtW : Math.max(120, Math.round(maxArtH * ratio));
-    const targetH =
-      ratio >= maxArtW / maxArtH ? Math.max(120, Math.round(maxArtW / ratio)) : maxArtH;
+    let targetW: number;
+    let targetH: number;
+    let left: number;
+    let top: number;
+    let resizedArtworkRaw: Buffer;
 
-    const resizedArtworkRaw = await sharp(Buffer.from(input.artworkBytes))
-      .toColorspace('srgb')
-      .ensureAlpha()
-      .resize(targetW, targetH, {
-        fit: 'contain',
-        kernel: 'lanczos3',
-        background: { r: 0, g: 0, b: 0, alpha: 0 },
-      })
-      .raw()
-      .toBuffer();
+    if (input.visualCalibration?.region) {
+      const region = input.visualCalibration.region;
+      const origMeta = await sharp(Buffer.from(primaryPhoto.bytes)).rotate().metadata();
+      const origW = Math.max(1, origMeta.width ?? canvasSize);
+      const origH = Math.max(1, origMeta.height ?? canvasSize);
+      const fitScale = Math.min(canvasSize / origW, canvasSize / origH);
+      const fitW = origW * fitScale;
+      const fitH = origH * fitScale;
+      const offX = (canvasSize - fitW) / 2;
+      const offY = (canvasSize - fitH) / 2;
 
-    const left = Math.round((canvasSize - targetW) / 2);
-    const top = isSmallZone
-      ? Math.round(canvasSize * 0.34)
-      : viewNorm === 'back'
-        ? Math.round(canvasSize * 0.25)
-        : Math.round(canvasSize * 0.28);
+      const boxLeft = Math.round(offX + region.xNorm * fitW);
+      const boxTop = Math.round(offY + region.yNorm * fitH);
+      const boxW = Math.max(24, Math.round(region.widthNorm * fitW));
+      const boxH = Math.max(24, Math.round(region.heightNorm * fitH));
+
+      const artMeta = await sharp(Buffer.from(input.artworkBytes)).metadata();
+      const artAspect =
+        artMeta.width && artMeta.height && artMeta.height > 0
+          ? artMeta.width / artMeta.height
+          : (input.widthInches && input.heightInches && input.heightInches > 0
+              ? input.widthInches / input.heightInches
+              : 1);
+
+      if (boxW / boxH >= artAspect) {
+        targetH = boxH;
+        targetW = Math.max(16, Math.round(boxH * artAspect));
+      } else {
+        targetW = boxW;
+        targetH = Math.max(16, Math.round(boxW / artAspect));
+      }
+
+      left = Math.round(boxLeft + (boxW - targetW) / 2);
+      if (region.anchorMode === 'TOP_CENTER') {
+        top = boxTop;
+      } else if (region.anchorMode === 'BOTTOM_CENTER') {
+        top = boxTop + boxH - targetH;
+      } else {
+        top = Math.round(boxTop + (boxH - targetH) / 2);
+      }
+
+      resizedArtworkRaw = await sharp(Buffer.from(input.artworkBytes))
+        .toColorspace('srgb')
+        .ensureAlpha()
+        .resize(targetW, targetH, {
+          fit: 'contain',
+          kernel: 'lanczos3',
+          background: { r: 0, g: 0, b: 0, alpha: 0 },
+        })
+        .raw()
+        .toBuffer();
+    } else {
+      const maxArtW = isSmallZone ? 350 : 700;
+      const maxArtH = isSmallZone ? 350 : 860;
+      const widthIn = input.widthInches && input.widthInches > 0 ? input.widthInches : 12;
+      const heightIn = input.heightInches && input.heightInches > 0 ? input.heightInches : 16;
+      const ratio = widthIn / heightIn;
+      targetW =
+        ratio >= maxArtW / maxArtH ? maxArtW : Math.max(120, Math.round(maxArtH * ratio));
+      targetH =
+        ratio >= maxArtW / maxArtH ? Math.max(120, Math.round(maxArtW / ratio)) : maxArtH;
+
+      resizedArtworkRaw = await sharp(Buffer.from(input.artworkBytes))
+        .toColorspace('srgb')
+        .ensureAlpha()
+        .resize(targetW, targetH, {
+          fit: 'contain',
+          kernel: 'lanczos3',
+          background: { r: 0, g: 0, b: 0, alpha: 0 },
+        })
+        .raw()
+        .toBuffer();
+
+      left = Math.round((canvasSize - targetW) / 2);
+      top = isSmallZone
+        ? Math.round(canvasSize * 0.34)
+        : viewNorm === 'back'
+          ? Math.round(canvasSize * 0.25)
+          : Math.round(canvasSize * 0.28);
+    }
 
     const isPatternedSubstrate =
       input.textilePattern === 'PATTERNED' || Boolean(input.patternSwatch);

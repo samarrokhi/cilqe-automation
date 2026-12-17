@@ -8,6 +8,7 @@ import {
 import {
   validateBlankFamilyReadinessRequest,
   validateCreateMockupRenderJobRequest,
+  validateGenerateCalibrationGridRequest,
   validateGenerateGuidedMockupPreviewRequest,
   validatePreviewStudioBlankRequest,
   validateResolvePrintProfilesRequest,
@@ -26,6 +27,7 @@ import { DeleteArtworkPackageUseCase } from '../../application/use-cases/delete-
 import { DeleteMockupUseCase } from '../../application/use-cases/delete-mockup.use-case.js';
 import { DeleteProductReferencePhotoUseCase } from '../../application/use-cases/delete-product-reference-photo.use-case.js';
 import { DeleteStudioBlankBaseUseCase } from '../../application/use-cases/delete-studio-blank-base.use-case.js';
+import { GenerateCalibrationGridUseCase } from '../../application/use-cases/generate-calibration-grid.use-case.js';
 import { GenerateGuidedMockupPreviewUseCase } from '../../application/use-cases/generate-guided-mockup-preview.use-case.js';
 import { GetArtworkPackageUseCase } from '../../application/use-cases/get-artwork-package.use-case.js';
 import { GetMockupImageUseCase } from '../../application/use-cases/get-mockup-image.use-case.js';
@@ -47,6 +49,7 @@ import { ParsePrintSpecDocumentUseCase } from '../../application/use-cases/parse
 import { PreviewStudioBlankBaseUseCase } from '../../application/use-cases/preview-studio-blank-base.use-case.js';
 import { ResolvePrintProfilesUseCase } from '../../application/use-cases/resolve-print-profiles.use-case.js';
 import { StartMockupRenderJobUseCase } from '../../application/use-cases/start-mockup-render-job.use-case.js';
+import { SuggestPrintSpecDocumentsUseCase } from '../../application/use-cases/suggest-print-specs.use-case.js';
 import { SynthesizePatternedBlankUseCase } from '../../application/use-cases/synthesize-patterned-blank.use-case.js';
 import { UpdateStudioBlankCalibrationUseCase } from '../../application/use-cases/update-studio-blank-calibration.use-case.js';
 import { UploadArtworkPackageUseCase } from '../../application/use-cases/upload-artwork-package.use-case.js';
@@ -57,6 +60,7 @@ import { MAX_PRINT_SPEC_BYTES } from '../../domain/entities/print-spec-document.
 import type { AiMockupGeneratorPort } from '../../domain/ports/ai-mockup-generator.port.js';
 import type { ArtworkPackageRepository } from '../../domain/ports/artwork-package.repository.js';
 import type { BlankCalibratorPort } from '../../domain/ports/blank-calibrator.port.js';
+import type { CalibrationGridRendererPort } from '../../domain/ports/calibration-grid-renderer.port.js';
 import type { ImageProcessorPort } from '../../domain/ports/image-processor.port.js';
 import type { MockupCompositorPort } from '../../domain/ports/mockup-compositor.port.js';
 import type { MockupJobDispatcherPort } from '../../domain/ports/mockup-job.dispatcher.js';
@@ -68,9 +72,11 @@ import type { ProductReferencePhotoRepository } from '../../domain/ports/product
 import type { StudioBlankBaseRepository } from '../../domain/ports/studio-blank-base.repository.js';
 import { GeminiMockupAdapter } from '../../infrastructure/adapters/gemini/gemini-mockup.adapter.js';
 import { SharpBlankCalibratorAdapter } from '../../infrastructure/adapters/imaging/sharp-blank-calibrator.adapter.js';
+import { SharpCalibrationGridAdapter } from '../../infrastructure/adapters/imaging/sharp-calibration-grid.adapter.js';
 import { SharpImageProcessorAdapter } from '../../infrastructure/adapters/imaging/sharp-image-processor.adapter.js';
 import { SharpMockupCompositorAdapter } from '../../infrastructure/adapters/imaging/sharp-mockup-compositor.adapter.js';
 import { SharpPdfPrintSpecExtractorAdapter } from '../../infrastructure/adapters/imaging/sharp-pdf-print-spec-extractor.adapter.js';
+import { SharpSyntheticGuideAdapter } from '../../infrastructure/adapters/imaging/sharp-synthetic-guide.adapter.js';
 import { InMemoryObjectStorageAdapter } from '../../infrastructure/adapters/storage/in-memory-object-storage.adapter.js';
 import {
   InMemoryArtworkPackageRepository,
@@ -98,6 +104,7 @@ export interface BuildCreativeServerDeps {
   readonly imageProcessor?: ImageProcessorPort;
   readonly blankCalibrator?: BlankCalibratorPort;
   readonly printSpecExtractor?: PrintSpecExtractorPort;
+  readonly calibrationGridRenderer?: CalibrationGridRendererPort;
   readonly compositor?: MockupCompositorPort;
   readonly aiGenerator?: AiMockupGeneratorPort;
   readonly dispatcher?: MockupJobDispatcherPort;
@@ -168,9 +175,12 @@ export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance
   const blankCalibrator = deps.blankCalibrator ?? new SharpBlankCalibratorAdapter();
   const printSpecExtractor =
     deps.printSpecExtractor ?? new SharpPdfPrintSpecExtractorAdapter();
+  const calibrationGridRenderer =
+    deps.calibrationGridRenderer ?? new SharpCalibrationGridAdapter();
   const compositor = deps.compositor ?? new SharpMockupCompositorAdapter(objectStorage);
   const aiGenerator =
     deps.aiGenerator ?? new GeminiMockupAdapter({ mode: providerConfig.mode });
+  const syntheticGuideRenderer = new SharpSyntheticGuideAdapter();
 
   const dispatcher =
     deps.dispatcher ??
@@ -184,6 +194,7 @@ export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance
         objectStorage,
         compositor,
         aiGenerator,
+        syntheticGuideRenderer,
       }),
     );
 
@@ -203,6 +214,11 @@ export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance
   );
   const getPrintSpec = new GetPrintSpecDocumentUseCase(printSpecRepository, objectStorage);
   const listPrintSpecs = new ListPrintSpecsUseCase(printSpecRepository);
+  const suggestPrintSpecs = new SuggestPrintSpecDocumentsUseCase(printSpecRepository);
+  const generateCalibrationGrid = new GenerateCalibrationGridUseCase(
+    calibrationGridRenderer,
+    objectStorage,
+  );
   const uploadReferencePhoto = new UploadProductReferencePhotoUseCase(
     referencePhotoRepository,
     imageProcessor,
@@ -227,6 +243,7 @@ export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance
     objectStorage,
     aiGenerator,
     providerConfig.mode,
+    syntheticGuideRenderer,
   );
   const listStudioBases = new ListStudioBasesUseCase(studioBlankBaseRepository);
   const uploadStudioBlankBase = new UploadStudioBlankBaseUseCase(
@@ -918,6 +935,10 @@ export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance
       let filename = 'print-spec';
       let categoryRaw: string | undefined;
       let placementRaw: string | undefined;
+      let manufacturerRaw: string | undefined;
+      let manufacturerSkuRaw: string | undefined;
+      let catalogUidRaw: string | undefined;
+      let blankFamilyKeyRaw: string | undefined;
 
       for await (const part of request.parts()) {
         if (part.type === 'file') {
@@ -928,6 +949,10 @@ export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance
           const val = part.value.trim();
           if (part.fieldname === 'category' && val) categoryRaw = val;
           else if (part.fieldname === 'placement' && val) placementRaw = val;
+          else if (part.fieldname === 'manufacturer' && val) manufacturerRaw = val;
+          else if (part.fieldname === 'manufacturerSku' && val) manufacturerSkuRaw = val;
+          else if (part.fieldname === 'catalogUid' && val) catalogUidRaw = val;
+          else if (part.fieldname === 'blankFamilyKey' && val) blankFamilyKeyRaw = val;
         }
       }
 
@@ -959,6 +984,10 @@ export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance
         ...(declaredMimeType !== undefined ? { declaredMimeType } : {}),
         ...(categoryRaw ? { category: categoryRaw as BlankCategory } : {}),
         ...(placementRaw ? { placementHint: placementRaw as PrintPlacement } : {}),
+        ...(manufacturerRaw ? { manufacturer: manufacturerRaw } : {}),
+        ...(manufacturerSkuRaw ? { manufacturerSku: manufacturerSkuRaw } : {}),
+        ...(catalogUidRaw ? { catalogUid: catalogUidRaw } : {}),
+        ...(blankFamilyKeyRaw ? { blankFamilyKey: blankFamilyKeyRaw } : {}),
         ...(idempotencyKey !== undefined ? { idempotencyKey } : {}),
         createdBy: request.actor?.sub ?? 'unknown',
       });
@@ -977,6 +1006,143 @@ export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance
       }
 
       return reply.status(result.value.replayed ? 200 : 201).send(result.value.document);
+    },
+  );
+
+  app.get<{
+    Querystring: {
+      category?: string;
+      manufacturer?: string;
+      manufacturerSku?: string;
+      catalogUid?: string;
+      blankFamilyKey?: string;
+      placement?: string;
+      widthInches?: string;
+      heightInches?: string;
+      limit?: string;
+    };
+  }>(
+    '/v1/print-specs/suggestions',
+    { preHandler: viewerOrAbove },
+    async (request, reply) => {
+      const q = request.query;
+      let category: BlankCategory | null = null;
+      if (q.category?.trim()) {
+        const trimmed = q.category.trim() as BlankCategory;
+        if (!VALID_CATEGORIES.has(trimmed)) {
+          return reply.status(400).send({
+            code: 'INVALID_CATEGORY',
+            message: `Unsupported category: ${q.category}`,
+          });
+        }
+        category = trimmed;
+      }
+
+      let placement: PrintPlacement | null = null;
+      if (q.placement?.trim()) {
+        const trimmed = q.placement.trim() as PrintPlacement;
+        if (!VALID_PLACEMENTS.has(trimmed)) {
+          return reply.status(400).send({
+            code: 'INVALID_PLACEMENT',
+            message: `Unsupported placement: ${q.placement}`,
+          });
+        }
+        placement = trimmed;
+      }
+
+      let widthInches: number | null = null;
+      if (q.widthInches?.trim()) {
+        const parsed = Number(q.widthInches);
+        if (!Number.isFinite(parsed) || parsed <= 0) {
+          return reply.status(400).send({
+            code: 'INVALID_DIMENSIONS',
+            message: 'widthInches must be a positive number.',
+          });
+        }
+        widthInches = parsed;
+      }
+
+      let heightInches: number | null = null;
+      if (q.heightInches?.trim()) {
+        const parsed = Number(q.heightInches);
+        if (!Number.isFinite(parsed) || parsed <= 0) {
+          return reply.status(400).send({
+            code: 'INVALID_DIMENSIONS',
+            message: 'heightInches must be a positive number.',
+          });
+        }
+        heightInches = parsed;
+      }
+
+      let limit: number | null = null;
+      if (q.limit?.trim()) {
+        const parsed = Number(q.limit);
+        if (!Number.isInteger(parsed) || parsed < 1 || parsed > 25) {
+          return reply.status(400).send({
+            code: 'INVALID_LIMIT',
+            message: 'limit must be an integer between 1 and 25.',
+          });
+        }
+        limit = parsed;
+      }
+
+      const suggestions = await suggestPrintSpecs.execute({
+        category,
+        manufacturer: q.manufacturer ?? null,
+        manufacturerSku: q.manufacturerSku ?? null,
+        catalogUid: q.catalogUid ?? null,
+        blankFamilyKey: q.blankFamilyKey ?? null,
+        placement,
+        widthInches,
+        heightInches,
+        limit,
+      });
+      return reply.status(200).send(suggestions);
+    },
+  );
+
+  app.post(
+    '/v1/print-specs/calibration-grid',
+    { preHandler: operatorOrAbove },
+    async (request, reply) => {
+      const validation = validateGenerateCalibrationGridRequest(request.body ?? {});
+      if (!validation.ok || !validation.data) {
+        return reply.status(400).send({
+          code: 'CONTRACT_VALIDATION_ERROR',
+          message: 'Request body failed GenerateCalibrationGridRequest schema validation.',
+          details: validation.errors,
+        });
+      }
+
+      const result = await generateCalibrationGrid.execute(validation.data);
+      if (!result.ok) {
+        const status = result.error.code === 'CALIBRATION_GRID_TOO_LARGE' ? 422 : 400;
+        return reply.status(status).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+      return reply.status(200).send(result.value);
+    },
+  );
+
+  app.get<{ Params: { contentHash: string } }>(
+    '/v1/print-specs/calibration-grid/:contentHash/image',
+    { preHandler: viewerOrAbove },
+    async (request, reply) => {
+      const result = await generateCalibrationGrid.getImageBytes(request.params.contentHash);
+      if (!result.ok) {
+        return reply.status(404).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+      return reply
+        .header('content-type', result.value.contentType)
+        .header('etag', result.value.etag)
+        .header('cache-control', 'private, max-age=31536000, immutable')
+        .status(200)
+        .send(Buffer.from(result.value.bytes));
     },
   );
 
@@ -1286,10 +1452,12 @@ export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance
       const result = await generateGuidedPreview.execute(validation.data);
       if (!result.ok) {
         const status =
-          result.error.code === 'ARTWORK_PACKAGE_NOT_FOUND' ||
-          result.error.code === 'REFERENCE_PHOTO_NOT_FOUND'
-            ? 404
-            : 422;
+          result.error.code === 'INVALID_VISUAL_CALIBRATION'
+            ? 400
+            : result.error.code === 'ARTWORK_PACKAGE_NOT_FOUND' ||
+                result.error.code === 'REFERENCE_PHOTO_NOT_FOUND'
+              ? 404
+              : 422;
         return reply.status(status).send({
           code: result.error.code,
           message: result.error.message,

@@ -1,4 +1,4 @@
-import type { CreateMockupRenderJobRequest } from '@cilqe/generated-types';
+import type { CreateMockupRenderJobRequest, PrintSpecDocumentDto } from '@cilqe/generated-types';
 import { describe, expect, it } from 'vitest';
 import { ArtworkPackage } from '../entities/artwork-package.js';
 import {
@@ -10,6 +10,10 @@ import {
   evaluateArtworkPreflight,
   resolveDynamicPrintProfiles,
 } from '../entities/print-profile.js';
+import {
+  computeCalibrationGridDimensions,
+  rankPrintSpecSuggestions,
+} from '../entities/print-spec-document.js';
 import { resolveGuidedReferencePhotos } from '../entities/product-reference-photo.js';
 import {
   evaluateBlankFamilyReadiness,
@@ -536,5 +540,151 @@ describe('creative-studio Domain Layer', () => {
     expect(original.mode).toBe('ORIGINAL');
     expect(original.skipRecolor).toBe(true);
     expect(original.basePhotos.map((p) => p.id)).toEqual(['ref-base-front']);
+  });
+
+  it('applies unverified safe-margin expansion and propagates hardBorderNearEdgeWarning without blocking (Spec 010)', () => {
+    const manualRes = evaluateArtworkPreflight(
+      {
+        widthPx: 3600,
+        heightPx: 4800,
+        hasAlpha: true,
+        hardBorderNearEdgeWarning: true,
+      },
+      't-shirt-front',
+      undefined,
+      { specProvenance: 'MANUAL_ESTIMATE' },
+    );
+    expect(manualRes.ok).toBe(true);
+    if (!manualRes.ok) return;
+    expect(manualRes.value.compatibleProfileIds).toEqual(['t-shirt-front']);
+    expect(manualRes.value.preflightChecks[0]?.unverifiedSafeMarginApplied).toBe(true);
+    expect(manualRes.value.preflightChecks[0]?.hardBorderNearEdgeWarning).toBe(true);
+
+    const verifiedRes = evaluateArtworkPreflight(
+      {
+        widthPx: 3600,
+        heightPx: 4800,
+        hasAlpha: true,
+        hardBorderNearEdgeWarning: false,
+      },
+      't-shirt-front',
+      undefined,
+      { specProvenance: 'SUPPLIER_GUIDE' },
+    );
+    expect(verifiedRes.ok).toBe(true);
+    if (!verifiedRes.ok) return;
+    expect(verifiedRes.value.preflightChecks[0]?.unverifiedSafeMarginApplied).toBeUndefined();
+    expect(verifiedRes.value.preflightChecks[0]?.hardBorderNearEdgeWarning).toBeUndefined();
+  });
+
+  it('ranks blank-matching print-spec suggestions safely and enforces calibration grid limits (Spec 011)', () => {
+    const makeSpec = (overrides: Partial<PrintSpecDocumentDto>): PrintSpecDocumentDto => ({
+      id: 'spec-1',
+      contentHash: 'hash-1',
+      sourceFilename: 'guide.pdf',
+      sourceMimeType: 'application/pdf',
+      pageCount: 1,
+      previewStorageKey: 'print-specs/hash-1/preview.png',
+      previewUrl: '/v1/print-specs/spec-1/preview',
+      detectedAreas: [
+        {
+          placement: 'default',
+          widthInches: 12,
+          heightInches: 16,
+          widthCm: 30.5,
+          heightCm: 40.6,
+          requiredWidthPx: 3600,
+          requiredHeightPx: 4800,
+          minDpi: 300,
+          confidence: 'HIGH',
+        },
+      ],
+      confidence: 'HIGH',
+      parserNotes: [],
+      category: 't-shirt',
+      manufacturer: null,
+      manufacturerSku: null,
+      catalogUid: null,
+      blankFamilyKey: null,
+      createdBy: 'op-1',
+      createdAt: '2026-12-17T00:00:00.000Z',
+      ...overrides,
+    });
+
+    const bcDoc = makeSpec({
+      id: 'spec-bc',
+      manufacturer: 'Bella+Canvas',
+      manufacturerSku: '3001',
+      catalogUid: 'apparel_tee_bc3001',
+      blankFamilyKey: 'bella-canvas-3001-dtg',
+      createdAt: '2026-12-17T00:01:00.000Z',
+    });
+    const unbrandedDoc = makeSpec({
+      id: 'spec-none',
+      manufacturer: 'none',
+      manufacturerSku: '-1',
+      blankFamilyKey: 'generic-unbranded-tee',
+      createdAt: '2026-12-17T00:02:00.000Z',
+    });
+    const equivDoc = makeSpec({
+      id: 'spec-equiv',
+      manufacturer: 'Gildan',
+      manufacturerSku: '5000',
+      blankFamilyKey: 'gildan-5000',
+      detectedAreas: [
+        {
+          placement: 'back',
+          widthInches: 12.2,
+          heightInches: 15.8,
+          widthCm: 31,
+          heightCm: 40.1,
+          requiredWidthPx: 3660,
+          requiredHeightPx: 4740,
+          minDpi: 300,
+          confidence: 'HIGH',
+        },
+      ],
+      createdAt: '2026-12-17T00:03:00.000Z',
+    });
+
+    const ranked = rankPrintSpecSuggestions([unbrandedDoc, equivDoc, bcDoc], {
+      category: 't-shirt',
+      manufacturer: '  bella+canvas ',
+      manufacturerSku: '3001',
+      catalogUid: 'apparel_tee_bc3001',
+      blankFamilyKey: 'bella-canvas-3001-dtg-v2',
+      placement: 'default',
+      widthInches: 12,
+      heightInches: 16,
+    });
+    expect(ranked[0]?.spec.id).toBe('spec-bc');
+    expect(ranked[0]?.matchConfidence).toBe('EXACT_MANUFACTURER_SKU');
+
+    // Querying with Gelato sentinel "none" must never match EXACT_MANUFACTURER_SKU
+    const sentinelRanked = rankPrintSpecSuggestions([unbrandedDoc, bcDoc], {
+      category: 't-shirt',
+      manufacturer: 'none',
+      manufacturerSku: 'none',
+    });
+    expect(sentinelRanked.some((s) => s.matchConfidence === 'EXACT_MANUFACTURER_SKU')).toBe(false);
+
+    // Dimension equivalence respects placement filter
+    const dimRanked = rankPrintSpecSuggestions([equivDoc], {
+      category: 't-shirt',
+      placement: 'back',
+      widthInches: 12,
+      heightInches: 16,
+    });
+    expect(dimRanked.map((s) => s.spec.id)).toEqual(['spec-equiv']);
+    expect(dimRanked[0]?.matchConfidence).toBe('EQUIVALENT_CATEGORY_DIMENSIONS');
+
+    // Calibration grid memory guardrails
+    expect(computeCalibrationGridDimensions(12, 16, 300)).toEqual({
+      widthPx: 3600,
+      heightPx: 4800,
+      dpi: 300,
+      withinLimits: true,
+    });
+    expect(computeCalibrationGridDimensions(40, 40, 300).withinLimits).toBe(false);
   });
 });

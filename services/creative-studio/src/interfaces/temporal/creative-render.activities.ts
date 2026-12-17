@@ -1,14 +1,16 @@
 import { normalizeColorSlug } from '@cilqe/domain-primitives';
 import type {
+  BlankCategory,
   ColorwayContrastSpecDto,
   MockupAssetDto,
   PatternSubtype,
   PrintPlacement,
   PrintSpecDocumentDto,
+  PrintZoneVisualCalibrationDto,
   ProductReferencePhotoDto,
   TextilePattern,
 } from '@cilqe/generated-types';
-import type { CreativeStudioActivities } from '@cilqe/temporal-contracts';
+import type { CreativeStudioActivities, PrintZoneVisualCalibration } from '@cilqe/temporal-contracts';
 import {
   type GuidedColorResolutionMode,
   resolveGuidedReferencePhotos,
@@ -30,6 +32,7 @@ import type { ObjectStoragePort } from '../../domain/ports/object-storage.port.j
 import type { PrintSpecDocumentRepository } from '../../domain/ports/print-spec-document.repository.js';
 import type { ProductReferencePhotoRepository } from '../../domain/ports/product-reference-photo.repository.js';
 import type { StudioBlankBaseRepository } from '../../domain/ports/studio-blank-base.repository.js';
+import type { SyntheticGuideRendererPort } from '../../domain/ports/synthetic-guide-renderer.port.js';
 
 export interface CreativeRenderActivitiesDeps {
   readonly artworkRepository: ArtworkPackageRepository;
@@ -40,6 +43,7 @@ export interface CreativeRenderActivitiesDeps {
   readonly studioBlankBaseRepository?: StudioBlankBaseRepository;
   readonly referencePhotoRepository?: ProductReferencePhotoRepository;
   readonly printSpecRepository?: PrintSpecDocumentRepository;
+  readonly syntheticGuideRenderer?: SyntheticGuideRendererPort;
 }
 
 function summarizePrintSpec(doc: PrintSpecDocumentDto): string {
@@ -178,6 +182,88 @@ async function loadGuidedContext(
   };
 }
 
+function toVisualCalibrationDto(
+  cal: PrintZoneVisualCalibration | null | undefined,
+): PrintZoneVisualCalibrationDto | null | undefined {
+  if (cal === undefined || cal === null) return cal;
+  return {
+    referencePhotoId: cal.referencePhotoId,
+    region: {
+      xNorm: cal.region.xNorm,
+      yNorm: cal.region.yNorm,
+      widthNorm: cal.region.widthNorm,
+      heightNorm: cal.region.heightNorm,
+      ...(cal.region.rotationDeg !== undefined ? { rotationDeg: cal.region.rotationDeg } : {}),
+      anchorMode: cal.region.anchorMode,
+    },
+    ...(cal.exclusionZones !== undefined
+      ? {
+          exclusionZones: cal.exclusionZones.slice(0, 8).map((z) => ({
+            kind: z.kind,
+            ...(z.label !== undefined ? { label: z.label } : {}),
+            xNorm: z.xNorm,
+            yNorm: z.yNorm,
+            widthNorm: z.widthNorm,
+            heightNorm: z.heightNorm,
+          })) as NonNullable<PrintZoneVisualCalibrationDto['exclusionZones']>,
+        }
+      : {}),
+    updatedAt: cal.updatedAt,
+  };
+}
+
+async function maybeAppendSyntheticGuide(
+  deps: CreativeRenderActivitiesDeps,
+  params: {
+    readonly existingGuides: readonly GuidedPrintGuideInput[];
+    readonly referencePhotos: readonly GuidedReferenceImageInput[];
+    readonly category: BlankCategory;
+    readonly placement: PrintPlacement;
+    readonly visualCalibration?: PrintZoneVisualCalibrationDto | null | undefined;
+    readonly widthInches?: number | undefined;
+    readonly heightInches?: number | undefined;
+  },
+): Promise<GuidedPrintGuideInput[]> {
+  const result = [...params.existingGuides];
+  if (result.length > 0 || !params.visualCalibration || !deps.syntheticGuideRenderer) {
+    return result;
+  }
+
+  let targetPhotoBytes: Uint8Array | undefined;
+  const targetRefId = params.visualCalibration.referencePhotoId.trim();
+  if (deps.referencePhotoRepository && targetRefId) {
+    const targetDto = await deps.referencePhotoRepository.findById(targetRefId);
+    if (targetDto) {
+      const obj = await deps.objectStorage.getObject(targetDto.storageKey);
+      if (obj) targetPhotoBytes = obj.body;
+    }
+  }
+  if (!targetPhotoBytes) {
+    targetPhotoBytes = params.referencePhotos[0]?.bytes;
+  }
+  if (!targetPhotoBytes) {
+    return result;
+  }
+
+  const synthetic = await deps.syntheticGuideRenderer.renderSyntheticGuide({
+    referencePhotoBytes: targetPhotoBytes,
+    category: params.category,
+    placement: params.placement,
+    visualCalibration: params.visualCalibration,
+    ...(params.widthInches !== undefined ? { widthInches: params.widthInches } : {}),
+    ...(params.heightInches !== undefined ? { heightInches: params.heightInches } : {}),
+  });
+  result.push({
+    bytes: synthetic.pngBytes,
+    mimeType: 'image/png',
+    previewPngBytes: synthetic.pngBytes,
+    filename: 'synthetic-visual-guide.png',
+    summary: synthetic.summary,
+    isSynthetic: true,
+  });
+  return result;
+}
+
 export function createCreativeStudioActivities(
   deps: CreativeRenderActivitiesDeps,
 ): CreativeStudioActivities {
@@ -245,6 +331,16 @@ export function createCreativeStudioActivities(
       if (useGuidedPath) {
         const effWidth = input.widthInches ?? guidedCtx.widthInches;
         const effHeight = input.heightInches ?? guidedCtx.heightInches;
+        const visualCalibration = toVisualCalibrationDto(input.visualCalibration);
+        const printGuides = await maybeAppendSyntheticGuide(deps, {
+          existingGuides: guidedCtx.printGuides,
+          referencePhotos: guidedCtx.referencePhotos,
+          category: input.category,
+          placement: input.placement,
+          visualCalibration,
+          widthInches: effWidth,
+          heightInches: effHeight,
+        });
         rendered = await deps.aiGenerator.generateGuidedMockup({
           category: input.category,
           view: input.view,
@@ -252,7 +348,7 @@ export function createCreativeStudioActivities(
           artworkBytes: storedArtwork.body,
           artworkMimeType: artwork.mimeType,
           referencePhotos: guidedCtx.referencePhotos,
-          printGuides: guidedCtx.printGuides,
+          printGuides,
           ...(effWidth !== undefined ? { widthInches: effWidth } : {}),
           ...(effHeight !== undefined ? { heightInches: effHeight } : {}),
           ...(input.placementNotes !== undefined ? { placementNotes: input.placementNotes } : {}),
@@ -265,6 +361,8 @@ export function createCreativeStudioActivities(
           patternSwatch: guidedCtx.patternSwatch,
           skipRecolor: guidedCtx.skipRecolor,
           resolutionMode: guidedCtx.resolutionMode,
+          ...(input.specProvenance !== undefined ? { specProvenance: input.specProvenance } : {}),
+          ...(visualCalibration !== undefined ? { visualCalibration } : {}),
           scenePreset: null,
         });
       } else {
@@ -371,16 +469,31 @@ export function createCreativeStudioActivities(
         ...(input.contrastSpec !== undefined ? { contrastSpec: input.contrastSpec } : {}),
       });
 
+      const guidedPlacement: PrintPlacement = input.view.toLowerCase() === 'back' ? 'back' : 'default';
+      const guidedVisualCalibration = toVisualCalibrationDto(input.visualCalibration);
+      const guidedPrintGuides =
+        guidedCtx.referencePhotos.length > 0 && artwork && artworkBinary
+          ? await maybeAppendSyntheticGuide(deps, {
+              existingGuides: guidedCtx.printGuides,
+              referencePhotos: guidedCtx.referencePhotos,
+              category: input.category,
+              placement: guidedPlacement,
+              visualCalibration: guidedVisualCalibration,
+              widthInches: input.widthInches ?? guidedCtx.widthInches,
+              heightInches: input.heightInches ?? guidedCtx.heightInches,
+            })
+          : [...guidedCtx.printGuides];
+
       const rendered =
         guidedCtx.referencePhotos.length > 0 && artwork && artworkBinary
           ? await deps.aiGenerator.generateGuidedMockup({
               category: input.category,
               view: input.view,
-              placement: input.view.toLowerCase() === 'back' ? 'back' : 'default',
+              placement: guidedPlacement,
               artworkBytes: artworkBinary.body,
               artworkMimeType: artwork.mimeType,
               referencePhotos: guidedCtx.referencePhotos,
-              printGuides: guidedCtx.printGuides,
+              printGuides: guidedPrintGuides,
               ...(input.widthInches !== undefined
                 ? { widthInches: input.widthInches }
                 : guidedCtx.widthInches !== undefined
@@ -407,6 +520,12 @@ export function createCreativeStudioActivities(
               patternSwatch: guidedCtx.patternSwatch,
               skipRecolor: guidedCtx.skipRecolor,
               resolutionMode: guidedCtx.resolutionMode,
+              ...(input.specProvenance !== undefined
+                ? { specProvenance: input.specProvenance }
+                : {}),
+              ...(guidedVisualCalibration !== undefined
+                ? { visualCalibration: guidedVisualCalibration }
+                : {}),
               scenePreset: input.scenePreset,
             })
           : await deps.aiGenerator.generateLifestyleScene({

@@ -1,6 +1,7 @@
 'use client';
 
 import type {
+  AdminSpecOverrideDto,
   ArtworkPackageDto,
   BlankCategory,
   CilqeProductTemplateDto,
@@ -22,6 +23,11 @@ import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { ProductFamilyVisual } from '@/components/ProductFamilyVisual';
 import {
+  classifyPrintSpecRiskTierClient,
+  derivePrintSpecProvenanceClient,
+  evaluatePublishingEligibilityClient,
+} from '@/lib/print-spec-policy-client';
+import {
   Step1SupplierStep,
   type SelectedSupplierFamilyPayload,
 } from './Step1SupplierStep';
@@ -33,6 +39,7 @@ import {
   deriveInitialPrintZones,
   extractDistinctColors,
   extractDistinctSizes,
+  formatPublishingEligibilityBadge,
   placementLabel,
   seedSizeGuide,
   slugifyClient,
@@ -119,6 +126,9 @@ export function ProductTemplateWizardClient({
   const [printZones, setPrintZones] = useState<ProductTemplatePrintZoneDto[]>(
     initialTemplate?.printZones ?? [],
   );
+  const [adminSpecOverride, setAdminSpecOverride] = useState<AdminSpecOverrideDto | null>(
+    initialTemplate?.adminSpecOverride ?? null,
+  );
 
   const studioBases = initialBases;
   const [referencePhotos, setReferencePhotos] = useState<ProductReferencePhotoDto[]>([
@@ -182,6 +192,58 @@ export function ProductTemplateWizardClient({
     [variants, category, fabricSummary],
   );
   const distinctSizes = useMemo(() => extractDistinctSizes(variants), [variants]);
+
+  const liveEligibility = useMemo(() => {
+    const fallbackRiskTier = classifyPrintSpecRiskTierClient({
+      category,
+      familyName,
+      catalogUid,
+      printPlacementLabel,
+      familyAttributes,
+    });
+    return evaluatePublishingEligibilityClient({
+      zones: printZones.map((pz) => ({
+        placement: pz.placement,
+        riskTier:
+          pz.riskTier ??
+          classifyPrintSpecRiskTierClient({
+            category,
+            familyName,
+            catalogUid,
+            printPlacementLabel,
+            familyAttributes,
+            placement: pz.placement,
+          }),
+        specProvenance: derivePrintSpecProvenanceClient({
+          explicitProvenance: pz.specProvenance,
+          printSpecIds: pz.printSpecIds ?? null,
+          legacyPrintSpecId: pz.printSpecId ?? null,
+          hasVisualCalibration: Boolean(pz.visualCalibration),
+        }),
+      })),
+      fallbackRiskTier,
+      adminSpecOverride,
+    });
+  }, [
+    category,
+    familyName,
+    catalogUid,
+    printPlacementLabel,
+    familyAttributes,
+    printZones,
+    adminSpecOverride,
+  ]);
+  const liveEligibilityBadge = formatPublishingEligibilityBadge(
+    liveEligibility.publishingEligibility,
+  );
+
+  function handleTemplateUpdatedFromServer(updated: CilqeProductTemplateDto) {
+    setTemplateId(updated.id);
+    setStatus(updated.status);
+    setTitle(updated.title);
+    setPrintZones(updated.printZones);
+    setAdminSpecOverride(updated.adminSpecOverride ?? null);
+  }
 
   function handleSelectFamily(payload: SelectedSupplierFamilyPayload) {
     setProvider(payload.provider);
@@ -383,6 +445,8 @@ export function ProductTemplateWizardClient({
       setTemplateId(body.id);
       setStatus(body.status);
       setTitle(body.title);
+      setPrintZones(body.printZones);
+      setAdminSpecOverride(body.adminSpecOverride ?? null);
       setFeedback(
         body.status === 'ACTIVE'
           ? `Published Cilqe Product Template "${body.title}" (ACTIVE).`
@@ -599,10 +663,12 @@ export function ProductTemplateWizardClient({
 
           {step === 4 ? (
             <Step4PrintZonesStudio
+              templateId={templateId}
               provider={provider}
               catalogUid={catalogUid}
               externalFamilyKey={externalFamilyKey}
               familyName={familyName || title}
+              brand={brand}
               category={category}
               fabricSummary={fabricSummary}
               printPlacementLabel={printPlacementLabel}
@@ -617,6 +683,11 @@ export function ProductTemplateWizardClient({
               onReferencePhotoDeleted={handleReferencePhotoDeleted}
               onPrintSpecParsed={handlePrintSpecParsed}
               onArtworkUploaded={handleArtworkUploaded}
+              onEnsureTemplateSaved={async () => {
+                const saved = await persistTemplate(status, 4);
+                return saved?.id ?? null;
+              }}
+              onTemplateUpdatedFromServer={handleTemplateUpdatedFromServer}
             />
           ) : null}
 
@@ -626,6 +697,8 @@ export function ProductTemplateWizardClient({
               status={status}
               title={title}
               familyName={familyName}
+              catalogUid={catalogUid}
+              familyAttributes={familyAttributes}
               category={category}
               fabricSummary={fabricSummary}
               variants={variants}
@@ -635,6 +708,8 @@ export function ProductTemplateWizardClient({
               studioBases={studioBases}
               referencePhotos={referencePhotos}
               externalFamilyKey={externalFamilyKey}
+              adminSpecOverride={adminSpecOverride}
+              isAdmin={userRoles.includes('admin')}
               bundles={initialBundles}
               saving={saving}
               onSaveDraft={async () => {
@@ -643,6 +718,7 @@ export function ProductTemplateWizardClient({
               onPublishActive={async () => {
                 await persistTemplate('ACTIVE', 5);
               }}
+              onTemplateUpdated={handleTemplateUpdatedFromServer}
               onStampOffer={handleStampOffer}
               onStampBundle={handleStampBundle}
             />
@@ -687,9 +763,18 @@ export function ProductTemplateWizardClient({
               <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
                 Live Template Preview
               </span>
-              <span className="rounded bg-slate-800 px-2 py-0.5 text-[10px] text-slate-300">
-                {status}
-              </span>
+              <div className="flex items-center gap-1.5">
+                {printZones.length > 0 ? (
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${liveEligibilityBadge.className}`}
+                  >
+                    {liveEligibilityBadge.label}
+                  </span>
+                ) : null}
+                <span className="rounded bg-slate-800 px-2 py-0.5 text-[10px] text-slate-300">
+                  {status}
+                </span>
+              </div>
             </div>
 
             <div className="overflow-hidden rounded-lg border border-slate-800 bg-white">

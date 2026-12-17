@@ -11,6 +11,7 @@ import type {
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState, type FormEvent } from 'react';
+import { formatPublishingEligibilityBadge } from '@/lib/print-spec-ui-helpers';
 
 export interface ProductTemplatesClientProps {
   readonly initialTemplates: PaginatedProductTemplatesResponseDto;
@@ -254,6 +255,8 @@ export function ProductTemplatesClient({
               ),
             ];
             const isBusy = busyId === tpl.id;
+            const eligibility = tpl.publishingEligibility ?? 'LIVE_READY';
+            const eligibilityBadge = formatPublishingEligibilityBadge(eligibility);
 
             return (
               <article
@@ -263,19 +266,27 @@ export function ProductTemplatesClient({
               >
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span
-                      className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
-                        tpl.status === 'ACTIVE'
-                          ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                          : tpl.status === 'DRAFT'
-                            ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                            : 'border-slate-700 bg-slate-800 text-slate-400'
-                      }`}
-                    >
-                      {tpl.status === 'DRAFT'
-                        ? `DRAFT · Step ${tpl.wizardStep}/5`
-                        : tpl.status}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
+                          tpl.status === 'ACTIVE'
+                            ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                            : tpl.status === 'DRAFT'
+                              ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                              : 'border-slate-700 bg-slate-800 text-slate-400'
+                        }`}
+                      >
+                        {tpl.status === 'DRAFT'
+                          ? `DRAFT · Step ${tpl.wizardStep}/5`
+                          : tpl.status}
+                      </span>
+                      <span
+                        data-testid="template-publishing-eligibility-badge"
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${eligibilityBadge.className}`}
+                      >
+                        {eligibilityBadge.label}
+                      </span>
+                    </div>
 
                     <div className="flex items-center gap-1.5 text-[10px]">
                       <span className="rounded bg-slate-800 px-2 py-0.5 uppercase text-slate-300">
@@ -423,6 +434,43 @@ export function ProductTemplatesClient({
                 Close
               </button>
             </div>
+
+            {stampModal.template.publishingEligibility === 'BLOCKED' ||
+            stampModal.template.publishingEligibility === 'SAMPLE_ONLY' ||
+            (stampModal.template.unverifiedPrintSpecWarnings?.length ?? 0) > 0 ? (
+              <div
+                data-testid="stamp-modal-eligibility-warning"
+                className={`rounded-lg border p-3 text-[11px] ${
+                  stampModal.template.publishingEligibility === 'BLOCKED'
+                    ? 'border-rose-700/60 bg-rose-950/40 text-rose-200'
+                    : 'border-amber-700/60 bg-amber-950/40 text-amber-200'
+                }`}
+              >
+                <p className="font-semibold">
+                  Inherited Print Spec Gate:{' '}
+                  {
+                    formatPublishingEligibilityBadge(
+                      stampModal.template.publishingEligibility ?? 'LIVE_READY',
+                    ).label
+                  }
+                </p>
+                {stampModal.template.publishingEligibility === 'BLOCKED' ? (
+                  <p className="mt-1">
+                    Review submission (<code>READY_FOR_REVIEW</code>) is blocked until a supplier
+                    guide or sample verification is recorded on this template.
+                  </p>
+                ) : stampModal.template.publishingEligibility === 'SAMPLE_ONLY' ? (
+                  <p className="mt-1">
+                    Restricted to Sample Only (dry-run review) until verified or overridden by an
+                    admin.
+                  </p>
+                ) : (
+                  <p className="mt-1">
+                    {stampModal.template.unverifiedPrintSpecWarnings?.[0]}
+                  </p>
+                )}
+              </div>
+            ) : null}
 
             <label className="block text-xs text-slate-300">
               Target Market

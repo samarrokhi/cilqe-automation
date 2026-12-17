@@ -66,6 +66,9 @@ function mapArtworkRow(r: typeof artworkPackagesTable.$inferSelect): ArtworkPack
     ...(r.opaqueBackgroundWarning !== null && r.opaqueBackgroundWarning !== undefined
       ? { opaqueBackgroundWarning: r.opaqueBackgroundWarning === 1 }
       : {}),
+    ...(r.preflightChecks.some((c) => c.hardBorderNearEdgeWarning === true)
+      ? { hardBorderNearEdgeWarning: true }
+      : {}),
     colorSpace: r.colorSpace,
     fileSizeBytes: r.fileSizeBytes,
     compatibleProfileIds: r.compatibleProfileIds,
@@ -486,6 +489,11 @@ function mapPrintSpecRow(
     detectedAreas: r.detectedAreas,
     confidence: r.confidence,
     parserNotes: r.parserNotes,
+    category: r.category ?? null,
+    manufacturer: r.manufacturer ?? null,
+    manufacturerSku: r.manufacturerSku ?? null,
+    catalogUid: r.catalogUid ?? null,
+    blankFamilyKey: r.blankFamilyKey ?? null,
     createdBy: r.createdBy,
     createdAt: toIso(r.createdAt),
   };
@@ -564,6 +572,11 @@ export class DrizzlePrintSpecDocumentRepository implements PrintSpecDocumentRepo
       detectedAreas: doc.detectedAreas,
       confidence: doc.confidence,
       parserNotes: doc.parserNotes,
+      category: doc.category ?? null,
+      manufacturer: doc.manufacturer ?? null,
+      manufacturerSku: doc.manufacturerSku ?? null,
+      catalogUid: doc.catalogUid ?? null,
+      blankFamilyKey: doc.blankFamilyKey ?? null,
       idempotencyKey: meta.idempotencyKey,
       requestHash: meta.requestHash,
       createdBy: doc.createdBy,

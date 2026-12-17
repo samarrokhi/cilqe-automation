@@ -56,14 +56,17 @@ export class SharpImageProcessorAdapter implements ImageProcessorPort {
     }
     const normalizedBytes = await pipeline.toBuffer();
 
+    const sample = await sharp(normalizedBytes)
+      .ensureAlpha()
+      .resize(128, 128, { fit: 'fill' })
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const sampleW = sample.info.width;
+    const sampleH = sample.info.height;
+    const totalPixels = sampleW * sampleH;
+
     let opaqueBackgroundWarning = !hasAlpha;
     if (hasAlpha) {
-      const sample = await sharp(normalizedBytes)
-        .ensureAlpha()
-        .resize(128, 128, { fit: 'fill' })
-        .raw()
-        .toBuffer({ resolveWithObject: true });
-      const totalPixels = sample.info.width * sample.info.height;
       let opaqueCount = 0;
       for (let i = 3; i < sample.data.length; i += 4) {
         if (sample.data[i] === 255) opaqueCount++;
@@ -72,6 +75,21 @@ export class SharpImageProcessorAdapter implements ImageProcessorPort {
         opaqueBackgroundWarning = true;
       }
     }
+
+    const borderPx = Math.max(2, Math.round(Math.min(sampleW, sampleH) * 0.02));
+    let perimeterTotal = 0;
+    let opaquePerimeter = 0;
+    for (let y = 0; y < sampleH; y++) {
+      for (let x = 0; x < sampleW; x++) {
+        if (x < borderPx || x >= sampleW - borderPx || y < borderPx || y >= sampleH - borderPx) {
+          perimeterTotal++;
+          const alpha = sample.data[(y * sampleW + x) * 4 + 3] ?? 0;
+          if (alpha > 200) opaquePerimeter++;
+        }
+      }
+    }
+    const hardBorderNearEdgeWarning =
+      perimeterTotal > 0 && opaquePerimeter / perimeterTotal > 0.7;
 
     const thumbnailWebpBytes = await sharp(normalizedBytes)
       .resize(400, 400, {
@@ -88,6 +106,7 @@ export class SharpImageProcessorAdapter implements ImageProcessorPort {
       heightPx,
       hasAlpha,
       opaqueBackgroundWarning,
+      hardBorderNearEdgeWarning,
       colorSpace: 'srgb',
       mimeType,
       contentHash,

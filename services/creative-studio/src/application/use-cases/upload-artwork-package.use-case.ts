@@ -120,6 +120,9 @@ export class UploadArtworkPackageUseCase {
       ...(inspected.opaqueBackgroundWarning !== undefined
         ? { opaqueBackgroundWarning: inspected.opaqueBackgroundWarning }
         : {}),
+      ...(inspected.hardBorderNearEdgeWarning !== undefined
+        ? { hardBorderNearEdgeWarning: inspected.hardBorderNearEdgeWarning }
+        : {}),
       colorSpace: inspected.colorSpace,
       fileSizeBytes: inspected.normalizedBytes.byteLength,
       ...(input.targetProfileId !== undefined

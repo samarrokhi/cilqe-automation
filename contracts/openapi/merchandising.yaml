@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Merchandising Service API
-  version: 0.4.0
+  version: 0.6.0
   description: Curated Single Product Offers, Product Bundles, and Cilqe Product Templates with self-contained variant snapshots, retail pricing, margin guardrails, and creative bindings.
 paths:
   /health:
@@ -398,7 +398,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
-          description: Margin floor or creative binding requirement not met
+          description: Margin floor, creative binding requirement, or unverified structural print spec (UNVERIFIED_STRUCTURAL_PRINT_SPEC) not met
           content:
             application/json:
               schema:
@@ -922,7 +922,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
-          description: Margin floor, empty bundle, or creative binding requirement not met
+          description: Margin floor, empty bundle, creative binding requirement, or unverified structural print spec (UNVERIFIED_STRUCTURAL_PRINT_SPEC) not met
           content:
             application/json:
               schema:
@@ -1245,6 +1245,163 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorResponse'
+  /v1/product-templates/{id}/zones/{placement}/verify-sample:
+    post:
+      operationId: verifyProductTemplateZoneSample
+      summary: Record physical sample order measurements for a template print zone and upgrade provenance to SAMPLE_VERIFIED
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: placement
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/PrintPlacement'
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyPrintZoneSampleRequest'
+      responses:
+        '201':
+          description: Sample verification recorded and template print zone updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerifyPrintZoneSampleResponseDto'
+        '200':
+          description: Idempotent replay of an existing sample verification
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VerifyPrintZoneSampleResponseDto'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Template or print zone not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Idempotency-Key conflict with different request payload
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Sample verification requires non-empty notes or sampleOrderRef and positive measured dimensions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/product-templates/{id}/sample-verifications:
+    get:
+      operationId: listProductTemplateSampleVerifications
+      summary: List immutable physical sample verification records for a Cilqe Product Template
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Sample verification ledger entries for template
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SampleVerificationsListResponseDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Template not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/product-templates/{id}/spec-override:
+    post:
+      operationId: recordProductTemplateSpecOverride
+      summary: Record an audited admin-only TIER_2_GEOMETRY print-spec override
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminSpecOverrideRequest'
+      responses:
+        '200':
+          description: Updated CilqeProductTemplate with recorded AdminSpecOverride
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CilqeProductTemplateDto'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden (admin role required)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Template not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Override rejected for TIER_3_STRUCTURAL or ineligible template
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
 components:
   schemas:
     ProviderId:
@@ -1549,6 +1706,16 @@ components:
             - type: 'null'
         productTemplateId:
           type: [string, 'null']
+        publishingEligibility:
+          $ref: '#/components/schemas/PublishingEligibility'
+        unverifiedPrintSpecWarnings:
+          type: array
+          items:
+            type: string
+        adminSpecOverride:
+          oneOf:
+            - $ref: '#/components/schemas/AdminSpecOverrideDto'
+            - type: 'null'
         createdBy:
           type: string
         createdAt:
@@ -1709,6 +1876,12 @@ components:
             - type: 'null'
         productTemplateId:
           type: [string, 'null']
+        publishingEligibility:
+          $ref: '#/components/schemas/PublishingEligibility'
+        unverifiedPrintSpecWarnings:
+          type: array
+          items:
+            type: string
         createdAt:
           type: string
           format: date-time
@@ -1741,6 +1914,16 @@ components:
         marginSummary:
           oneOf:
             - $ref: '#/components/schemas/BundleMarginSummaryDto'
+            - type: 'null'
+        publishingEligibility:
+          $ref: '#/components/schemas/PublishingEligibility'
+        unverifiedPrintSpecWarnings:
+          type: array
+          items:
+            type: string
+        adminSpecOverride:
+          oneOf:
+            - $ref: '#/components/schemas/AdminSpecOverrideDto'
             - type: 'null'
         createdBy:
           type: string
@@ -1999,6 +2182,65 @@ components:
           type: array
           items:
             type: string
+        specProvenance:
+          $ref: '#/components/schemas/PrintSpecProvenance'
+        riskTier:
+          $ref: '#/components/schemas/PrintSpecRiskTier'
+        visualCalibration:
+          oneOf:
+            - $ref: '#/components/schemas/PrintZoneVisualCalibrationDto'
+            - type: 'null'
+        inheritedFromSpecId:
+          type: [string, 'null']
+        latestSampleVerification:
+          oneOf:
+            - $ref: '#/components/schemas/SampleVerificationRecordDto'
+            - type: 'null'
+    PrintSpecRiskTier:
+      type: string
+      enum: [TIER_1_PLATEN, TIER_2_GEOMETRY, TIER_3_STRUCTURAL]
+    PrintSpecProvenance:
+      type: string
+      enum: [SUPPLIER_GUIDE, SAMPLE_VERIFIED, MANUFACTURER_SKU_INHERITED, DYNAMIC_DIMENSIONS, VISUAL_CALIBRATED, MANUAL_ESTIMATE, CATEGORY_FALLBACK]
+    PrintAnchorMode:
+      type: string
+      enum: [TOP_CENTER, CENTER, BOTTOM_CENTER, FULL_WRAP]
+    PrintExclusionZoneKind:
+      type: string
+      enum: [COLLAR, POCKET, SEAM, HANDLE, CAMERA_CUTOUT, RIM, CUSTOM]
+    NormalizedPrintRegionDto:
+      type: object
+      additionalProperties: false
+      required: [xNorm, yNorm, widthNorm, heightNorm, anchorMode]
+      properties:
+        xNorm: { type: number, minimum: 0, exclusiveMaximum: 1 }
+        yNorm: { type: number, minimum: 0, exclusiveMaximum: 1 }
+        widthNorm: { type: number, exclusiveMinimum: 0, maximum: 1 }
+        heightNorm: { type: number, exclusiveMinimum: 0, maximum: 1 }
+        rotationDeg: { type: number, minimum: -45, maximum: 45 }
+        anchorMode: { $ref: '#/components/schemas/PrintAnchorMode' }
+    PrintExclusionZoneDto:
+      type: object
+      additionalProperties: false
+      required: [kind, xNorm, yNorm, widthNorm, heightNorm]
+      properties:
+        kind: { $ref: '#/components/schemas/PrintExclusionZoneKind' }
+        label: { type: [string, 'null'] }
+        xNorm: { type: number, minimum: 0, exclusiveMaximum: 1 }
+        yNorm: { type: number, minimum: 0, exclusiveMaximum: 1 }
+        widthNorm: { type: number, exclusiveMinimum: 0, maximum: 1 }
+        heightNorm: { type: number, exclusiveMinimum: 0, maximum: 1 }
+    PrintZoneVisualCalibrationDto:
+      type: object
+      additionalProperties: false
+      required: [referencePhotoId, region, updatedAt]
+      properties:
+        referencePhotoId: { type: string }
+        region: { $ref: '#/components/schemas/NormalizedPrintRegionDto' }
+        exclusionZones:
+          type: array
+          items: { $ref: '#/components/schemas/PrintExclusionZoneDto' }
+        updatedAt: { type: string, format: date-time }
     CilqeProductTemplateDto:
       type: object
       additionalProperties: false
@@ -2084,6 +2326,16 @@ components:
           type: array
           items:
             type: string
+        publishingEligibility:
+          $ref: '#/components/schemas/PublishingEligibility'
+        unverifiedPrintSpecWarnings:
+          type: array
+          items:
+            type: string
+        adminSpecOverride:
+          oneOf:
+            - $ref: '#/components/schemas/AdminSpecOverrideDto'
+            - type: 'null'
         createdBy:
           type: string
         createdAt:
@@ -2260,3 +2512,74 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/OfferVariantSnapshotDto'
+    PublishingEligibility:
+      type: string
+      enum: [LIVE_READY, SAMPLE_ONLY, BLOCKED]
+    SampleVerificationRecordDto:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - productTemplateId
+        - placement
+        - measuredWidthInches
+        - measuredHeightInches
+        - verifiedBy
+        - verifiedAt
+      properties:
+        id: { type: string }
+        productTemplateId: { type: string }
+        placement: { $ref: '#/components/schemas/PrintPlacement' }
+        sampleOrderRef: { type: [string, 'null'] }
+        measuredWidthInches: { type: number, exclusiveMinimum: 0 }
+        measuredHeightInches: { type: number, exclusiveMinimum: 0 }
+        topOffsetInches: { type: [number, 'null'], minimum: 0 }
+        horizontalDriftMm: { type: [number, 'null'] }
+        bleedObservedMm: { type: [number, 'null'], minimum: 0 }
+        samplePhotoReferenceId: { type: [string, 'null'] }
+        notes: { type: [string, 'null'] }
+        verifiedBy: { type: string }
+        verifiedAt: { type: string, format: date-time }
+    VerifyPrintZoneSampleRequest:
+      type: object
+      additionalProperties: false
+      required: [measuredWidthInches, measuredHeightInches]
+      properties:
+        sampleOrderRef: { type: [string, 'null'], maxLength: 120 }
+        measuredWidthInches: { type: number, exclusiveMinimum: 0, maximum: 200 }
+        measuredHeightInches: { type: number, exclusiveMinimum: 0, maximum: 200 }
+        topOffsetInches: { type: [number, 'null'], minimum: 0, maximum: 100 }
+        horizontalDriftMm: { type: [number, 'null'], minimum: -500, maximum: 500 }
+        bleedObservedMm: { type: [number, 'null'], minimum: 0, maximum: 100 }
+        samplePhotoReferenceId: { type: [string, 'null'], maxLength: 120 }
+        notes: { type: [string, 'null'], maxLength: 1000 }
+    VerifyPrintZoneSampleResponseDto:
+      type: object
+      additionalProperties: false
+      required: [template, verification]
+      properties:
+        template: { $ref: '#/components/schemas/CilqeProductTemplateDto' }
+        verification: { $ref: '#/components/schemas/SampleVerificationRecordDto' }
+    SampleVerificationsListResponseDto:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/SampleVerificationRecordDto' }
+    AdminSpecOverrideDto:
+      type: object
+      additionalProperties: false
+      required: [reason, approvedBy, approvedAt, riskTier]
+      properties:
+        reason: { type: string }
+        approvedBy: { type: string }
+        approvedAt: { type: string, format: date-time }
+        riskTier: { type: string, enum: [TIER_2_GEOMETRY] }
+    AdminSpecOverrideRequest:
+      type: object
+      additionalProperties: false
+      required: [reason]
+      properties:
+        reason: { type: string, minLength: 1, maxLength: 500 }

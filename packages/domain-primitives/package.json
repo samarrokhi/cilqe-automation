@@ -11,6 +11,10 @@
     "./textile-pattern": {
       "types": "./dist/textile-pattern.d.ts",
       "import": "./dist/textile-pattern.js"
+    },
+    "./print-spec-policy": {
+      "types": "./dist/print-spec-policy.d.ts",
+      "import": "./dist/print-spec-policy.js"
     }
   },
   "scripts": {

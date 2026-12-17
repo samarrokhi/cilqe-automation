@@ -14,6 +14,7 @@ import type { ProductReferencePhotoRepository } from '../../domain/ports/product
 import type { StudioBlankBaseRepository } from '../../domain/ports/studio-blank-base.repository.js';
 import { GeminiMockupAdapter } from '../../infrastructure/adapters/gemini/gemini-mockup.adapter.js';
 import { SharpMockupCompositorAdapter } from '../../infrastructure/adapters/imaging/sharp-mockup-compositor.adapter.js';
+import { SharpSyntheticGuideAdapter } from '../../infrastructure/adapters/imaging/sharp-synthetic-guide.adapter.js';
 import { InMemoryObjectStorageAdapter } from '../../infrastructure/adapters/storage/in-memory-object-storage.adapter.js';
 import { MinioObjectStorageAdapter } from '../../infrastructure/adapters/storage/minio-object-storage.adapter.js';
 import {
@@ -62,10 +63,20 @@ async function run(): Promise<void> {
       path.resolve(__dirname, '../../../drizzle/0003_product_reference_photos.sql'),
       'utf8',
     );
+    const migration4Sql = await fs.readFile(
+      path.resolve(__dirname, '../../../drizzle/0004_reference_photo_pattern_roles.sql'),
+      'utf8',
+    );
+    const migration5Sql = await fs.readFile(
+      path.resolve(__dirname, '../../../drizzle/0005_print_spec_blank_matching.sql'),
+      'utf8',
+    );
     await pool.query(migration0Sql);
     await pool.query(migration1Sql);
     await pool.query(migration2Sql);
     await pool.query(migration3Sql);
+    await pool.query(migration4Sql);
+    await pool.query(migration5Sql);
     const db = drizzle(pool, { schema });
     artworkRepository = new DrizzleArtworkPackageRepository(db);
     mockupRepository = new DrizzleMockupRepository(db);
@@ -93,6 +104,7 @@ async function run(): Promise<void> {
     objectStorage,
     compositor: new SharpMockupCompositorAdapter(objectStorage),
     aiGenerator: new GeminiMockupAdapter({ mode: providerConfig.mode }),
+    syntheticGuideRenderer: new SharpSyntheticGuideAdapter(),
   });
 
   const address = process.env.TEMPORAL_ADDRESS ?? '127.0.0.1:7233';

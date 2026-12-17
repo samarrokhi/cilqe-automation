@@ -7,6 +7,7 @@ import {
 import {
   validateAddBundleItemRequest,
   validateAddTemplateToBundleRequest,
+  validateAdminSpecOverrideRequest,
   validateCreateOfferFromTemplateRequest,
   validateCreateProductBundleRequest,
   validateCreateProductOfferRequest,
@@ -22,7 +23,10 @@ import {
   validateUpdateProductBundleRequest,
   validateUpdateProductOfferRequest,
   validateUpdateProductTemplateRequest,
+  validateVerifyPrintZoneSampleRequest,
   type CilqeProductTemplateStatus,
+  type PrintPlacement,
+  type ProductTemplateSampleVerified,
 } from '@cilqe/generated-types';
 import { resolveProviderConfig } from '@cilqe/observability';
 import {
@@ -57,12 +61,19 @@ import {
   DeleteProductTemplateUseCase,
   GetProductTemplateUseCase,
   ListProductTemplatesUseCase,
+  ListSampleVerificationsUseCase,
+  RecordAdminSpecOverrideUseCase,
   UpdateProductTemplateUseCase,
+  VerifyPrintZoneSampleUseCase,
 } from '../../application/use-cases/product-templates.use-cases.js';
 import type { ProductBundleRepository } from '../../domain/ports/product-bundle.repository.js';
 import type { ProductOfferRepository } from '../../domain/ports/product-offer.repository.js';
 import type { ProductTemplateRepository } from '../../domain/ports/product-template.repository.js';
-import { InMemoryProductTemplateRepository } from '../../infrastructure/persistence/in-memory-merchandising.repositories.js';
+import type { SampleVerificationRepository } from '../../domain/ports/sample-verification.repository.js';
+import {
+  InMemoryProductTemplateRepository,
+  InMemorySampleVerificationRepository,
+} from '../../infrastructure/persistence/in-memory-merchandising.repositories.js';
 
 export interface MerchandisingAuthConfig {
   readonly publicKeyPem?: string;
@@ -74,6 +85,8 @@ export interface BuildMerchandisingServerDeps {
   readonly offerRepository: ProductOfferRepository;
   readonly bundleRepository: ProductBundleRepository;
   readonly templateRepository?: ProductTemplateRepository;
+  readonly sampleVerificationRepository?: SampleVerificationRepository;
+  readonly onSampleVerified?: (event: ProductTemplateSampleVerified) => void | Promise<void>;
   readonly auth?: MerchandisingAuthConfig;
 }
 
@@ -102,7 +115,8 @@ function mapDomainErrorStatus(code: string): number {
     code === 'OFFER_NOT_FOUND' ||
     code === 'BUNDLE_NOT_FOUND' ||
     code === 'BUNDLE_ITEM_NOT_FOUND' ||
-    code === 'TEMPLATE_NOT_FOUND'
+    code === 'TEMPLATE_NOT_FOUND' ||
+    code === 'PRINT_ZONE_NOT_FOUND'
   ) {
     return 404;
   }
@@ -117,7 +131,12 @@ function mapDomainErrorStatus(code: string): number {
     code === 'MARGIN_BELOW_FLOOR' ||
     code === 'CREATIVE_BINDING_INCOMPLETE' ||
     code === 'BUNDLE_EMPTY' ||
-    code === 'TEMPLATE_INCOMPLETE'
+    code === 'TEMPLATE_INCOMPLETE' ||
+    code === 'INVALID_SAMPLE_VERIFICATION' ||
+    code === 'UNVERIFIED_STRUCTURAL_PRINT_SPEC' ||
+    code === 'STRUCTURAL_OVERRIDE_FORBIDDEN' ||
+    code === 'OVERRIDE_NOT_APPLICABLE' ||
+    code === 'INVALID_OVERRIDE_REASON'
   ) {
     return 422;
   }
@@ -128,6 +147,15 @@ const VALID_TEMPLATE_STATUSES = new Set<CilqeProductTemplateStatus>([
   'DRAFT',
   'ACTIVE',
   'ARCHIVED',
+]);
+
+const VALID_PRINT_PLACEMENTS = new Set<PrintPlacement>([
+  'default',
+  'back',
+  'sleeve_left',
+  'sleeve_right',
+  'neck_outer',
+  'neck_inner',
 ]);
 
 export function buildServer(deps: BuildMerchandisingServerDeps): FastifyInstance {
@@ -161,6 +189,8 @@ export function buildServer(deps: BuildMerchandisingServerDeps): FastifyInstance
 
   const templateRepository =
     deps.templateRepository ?? new InMemoryProductTemplateRepository();
+  const sampleVerificationRepository =
+    deps.sampleVerificationRepository ?? new InMemorySampleVerificationRepository();
   const listTemplates = new ListProductTemplatesUseCase(templateRepository);
   const getTemplate = new GetProductTemplateUseCase(templateRepository);
   const createTemplate = new CreateProductTemplateUseCase(templateRepository);
@@ -174,6 +204,15 @@ export function buildServer(deps: BuildMerchandisingServerDeps): FastifyInstance
     templateRepository,
     deps.bundleRepository,
   );
+  const verifyZoneSample = new VerifyPrintZoneSampleUseCase(
+    templateRepository,
+    sampleVerificationRepository,
+  );
+  const listSampleVerifications = new ListSampleVerificationsUseCase(
+    templateRepository,
+    sampleVerificationRepository,
+  );
+  const recordSpecOverride = new RecordAdminSpecOverrideUseCase(templateRepository);
 
   const publicKeyPem = deps.auth?.publicKeyPem ?? process.env.INTERNAL_JWT_PUBLIC_KEY;
   const jwksUrl = deps.auth?.jwksUrl ?? process.env.INTERNAL_JWT_JWKS_URL;
@@ -808,6 +847,87 @@ export function buildServer(deps: BuildMerchandisingServerDeps): FastifyInstance
         });
       }
       return reply.status(201).send(result.value);
+    },
+  );
+
+  app.post<{ Params: { id: string; placement: string } }>(
+    '/v1/product-templates/:id/zones/:placement/verify-sample',
+    { preHandler: operatorOrAdminGuard },
+    async (request, reply) => {
+      const placementRaw = request.params.placement.trim() as PrintPlacement;
+      if (!VALID_PRINT_PLACEMENTS.has(placementRaw)) {
+        return reply.status(400).send({
+          code: 'INVALID_PLACEMENT',
+          message: `Unsupported print placement: ${request.params.placement}`,
+        });
+      }
+      const validation = validateVerifyPrintZoneSampleRequest(request.body ?? {});
+      if (!validation.ok || !validation.data) {
+        return reply.status(400).send({
+          code: 'CONTRACT_VALIDATION_ERROR',
+          message: 'Request body failed VerifyPrintZoneSampleRequest schema validation.',
+        });
+      }
+      const rawIdem = request.headers['idempotency-key'];
+      const idempotencyKey = typeof rawIdem === 'string' ? rawIdem : undefined;
+      const result = await verifyZoneSample.execute(
+        request.params.id,
+        placementRaw,
+        validation.data,
+        request.actor?.sub ?? 'unknown',
+        idempotencyKey,
+      );
+      if (!result.ok) {
+        return reply.status(mapDomainErrorStatus(result.error.code)).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+      if (!result.value.replayed && result.value.sampleVerifiedEvent) {
+        await deps.onSampleVerified?.(result.value.sampleVerifiedEvent);
+      }
+      return reply.status(result.value.replayed ? 200 : 201).send(result.value.response);
+    },
+  );
+
+  app.get<{ Params: { id: string } }>(
+    '/v1/product-templates/:id/sample-verifications',
+    { preHandler: viewerOrAboveGuard },
+    async (request, reply) => {
+      const result = await listSampleVerifications.execute(request.params.id);
+      if (!result.ok) {
+        return reply.status(mapDomainErrorStatus(result.error.code)).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+      return reply.status(200).send(result.value);
+    },
+  );
+
+  app.post<{ Params: { id: string } }>(
+    '/v1/product-templates/:id/spec-override',
+    { preHandler: adminOnlyGuard },
+    async (request, reply) => {
+      const validation = validateAdminSpecOverrideRequest(request.body ?? {});
+      if (!validation.ok || !validation.data) {
+        return reply.status(400).send({
+          code: 'CONTRACT_VALIDATION_ERROR',
+          message: 'Request body failed AdminSpecOverrideRequest schema validation.',
+        });
+      }
+      const result = await recordSpecOverride.execute(
+        request.params.id,
+        validation.data.reason,
+        request.actor?.sub ?? 'unknown',
+      );
+      if (!result.ok) {
+        return reply.status(mapDomainErrorStatus(result.error.code)).send({
+          code: result.error.code,
+          message: result.error.message,
+        });
+      }
+      return reply.status(200).send(result.value);
     },
   );
 

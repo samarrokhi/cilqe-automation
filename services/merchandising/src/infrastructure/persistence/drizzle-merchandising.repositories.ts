@@ -1,4 +1,4 @@
-import type { ProductBundleItemDto } from '@cilqe/generated-types';
+import type { ProductBundleItemDto, SampleVerificationRecordDto } from '@cilqe/generated-types';
 import { and, asc, desc, eq, ilike, inArray, or, sql, type SQL } from 'drizzle-orm';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { ProductBundle } from '../../domain/entities/product-bundle.js';
@@ -20,11 +20,16 @@ import type {
   ProductTemplateRepository,
   StoredProductTemplateRecord,
 } from '../../domain/ports/product-template.repository.js';
+import type {
+  SampleVerificationRepository,
+  StoredSampleVerificationRecord,
+} from '../../domain/ports/sample-verification.repository.js';
 import {
   productBundleItemsTable,
   productBundlesTable,
   productOffersTable,
   productTemplatesTable,
+  templateSampleVerificationsTable,
 } from './schema.js';
 import type * as schema from './schema.js';
 
@@ -95,6 +100,9 @@ export class DrizzleProductOfferRepository implements ProductOfferRepository {
         marginSummary: null,
         creativeBinding: r.creativeBinding ?? null,
         productTemplateId: r.productTemplateId ?? null,
+        publishingEligibility: r.publishingEligibility ?? 'LIVE_READY',
+        unverifiedPrintSpecWarnings: r.unverifiedPrintSpecWarnings ?? [],
+        adminSpecOverride: r.adminSpecOverride ?? null,
         createdBy: r.createdBy,
         createdAt: toIso(r.createdAt),
         updatedAt: toIso(r.updatedAt),
@@ -140,6 +148,9 @@ export class DrizzleProductOfferRepository implements ProductOfferRepository {
       marginSummary: null,
       creativeBinding: row.creativeBinding ?? null,
       productTemplateId: row.productTemplateId ?? null,
+      publishingEligibility: row.publishingEligibility ?? 'LIVE_READY',
+      unverifiedPrintSpecWarnings: row.unverifiedPrintSpecWarnings ?? [],
+      adminSpecOverride: row.adminSpecOverride ?? null,
       createdBy: row.createdBy,
       createdAt: toIso(row.createdAt),
       updatedAt: toIso(row.updatedAt),
@@ -171,6 +182,9 @@ export class DrizzleProductOfferRepository implements ProductOfferRepository {
         pricing: dto.pricing,
         creativeBinding: dto.creativeBinding,
         productTemplateId: dto.productTemplateId ?? null,
+        publishingEligibility: dto.publishingEligibility ?? 'LIVE_READY',
+        unverifiedPrintSpecWarnings: [...(dto.unverifiedPrintSpecWarnings ?? [])],
+        adminSpecOverride: dto.adminSpecOverride ?? null,
         createdBy: dto.createdBy,
         createdAt: dto.createdAt,
         updatedAt: dto.updatedAt,
@@ -183,6 +197,9 @@ export class DrizzleProductOfferRepository implements ProductOfferRepository {
           variants: dto.variants,
           pricing: dto.pricing,
           creativeBinding: dto.creativeBinding,
+          publishingEligibility: dto.publishingEligibility ?? 'LIVE_READY',
+          unverifiedPrintSpecWarnings: [...(dto.unverifiedPrintSpecWarnings ?? [])],
+          adminSpecOverride: dto.adminSpecOverride ?? null,
           updatedAt: dto.updatedAt,
         },
       });
@@ -263,6 +280,8 @@ export class DrizzleProductBundleRepository implements ProductBundleRepository {
         variants: row.variants,
         creativeBinding: row.creativeBinding ?? null,
         productTemplateId: row.productTemplateId ?? null,
+        publishingEligibility: row.publishingEligibility ?? 'LIVE_READY',
+        unverifiedPrintSpecWarnings: row.unverifiedPrintSpecWarnings ?? [],
         createdAt: toIso(row.createdAt),
         updatedAt: toIso(row.updatedAt),
       });
@@ -279,6 +298,9 @@ export class DrizzleProductBundleRepository implements ProductBundleRepository {
         items: itemsByBundle.get(b.id) ?? [],
         pricing: b.pricing ?? null,
         marginSummary: null,
+        publishingEligibility: b.publishingEligibility ?? 'LIVE_READY',
+        unverifiedPrintSpecWarnings: b.unverifiedPrintSpecWarnings ?? [],
+        adminSpecOverride: b.adminSpecOverride ?? null,
         createdBy: b.createdBy,
         createdAt: toIso(b.createdAt),
         updatedAt: toIso(b.updatedAt),
@@ -334,11 +356,16 @@ export class DrizzleProductBundleRepository implements ProductBundleRepository {
         variants: row.variants,
         creativeBinding: row.creativeBinding ?? null,
         productTemplateId: row.productTemplateId ?? null,
+        publishingEligibility: row.publishingEligibility ?? 'LIVE_READY',
+        unverifiedPrintSpecWarnings: row.unverifiedPrintSpecWarnings ?? [],
         createdAt: toIso(row.createdAt),
         updatedAt: toIso(row.updatedAt),
       })),
       pricing: bundleRow.pricing ?? null,
       marginSummary: null,
+      publishingEligibility: bundleRow.publishingEligibility ?? 'LIVE_READY',
+      unverifiedPrintSpecWarnings: bundleRow.unverifiedPrintSpecWarnings ?? [],
+      adminSpecOverride: bundleRow.adminSpecOverride ?? null,
       createdBy: bundleRow.createdBy,
       createdAt: toIso(bundleRow.createdAt),
       updatedAt: toIso(bundleRow.updatedAt),
@@ -359,6 +386,9 @@ export class DrizzleProductBundleRepository implements ProductBundleRepository {
           country: dto.country,
           currency: dto.currency,
           pricing: dto.pricing,
+          publishingEligibility: dto.publishingEligibility ?? 'LIVE_READY',
+          unverifiedPrintSpecWarnings: [...(dto.unverifiedPrintSpecWarnings ?? [])],
+          adminSpecOverride: dto.adminSpecOverride ?? null,
           createdBy: dto.createdBy,
           createdAt: dto.createdAt,
           updatedAt: dto.updatedAt,
@@ -369,6 +399,9 @@ export class DrizzleProductBundleRepository implements ProductBundleRepository {
             title: dto.title,
             status: dto.status,
             pricing: dto.pricing,
+            publishingEligibility: dto.publishingEligibility ?? 'LIVE_READY',
+            unverifiedPrintSpecWarnings: [...(dto.unverifiedPrintSpecWarnings ?? [])],
+            adminSpecOverride: dto.adminSpecOverride ?? null,
             updatedAt: dto.updatedAt,
           },
         });
@@ -397,6 +430,8 @@ export class DrizzleProductBundleRepository implements ProductBundleRepository {
             variants: item.variants,
             creativeBinding: item.creativeBinding,
             productTemplateId: item.productTemplateId ?? null,
+            publishingEligibility: item.publishingEligibility ?? 'LIVE_READY',
+            unverifiedPrintSpecWarnings: [...(item.unverifiedPrintSpecWarnings ?? [])],
             createdAt: item.createdAt,
             updatedAt: item.updatedAt,
           })),
@@ -438,6 +473,9 @@ function mapTemplateRow(
     sizeGuide: row.sizeGuide,
     printZones: row.printZones,
     studioBlankBaseIds: row.studioBlankBaseIds,
+    publishingEligibility: row.publishingEligibility ?? 'LIVE_READY',
+    unverifiedPrintSpecWarnings: row.unverifiedPrintSpecWarnings ?? [],
+    adminSpecOverride: row.adminSpecOverride ?? null,
     createdBy: row.createdBy,
     createdAt: toIso(row.createdAt),
     updatedAt: toIso(row.updatedAt),
@@ -545,6 +583,9 @@ export class DrizzleProductTemplateRepository implements ProductTemplateReposito
         sizeGuide: dto.sizeGuide,
         printZones: dto.printZones,
         studioBlankBaseIds: dto.studioBlankBaseIds,
+        publishingEligibility: dto.publishingEligibility ?? 'LIVE_READY',
+        unverifiedPrintSpecWarnings: [...(dto.unverifiedPrintSpecWarnings ?? [])],
+        adminSpecOverride: dto.adminSpecOverride ?? null,
         idempotencyKey: meta?.idempotencyKey ?? null,
         requestHash: meta?.requestHash ?? null,
         createdBy: dto.createdBy,
@@ -570,6 +611,9 @@ export class DrizzleProductTemplateRepository implements ProductTemplateReposito
           sizeGuide: dto.sizeGuide,
           printZones: dto.printZones,
           studioBlankBaseIds: dto.studioBlankBaseIds,
+          publishingEligibility: dto.publishingEligibility ?? 'LIVE_READY',
+          unverifiedPrintSpecWarnings: [...(dto.unverifiedPrintSpecWarnings ?? [])],
+          adminSpecOverride: dto.adminSpecOverride ?? null,
           updatedAt: dto.updatedAt,
         },
       });
@@ -581,5 +625,77 @@ export class DrizzleProductTemplateRepository implements ProductTemplateReposito
       .where(eq(productTemplatesTable.id, id))
       .returning({ id: productTemplatesTable.id });
     return deleted.length > 0;
+  }
+}
+
+function mapSampleVerificationRow(
+  row: typeof templateSampleVerificationsTable.$inferSelect,
+): SampleVerificationRecordDto {
+  return {
+    id: row.id,
+    productTemplateId: row.productTemplateId,
+    placement: row.placement,
+    sampleOrderRef: row.sampleOrderRef ?? null,
+    measuredWidthInches: row.measuredWidthInches,
+    measuredHeightInches: row.measuredHeightInches,
+    topOffsetInches: row.topOffsetInches ?? null,
+    horizontalDriftMm: row.horizontalDriftMm ?? null,
+    bleedObservedMm: row.bleedObservedMm ?? null,
+    samplePhotoReferenceId: row.samplePhotoReferenceId ?? null,
+    notes: row.notes ?? null,
+    verifiedBy: row.verifiedBy,
+    verifiedAt: toIso(row.verifiedAt),
+  };
+}
+
+export class DrizzleSampleVerificationRepository implements SampleVerificationRepository {
+  public constructor(private readonly db: MerchandisingDb) {}
+
+  public async listByTemplateId(productTemplateId: string): Promise<SampleVerificationRecordDto[]> {
+    const rows = await this.db
+      .select()
+      .from(templateSampleVerificationsTable)
+      .where(eq(templateSampleVerificationsTable.productTemplateId, productTemplateId))
+      .orderBy(desc(templateSampleVerificationsTable.verifiedAt));
+    return rows.map(mapSampleVerificationRow);
+  }
+
+  public async findByIdempotencyKey(
+    idempotencyKey: string,
+  ): Promise<StoredSampleVerificationRecord | null> {
+    const [row] = await this.db
+      .select()
+      .from(templateSampleVerificationsTable)
+      .where(eq(templateSampleVerificationsTable.idempotencyKey, idempotencyKey))
+      .limit(1);
+    if (!row) return null;
+    return {
+      record: mapSampleVerificationRow(row),
+      idempotencyKey: row.idempotencyKey,
+      requestHash: row.requestHash,
+    };
+  }
+
+  public async save(
+    record: SampleVerificationRecordDto,
+    meta?: { idempotencyKey?: string | null; requestHash?: string | null },
+  ): Promise<void> {
+    await this.db.insert(templateSampleVerificationsTable).values({
+      id: record.id,
+      productTemplateId: record.productTemplateId,
+      placement: record.placement,
+      sampleOrderRef: record.sampleOrderRef ?? null,
+      measuredWidthInches: record.measuredWidthInches,
+      measuredHeightInches: record.measuredHeightInches,
+      topOffsetInches: record.topOffsetInches ?? null,
+      horizontalDriftMm: record.horizontalDriftMm ?? null,
+      bleedObservedMm: record.bleedObservedMm ?? null,
+      samplePhotoReferenceId: record.samplePhotoReferenceId ?? null,
+      notes: record.notes ?? null,
+      idempotencyKey: meta?.idempotencyKey ?? null,
+      requestHash: meta?.requestHash ?? null,
+      verifiedBy: record.verifiedBy,
+      verifiedAt: record.verifiedAt,
+    });
   }
 }

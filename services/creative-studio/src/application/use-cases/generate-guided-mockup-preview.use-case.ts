@@ -1,4 +1,11 @@
-import { DomainError, err, normalizeColorSlug, ok, type Result } from '@cilqe/domain-primitives';
+import {
+  DomainError,
+  err,
+  normalizeColorSlug,
+  ok,
+  validatePrintZoneVisualCalibration,
+  type Result,
+} from '@cilqe/domain-primitives';
 import type {
   GenerateGuidedMockupPreviewRequest,
   GenerateGuidedMockupPreviewResponseDto,
@@ -17,6 +24,7 @@ import type { ArtworkPackageRepository } from '../../domain/ports/artwork-packag
 import type { ObjectStoragePort } from '../../domain/ports/object-storage.port.js';
 import type { PrintSpecDocumentRepository } from '../../domain/ports/print-spec-document.repository.js';
 import type { ProductReferencePhotoRepository } from '../../domain/ports/product-reference-photo.repository.js';
+import type { SyntheticGuideRendererPort } from '../../domain/ports/synthetic-guide-renderer.port.js';
 
 function summarizePrintSpec(doc: PrintSpecDocumentDto): string {
   const areaText = doc.detectedAreas
@@ -37,11 +45,18 @@ export class GenerateGuidedMockupPreviewUseCase {
     private readonly objectStorage: ObjectStoragePort,
     private readonly aiGenerator: AiMockupGeneratorPort,
     private readonly providerMode: ProviderMode,
+    private readonly syntheticGuideRenderer?: SyntheticGuideRendererPort,
   ) {}
 
   public async execute(
     req: GenerateGuidedMockupPreviewRequest,
   ): Promise<Result<GenerateGuidedMockupPreviewResponseDto>> {
+    if (req.visualCalibration) {
+      const calValidation = validatePrintZoneVisualCalibration(req.visualCalibration);
+      if (!calValidation.ok) {
+        return err(new DomainError(calValidation.code, calValidation.message));
+      }
+    }
     const artwork = await this.artworkRepository.findById(req.artworkPackageId);
     if (!artwork) {
       return err(
@@ -175,6 +190,44 @@ export class GenerateGuidedMockupPreviewUseCase {
     const widthInches = req.widthInches ?? inferredWidthIn;
     const heightInches = req.heightInches ?? inferredHeightIn;
 
+    let usedSyntheticGuide = false;
+    if (loadedGuides.length === 0 && req.visualCalibration && this.syntheticGuideRenderer) {
+      let targetPhotoBytes: Uint8Array | undefined;
+      const targetRefId = req.visualCalibration.referencePhotoId.trim();
+      const targetPhotoDto =
+        candidatePhotosById.get(targetRefId) ??
+        (await this.referencePhotoRepository.findById(targetRefId));
+      if (targetPhotoDto) {
+        const obj = await this.objectStorage.getObject(targetPhotoDto.storageKey);
+        if (obj) {
+          targetPhotoBytes = obj.body;
+        }
+      }
+      if (!targetPhotoBytes) {
+        targetPhotoBytes = loadedPhotos[0]?.bytes;
+      }
+
+      if (targetPhotoBytes) {
+        const synthetic = await this.syntheticGuideRenderer.renderSyntheticGuide({
+          referencePhotoBytes: targetPhotoBytes,
+          category: req.category,
+          placement: req.placement,
+          visualCalibration: req.visualCalibration,
+          ...(widthInches !== undefined ? { widthInches } : {}),
+          ...(heightInches !== undefined ? { heightInches } : {}),
+        });
+        loadedGuides.push({
+          bytes: synthetic.pngBytes,
+          mimeType: 'image/png',
+          previewPngBytes: synthetic.pngBytes,
+          filename: 'synthetic-visual-guide.png',
+          summary: synthetic.summary,
+          isSynthetic: true,
+        });
+        usedSyntheticGuide = true;
+      }
+    }
+
     try {
       const rendered = await this.aiGenerator.generateGuidedMockup({
         category: req.category,
@@ -199,6 +252,10 @@ export class GenerateGuidedMockupPreviewUseCase {
         ...(req.outputQuality !== undefined ? { outputQuality: req.outputQuality } : {}),
         ...(req.scenePreset !== undefined ? { scenePreset: req.scenePreset } : {}),
         ...(req.customPrompt !== undefined ? { customPrompt: req.customPrompt } : {}),
+        ...(req.specProvenance !== undefined ? { specProvenance: req.specProvenance } : {}),
+        ...(req.visualCalibration !== undefined
+          ? { visualCalibration: req.visualCalibration }
+          : {}),
       });
 
       return ok({
@@ -212,6 +269,7 @@ export class GenerateGuidedMockupPreviewUseCase {
         printGuideCount: loadedGuides.length,
         engine: this.providerMode === 'mock' ? 'GEMINI_MOCK' : 'GEMINI_MULTIMODAL',
         notes: req.placementNotes ?? null,
+        usedSyntheticGuide,
       });
     } catch (cause) {
       return err(

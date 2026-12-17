@@ -29,6 +29,11 @@ channels:
     messages:
       CilqeProductTemplatePublished:
         $ref: '#/components/messages/CilqeProductTemplatePublished'
+  merchandisingProductTemplateSampleVerified:
+    address: merchandising.product-template.sample-verified
+    messages:
+      ProductTemplateSampleVerified:
+        $ref: '#/components/messages/ProductTemplateSampleVerified'
   merchandisingBundleReadyForReview:
     address: merchandising.bundle.ready-for-review
     messages:
@@ -398,3 +403,42 @@ components:
             type: integer
           printZoneCount:
             type: integer
+    ProductTemplateSampleVerified:
+      name: ProductTemplateSampleVerified
+      payload:
+        type: object
+        additionalProperties: false
+        required:
+          - eventId
+          - occurredAt
+          - productTemplateId
+          - placement
+          - sampleVerificationId
+          - measuredWidthInches
+          - measuredHeightInches
+          - publishingEligibility
+          - verifiedBy
+        properties:
+          eventId:
+            type: string
+          occurredAt:
+            type: string
+            format: date-time
+          productTemplateId:
+            type: string
+          placement:
+            type: string
+            enum: [default, back, sleeve_left, sleeve_right, neck_outer, neck_inner]
+          sampleVerificationId:
+            type: string
+          measuredWidthInches:
+            type: number
+          measuredHeightInches:
+            type: number
+          publishingEligibility:
+            type: string
+            enum: [LIVE_READY, SAMPLE_ONLY, BLOCKED]
+          sampleOrderRef:
+            type: [string, 'null']
+          verifiedBy:
+            type: string

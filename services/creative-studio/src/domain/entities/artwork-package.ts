@@ -20,6 +20,7 @@ export interface CreateArtworkPackageInput {
   readonly heightPx: number;
   readonly hasAlpha: boolean;
   readonly opaqueBackgroundWarning?: boolean;
+  readonly hardBorderNearEdgeWarning?: boolean;
   readonly colorSpace: string;
   readonly fileSizeBytes: number;
   readonly targetProfileId?: string;
@@ -77,6 +78,9 @@ export class ArtworkPackage {
         widthPx: input.widthPx,
         heightPx: input.heightPx,
         hasAlpha: input.hasAlpha,
+        ...(input.hardBorderNearEdgeWarning !== undefined
+          ? { hardBorderNearEdgeWarning: input.hardBorderNearEdgeWarning }
+          : {}),
       },
       input.targetProfileId,
     );
@@ -105,6 +109,9 @@ export class ArtworkPackage {
         hasAlpha: input.hasAlpha,
         ...(input.opaqueBackgroundWarning !== undefined
           ? { opaqueBackgroundWarning: input.opaqueBackgroundWarning }
+          : {}),
+        ...(input.hardBorderNearEdgeWarning !== undefined
+          ? { hardBorderNearEdgeWarning: input.hardBorderNearEdgeWarning }
           : {}),
         colorSpace: input.colorSpace || 'srgb',
         fileSizeBytes: input.fileSizeBytes,

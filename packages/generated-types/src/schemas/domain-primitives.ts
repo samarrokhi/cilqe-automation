@@ -60,6 +60,8 @@ export interface ArtworkPreflightCheckDto {
   requiredWidthPx: number;
   requiredHeightPx: number;
   reasons: string[];
+  unverifiedSafeMarginApplied?: boolean;
+  hardBorderNearEdgeWarning?: boolean;
 }
 
 export interface ArtworkPackageDto {
@@ -79,6 +81,7 @@ export interface ArtworkPackageDto {
   uploadedBy: string;
   createdAt: string;
   opaqueBackgroundWarning?: boolean;
+  hardBorderNearEdgeWarning?: boolean;
 }
 
 export interface PaginatedArtworkPackagesResponseDto {
@@ -343,6 +346,8 @@ export interface CreateMockupRenderJobRequest {
     | [string, string, string, string, string, string, string, string];
   placementNotes?: string | null;
   useGuidedAi?: boolean;
+  specProvenance?: PrintSpecProvenance;
+  visualCalibration?: PrintZoneVisualCalibrationDto | null;
 }
 
 export interface MockupRenderJobDto {
@@ -752,6 +757,9 @@ export interface ProductOfferDto {
   marginSummary: MarginSummaryDto | null;
   creativeBinding: OfferCreativeBindingDto | null;
   productTemplateId?: string | null;
+  publishingEligibility?: PublishingEligibility;
+  unverifiedPrintSpecWarnings?: string[];
+  adminSpecOverride?: AdminSpecOverrideDto | null;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
@@ -826,6 +834,8 @@ export interface ProductBundleItemDto {
   variants: [OfferVariantSnapshotDto, ...OfferVariantSnapshotDto[]];
   creativeBinding: OfferCreativeBindingDto | null;
   productTemplateId?: string | null;
+  publishingEligibility?: PublishingEligibility;
+  unverifiedPrintSpecWarnings?: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -839,6 +849,9 @@ export interface ProductBundleDto {
   items: ProductBundleItemDto[];
   pricing: BundlePricingConfigDto | null;
   marginSummary: BundleMarginSummaryDto | null;
+  publishingEligibility?: PublishingEligibility;
+  unverifiedPrintSpecWarnings?: string[];
+  adminSpecOverride?: AdminSpecOverrideDto | null;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
@@ -946,6 +959,11 @@ export interface PrintSpecDocumentDto {
   detectedAreas: PrintSpecExtractedAreaDto[];
   confidence: PrintSpecParseConfidence;
   parserNotes: string[];
+  category?: BlankCategory | null;
+  manufacturer?: string | null;
+  manufacturerSku?: string | null;
+  catalogUid?: string | null;
+  blankFamilyKey?: string | null;
   createdBy: string;
   createdAt: string;
 }
@@ -986,6 +1004,11 @@ export interface ProductTemplatePrintZoneDto {
   referencePhotoIds?: string[];
   placementNotes?: string | null;
   studioBlankBaseIds: string[];
+  specProvenance?: PrintSpecProvenance;
+  riskTier?: PrintSpecRiskTier;
+  visualCalibration?: PrintZoneVisualCalibrationDto | null;
+  inheritedFromSpecId?: string | null;
+  latestSampleVerification?: SampleVerificationRecordDto | null;
 }
 
 export interface CilqeProductTemplateDto {
@@ -1013,6 +1036,9 @@ export interface CilqeProductTemplateDto {
   studioBlankBaseIds: string[];
   referencePhotoIds?: string[];
   printSpecIds?: string[];
+  publishingEligibility?: PublishingEligibility;
+  unverifiedPrintSpecWarnings?: string[];
+  adminSpecOverride?: AdminSpecOverrideDto | null;
   createdBy: string;
   createdAt: string;
   updatedAt: string;
@@ -1160,6 +1186,8 @@ export interface GenerateGuidedMockupPreviewRequest {
   outputQuality?: GuidedOutputQuality;
   scenePreset?: MockupScenePreset | null;
   customPrompt?: string;
+  specProvenance?: PrintSpecProvenance;
+  visualCalibration?: PrintZoneVisualCalibrationDto | null;
 }
 
 export interface GenerateGuidedMockupPreviewResponseDto {
@@ -1173,6 +1201,7 @@ export interface GenerateGuidedMockupPreviewResponseDto {
   printGuideCount: number;
   engine: "GEMINI_MULTIMODAL" | "GEMINI_MOCK";
   notes?: string | null;
+  usedSyntheticGuide?: boolean;
 }
 
 export interface SynthesizePatternedBlankRequest {
@@ -1189,6 +1218,8 @@ export interface SynthesizePatternedBlankRequest {
   contrastSpec?: ColorwayContrastSpecDto;
   outputQuality?: GuidedOutputQuality;
   customPrompt?: string;
+  specProvenance?: PrintSpecProvenance;
+  visualCalibration?: PrintZoneVisualCalibrationDto | null;
 }
 
 export interface SynthesizePatternedBlankResponseDto {
@@ -1228,9 +1259,172 @@ export interface ResolveSupplierProductRequest {
   catalogUid?: string;
 }
 
+export type PrintSpecRiskTier = "TIER_1_PLATEN" | "TIER_2_GEOMETRY" | "TIER_3_STRUCTURAL";
+
+export type PrintSpecProvenance =
+  | "SUPPLIER_GUIDE"
+  | "SAMPLE_VERIFIED"
+  | "MANUFACTURER_SKU_INHERITED"
+  | "DYNAMIC_DIMENSIONS"
+  | "VISUAL_CALIBRATED"
+  | "MANUAL_ESTIMATE"
+  | "CATEGORY_FALLBACK";
+
+export type PrintAnchorMode = "TOP_CENTER" | "CENTER" | "BOTTOM_CENTER" | "FULL_WRAP";
+
+export type PrintExclusionZoneKind = "COLLAR" | "POCKET" | "SEAM" | "HANDLE" | "CAMERA_CUTOUT" | "RIM" | "CUSTOM";
+
+export interface NormalizedPrintRegionDto {
+  xNorm: number;
+  yNorm: number;
+  widthNorm: number;
+  heightNorm: number;
+  rotationDeg?: number;
+  anchorMode: PrintAnchorMode;
+}
+
+export interface PrintExclusionZoneDto {
+  kind: PrintExclusionZoneKind;
+  label?: string | null;
+  xNorm: number;
+  yNorm: number;
+  widthNorm: number;
+  heightNorm: number;
+}
+
+export interface PrintZoneVisualCalibrationDto {
+  referencePhotoId: string;
+  region: NormalizedPrintRegionDto;
+  /**
+   * @maxItems 8
+   */
+  exclusionZones?:
+    | []
+    | [PrintExclusionZoneDto]
+    | [PrintExclusionZoneDto, PrintExclusionZoneDto]
+    | [PrintExclusionZoneDto, PrintExclusionZoneDto, PrintExclusionZoneDto]
+    | [PrintExclusionZoneDto, PrintExclusionZoneDto, PrintExclusionZoneDto, PrintExclusionZoneDto]
+    | [
+        PrintExclusionZoneDto,
+        PrintExclusionZoneDto,
+        PrintExclusionZoneDto,
+        PrintExclusionZoneDto,
+        PrintExclusionZoneDto
+      ]
+    | [
+        PrintExclusionZoneDto,
+        PrintExclusionZoneDto,
+        PrintExclusionZoneDto,
+        PrintExclusionZoneDto,
+        PrintExclusionZoneDto,
+        PrintExclusionZoneDto
+      ]
+    | [
+        PrintExclusionZoneDto,
+        PrintExclusionZoneDto,
+        PrintExclusionZoneDto,
+        PrintExclusionZoneDto,
+        PrintExclusionZoneDto,
+        PrintExclusionZoneDto,
+        PrintExclusionZoneDto
+      ]
+    | [
+        PrintExclusionZoneDto,
+        PrintExclusionZoneDto,
+        PrintExclusionZoneDto,
+        PrintExclusionZoneDto,
+        PrintExclusionZoneDto,
+        PrintExclusionZoneDto,
+        PrintExclusionZoneDto,
+        PrintExclusionZoneDto
+      ];
+  updatedAt: string;
+}
+
 export interface ResolveSupplierProductResponseDto {
   matchedProductUid: string;
   catalogUid: string;
   fallbackSingleVariant: boolean;
   family: CatalogFamilyVariantsResponseDto;
+}
+
+export type PrintSpecMatchConfidence = "EXACT_MANUFACTURER_SKU" | "SAME_FAMILY" | "EQUIVALENT_CATEGORY_DIMENSIONS";
+
+export type PublishingEligibility = "LIVE_READY" | "SAMPLE_ONLY" | "BLOCKED";
+
+export interface PrintSpecSuggestionDto {
+  spec: PrintSpecDocumentDto;
+  matchConfidence: PrintSpecMatchConfidence;
+  matchReason: string;
+}
+
+export interface PrintSpecSuggestionsResponseDto {
+  items: PrintSpecSuggestionDto[];
+}
+
+export interface GenerateCalibrationGridRequest {
+  widthInches: number;
+  heightInches: number;
+  minDpi?: number;
+  bleedMarginPx?: number;
+  safeMarginPx?: number;
+  requireAlpha?: boolean;
+  label?: string | null;
+}
+
+export interface CalibrationGridResponseDto {
+  contentHash: string;
+  storageKey: string;
+  imageUrl: string;
+  widthPx: number;
+  heightPx: number;
+  dpi: number;
+  requireAlpha: boolean;
+}
+
+export interface SampleVerificationRecordDto {
+  id: string;
+  productTemplateId: string;
+  placement: PrintPlacement;
+  sampleOrderRef?: string | null;
+  measuredWidthInches: number;
+  measuredHeightInches: number;
+  topOffsetInches?: number | null;
+  horizontalDriftMm?: number | null;
+  bleedObservedMm?: number | null;
+  samplePhotoReferenceId?: string | null;
+  notes?: string | null;
+  verifiedBy: string;
+  verifiedAt: string;
+}
+
+export interface VerifyPrintZoneSampleRequest {
+  sampleOrderRef?: string | null;
+  measuredWidthInches: number;
+  measuredHeightInches: number;
+  topOffsetInches?: number | null;
+  horizontalDriftMm?: number | null;
+  bleedObservedMm?: number | null;
+  samplePhotoReferenceId?: string | null;
+  notes?: string | null;
+}
+
+export interface VerifyPrintZoneSampleResponseDto {
+  template: CilqeProductTemplateDto;
+  verification: SampleVerificationRecordDto;
+}
+
+export interface SampleVerificationsListResponseDto {
+  items: SampleVerificationRecordDto[];
+}
+
+export interface AdminSpecOverrideDto {
+  reason: string;
+  approvedBy: string;
+  approvedAt: string;
+  riskTier: "TIER_2_GEOMETRY";
+}
+
+export interface AdminSpecOverrideRequest {
+  reason: string;
 }

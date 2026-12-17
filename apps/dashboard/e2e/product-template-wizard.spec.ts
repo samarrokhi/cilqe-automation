@@ -343,4 +343,300 @@ test.describe('Cilqe Product Template 5-Step Wizard & Print-Spec Auto-Parsing E2
       '3 of 3 variant SKU(s) selected',
     );
   });
+
+  test('calibrates missing print guide visually with exclusion zone, shows pre-flight advisory, and generates synthetic-guide mockup (Spec 010)', async ({
+    page,
+  }) => {
+    await page.goto('/login');
+    await page.getByLabel('Email').fill('operator@cilqe.local');
+    await page.getByLabel('Password').fill('cilqe-operator-dev');
+    await page.getByRole('button', { name: 'Sign In' }).click();
+    await expect(page).toHaveURL(/\/$/);
+
+    const uniqueSuffix = Date.now();
+    const createTplRes = await page.request.post('/api/merchandising/product-templates', {
+      headers: {
+        'idempotency-key': `e2e-mug-cal-${uniqueSuffix}`,
+      },
+      data: {
+        title: `E2E Unverified Mug ${uniqueSuffix}`,
+        slug: `e2e-unverified-mug-${uniqueSuffix}`,
+        status: 'DRAFT',
+        wizardStep: 4,
+        category: 'mug',
+        provider: 'gelato',
+        catalogUid: 'mugs',
+        externalFamilyKey: `e2e-mug-cal-${uniqueSuffix}`,
+        familyName: '11oz Ceramic Mug',
+        brand: 'Cilqe Studio',
+        printPlacementLabel: 'Wraparound Print',
+        fabricSummary: 'Ceramic',
+        familyAttributes: {},
+        variantAxes: ['MugSize', 'Color'],
+        variants: [
+          {
+            externalProductUid: `e2e-mug-11oz-${uniqueSuffix}`,
+            title: '11oz / White',
+            options: { MugSize: '11oz', Color: 'White' },
+            colorHex: '#FFFFFF',
+            weightGrams: 340,
+            dimensions: [],
+            supportedCountries: ['US', 'DE'],
+            notSupportedCountries: [],
+          },
+        ],
+        printZones: [
+          {
+            placement: 'default',
+            view: 'front',
+            widthInches: 8.5,
+            heightInches: 3.5,
+            minDpi: 300,
+            printSpecId: null,
+            printSpecPreviewUrl: null,
+            printSpecIds: [],
+            referencePhotoIds: [],
+            placementNotes: null,
+            studioBlankBaseIds: [],
+          },
+        ],
+      },
+    });
+    expect(createTplRes.ok()).toBe(true);
+    const tpl = (await createTplRes.json()) as { id: string };
+
+    await page.goto(`/product-templates/${tpl.id}`);
+    await expect(page.getByTestId('zone-spec-provenance-badge')).toContainText('Manual Estimate');
+    await expect(page.getByTestId('zone-risk-tier-badge')).toContainText('Tier 2 · Geometry');
+    await expect(page.getByTestId('missing-print-guide-callout')).toBeVisible();
+    await expect(page.getByTestId('open-visual-calibrator-btn')).toBeDisabled();
+
+    const mugPhotoPng = buildSolidPng(600, 235, 235, 235);
+    await page.getByTestId('reference-photo-file-input').setInputFiles([
+      { name: 'mug-front.png', mimeType: 'image/png', buffer: mugPhotoPng },
+    ]);
+    await expect(page.getByTestId('reference-photo-card')).toHaveCount(1);
+    await expect(page.getByTestId('open-visual-calibrator-btn')).toBeEnabled();
+
+    await page.getByTestId('open-visual-calibrator-btn').click();
+    await expect(page.getByTestId('visual-print-zone-calibrator')).toBeVisible();
+    await expect(page.getByTestId('visual-calibration-print-box')).toBeVisible();
+    await expect(page.getByTestId('zone-spec-provenance-badge')).toContainText('Visual Calibrated');
+
+    await page.getByTestId('visual-cal-anchor-select').selectOption('CENTER');
+    await page.getByTestId('add-exclusion-zone-btn').click();
+    await expect(page.getByTestId('visual-calibration-exclusion-box')).toHaveCount(1);
+
+    const solidArtworkPng = buildSolidPng(3600, 15, 23, 42);
+    await page.getByTestId('inline-artwork-upload-input').setInputFiles({
+      name: 'e2e-mug-framed-art.png',
+      mimeType: 'image/png',
+      buffer: solidArtworkPng,
+    });
+    await expect(page.getByText(/Uploaded artwork "e2e-mug-framed-art"/)).toBeVisible();
+    await expect(page.getByTestId('artwork-preflight-warning-banner')).toBeVisible();
+
+    await page.getByTestId('generate-guided-mockup-btn').click();
+    await expect(page.getByTestId('guided-mockup-preview-img')).toHaveCount(1);
+    await expect(page.getByTestId('synthetic-guide-badge')).toContainText('Synthetic Guide');
+
+    await page.getByTestId('wizard-next-btn').click();
+    await expect(page.getByText('Visual Calibrated')).toBeVisible();
+    await expect(page.getByText('Tier 2 · Geometry')).toBeVisible();
+  });
+
+  test('reuses sibling print guide, downloads calibration grid, logs sample verification, copies inquiry, and surfaces Offer eligibility gate (Spec 011)', async ({
+    page,
+  }) => {
+    await page.goto('/login');
+    await page.getByLabel('Email').fill('operator@cilqe.local');
+    await page.getByLabel('Password').fill('cilqe-operator-dev');
+    await page.getByRole('button', { name: 'Sign In' }).click();
+    await expect(page).toHaveURL(/\/$/);
+
+    const uniqueSuffix = Date.now();
+    const blankFamilyKey = `e2e-mug-reuse-${uniqueSuffix}`;
+
+    const seedSpecRes = await page.request.post('/api/creative/print-specs/parse', {
+      multipart: {
+        file: {
+          name: `sibling-mug-guide-${uniqueSuffix}.png`,
+          mimeType: 'image/png',
+          buffer: buildSolidPng(600, 240, 240, 240),
+        },
+        category: 'mug',
+        placement: 'default',
+        manufacturer: 'Cilqe Studio',
+        manufacturerSku: 'CILQE-MUG-11OZ',
+        catalogUid: 'mugs',
+        blankFamilyKey,
+      },
+    });
+    expect(seedSpecRes.ok()).toBe(true);
+
+    const mugVariant = {
+      externalProductUid: `e2e-mug-11oz-reuse-${uniqueSuffix}`,
+      title: '11oz / White',
+      options: { MugSize: '11oz', Color: 'White' },
+      colorHex: '#FFFFFF',
+      weightGrams: 340,
+      dimensions: [],
+      supportedCountries: ['US', 'DE'],
+      notSupportedCountries: [],
+    };
+
+    const createMugRes = await page.request.post('/api/merchandising/product-templates', {
+      headers: {
+        'idempotency-key': `e2e-mug-011-${uniqueSuffix}`,
+      },
+      data: {
+        title: `E2E Spec 011 Mug ${uniqueSuffix}`,
+        slug: `e2e-spec-011-mug-${uniqueSuffix}`,
+        status: 'DRAFT',
+        wizardStep: 4,
+        category: 'mug',
+        provider: 'gelato',
+        catalogUid: 'mugs',
+        externalFamilyKey: blankFamilyKey,
+        familyName: '11oz Ceramic Mug',
+        brand: 'Cilqe Studio',
+        printPlacementLabel: 'Wraparound Print',
+        fabricSummary: 'Ceramic',
+        familyAttributes: {},
+        variantAxes: ['MugSize', 'Color'],
+        variants: [mugVariant],
+        printZones: [
+          {
+            placement: 'default',
+            view: 'front',
+            widthInches: 8.5,
+            heightInches: 3.5,
+            minDpi: 300,
+            printSpecId: null,
+            printSpecPreviewUrl: null,
+            printSpecIds: [],
+            referencePhotoIds: [],
+            placementNotes: null,
+            studioBlankBaseIds: [],
+          },
+        ],
+      },
+    });
+    expect(createMugRes.ok()).toBe(true);
+    const mugTpl = (await createMugRes.json()) as { id: string };
+
+    await page.goto(`/product-templates/${mugTpl.id}`);
+    await expect(page.getByTestId('missing-print-guide-callout')).toBeVisible();
+
+    await page.getByTestId('copy-supplier-inquiry-btn').click();
+    await expect(page.getByTestId('supplier-inquiry-preview')).toBeVisible();
+    await expect(page.getByTestId('supplier-inquiry-preview')).toContainText('11oz Ceramic Mug');
+
+    await page.getByTestId('download-calibration-grid-btn').click();
+    await expect(
+      page.getByText(/Generated \d+×\d+ px \(300 DPI\) calibration grid PNG\./),
+    ).toBeVisible();
+
+    await page.getByTestId('open-sample-verification-btn').click();
+    await expect(page.getByTestId('sample-verification-modal')).toBeVisible();
+    await page.getByTestId('sample-order-ref-input').fill('GEL-SAMPLE-E2E');
+    await page.getByTestId('sample-width-input').fill('8.5');
+    await page.getByTestId('sample-height-input').fill('3.5');
+    await page
+      .getByTestId('sample-notes-input')
+      .fill('Measured cleanly against 300 DPI ruler grid.');
+    await page.getByTestId('submit-sample-verification-btn').click();
+
+    await expect(page.getByTestId('zone-spec-provenance-badge')).toContainText('Sample Verified');
+    await expect(page.getByTestId('sample-verification-summary')).toContainText('8.5×3.5');
+
+    await expect(page.getByTestId('print-spec-suggestions-panel')).toBeVisible();
+    await page.getByTestId('reuse-print-spec-btn').first().click();
+    await expect(page.getByTestId('zone-spec-provenance-badge')).toContainText('SKU Inherited');
+
+    await page.getByTestId('wizard-next-btn').click();
+    await expect(page.getByTestId('step5-publishing-eligibility-badge')).toContainText(
+      'Live Ready',
+    );
+
+    const aopVariant = {
+      externalProductUid: `e2e-aop-hoodie-${uniqueSuffix}`,
+      title: 'M / Black',
+      options: { Size: 'M', Color: 'Black' },
+      colorHex: '#0F172A',
+      weightGrams: 520,
+      dimensions: [],
+      supportedCountries: ['US'],
+      notSupportedCountries: [],
+    };
+
+    const createAopRes = await page.request.post('/api/merchandising/product-templates', {
+      headers: {
+        'idempotency-key': `e2e-aop-011-${uniqueSuffix}`,
+      },
+      data: {
+        title: `E2E Unverified AOP ${uniqueSuffix}`,
+        slug: `e2e-unverified-aop-${uniqueSuffix}`,
+        status: 'ACTIVE',
+        wizardStep: 5,
+        category: 'all_over',
+        provider: 'gelato',
+        catalogUid: 'all-over',
+        externalFamilyKey: `e2e-aop-key-${uniqueSuffix}`,
+        familyName: 'All-Over Print Hoodie',
+        brand: 'Cilqe Studio',
+        printPlacementLabel: 'All-Over Panels',
+        fabricSummary: 'Recycled Poly',
+        familyAttributes: {},
+        variantAxes: ['Size', 'Color'],
+        variants: [aopVariant],
+        printZones: [
+          {
+            placement: 'default',
+            view: 'front',
+            widthInches: 24,
+            heightInches: 32,
+            minDpi: 150,
+            printSpecId: null,
+            printSpecPreviewUrl: null,
+            printSpecIds: [],
+            referencePhotoIds: [],
+            placementNotes: null,
+            studioBlankBaseIds: [],
+          },
+        ],
+      },
+    });
+    expect(createAopRes.ok()).toBe(true);
+    const aopTpl = (await createAopRes.json()) as { id: string };
+
+    const createOfferRes = await page.request.post(
+      `/api/merchandising/product-templates/${aopTpl.id}/create-offer`,
+      {
+        headers: {
+          'idempotency-key': `e2e-aop-offer-${uniqueSuffix}`,
+        },
+        data: {
+          country: 'US',
+          currency: 'USD',
+          variants: [
+            {
+              ...aopVariant,
+              unitCostCents: 2400,
+              currency: 'USD',
+              priceFetchedAt: '2026-12-17T00:00:00.000Z',
+            },
+          ],
+        },
+      },
+    );
+    expect(createOfferRes.ok()).toBe(true);
+    const aopOffer = (await createOfferRes.json()) as { id: string };
+
+    await page.goto(`/offers/${aopOffer.id}`);
+    await expect(page.getByTestId('offer-publishing-eligibility-badge')).toContainText(
+      'Blocked · Unverified',
+    );
+    await expect(page.getByTestId('offer-eligibility-banner')).toBeVisible();
+  });
 });

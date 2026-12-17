@@ -2,12 +2,14 @@ import { issueMockInternalJwt } from '@cilqe/auth';
 import type {
   ArtworkPackageDto,
   BlankFamilyReadinessResponseDto,
+  CalibrationGridResponseDto,
   GenerateGuidedMockupPreviewResponseDto,
   MockupAssetDto,
   MockupRenderJobDto,
   PreviewStudioBlankResponseDto,
   PrintProfileDto,
   PrintSpecDocumentDto,
+  PrintSpecSuggestionsResponseDto,
   ProductReferencePhotoDto,
   StudioBlankBaseDto,
 } from '@cilqe/generated-types';
@@ -1374,5 +1376,387 @@ describe('creative-studio HTTP API', () => {
       payload: { ...synthPayload, colorName: 'Desert Camo' },
     });
     expect(synthConflict.statusCode).toBe(409);
+  });
+
+  it('validates visualCalibration bounds, renders synthetic guide previews, and falls back gracefully if target photo was deleted (Spec 010)', async () => {
+    const app = buildServer({ auth: { allowMockKey: true } });
+    const viewer = await issueMockInternalJwt({ roles: ['viewer'], sub: 'viewer-1' });
+    const operator = await issueMockInternalJwt({ roles: ['operator'], sub: 'op-1' });
+
+    const artPng = await sharp({
+      create: {
+        width: 3600,
+        height: 4800,
+        channels: 4,
+        background: { r: 225, g: 29, b: 72, alpha: 0.9 },
+      },
+    })
+      .png()
+      .toBuffer();
+    const artMulti = buildMultipartBody(
+      { title: 'Spec 010 Framed Art' },
+      { name: 'file', filename: 'art.png', contentType: 'image/png', bytes: artPng },
+    );
+    const artRes = await app.inject({
+      method: 'POST',
+      url: '/v1/artwork-packages',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'content-type': artMulti.contentType,
+      },
+      payload: artMulti.body,
+    });
+    expect(artRes.statusCode).toBe(201);
+    const artDto = artRes.json() as ArtworkPackageDto;
+    expect(artDto.hardBorderNearEdgeWarning).toBe(true);
+
+    const blankPhoto = await sharp({
+      create: { width: 800, height: 800, channels: 3, background: { r: 210, g: 215, b: 220 } },
+    })
+      .png()
+      .toBuffer();
+    const photoMulti = buildMultipartBody(
+      { blankFamilyKey: 'fam-010-vis', category: 'hoodie', view: 'front', label: 'Hoodie Front' },
+      { name: 'file', filename: 'hoodie.png', contentType: 'image/png', bytes: blankPhoto },
+    );
+    const photoRes = await app.inject({
+      method: 'POST',
+      url: '/v1/reference-photos',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'content-type': photoMulti.contentType,
+      },
+      payload: photoMulti.body,
+    });
+    expect(photoRes.statusCode).toBe(201);
+    const photoDto = photoRes.json() as ProductReferencePhotoDto;
+
+    // 1. Out-of-bounds visualCalibration -> 400 INVALID_VISUAL_CALIBRATION
+    const invalidRes = await app.inject({
+      method: 'POST',
+      url: '/v1/mockups/guided-preview',
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        category: 'hoodie',
+        view: 'front',
+        placement: 'default',
+        artworkPackageId: artDto.id,
+        referencePhotoIds: [photoDto.id],
+        specProvenance: 'VISUAL_CALIBRATED',
+        visualCalibration: {
+          referencePhotoId: photoDto.id,
+          region: {
+            xNorm: 0.8,
+            yNorm: 0.2,
+            widthNorm: 0.4,
+            heightNorm: 0.3,
+            anchorMode: 'TOP_CENTER',
+          },
+          updatedAt: '2026-12-17T00:00:00.000Z',
+        },
+      },
+    });
+    expect(invalidRes.statusCode).toBe(400);
+    expect((invalidRes.json() as { code: string }).code).toBe('INVALID_VISUAL_CALIBRATION');
+
+    // 2. Valid visualCalibration with no printSpecIds -> 200 with usedSyntheticGuide: true & original photo intact
+    const validRes = await app.inject({
+      method: 'POST',
+      url: '/v1/mockups/guided-preview',
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        category: 'hoodie',
+        view: 'front',
+        placement: 'default',
+        artworkPackageId: artDto.id,
+        referencePhotoIds: [photoDto.id],
+        printSpecIds: [],
+        specProvenance: 'VISUAL_CALIBRATED',
+        visualCalibration: {
+          referencePhotoId: photoDto.id,
+          region: {
+            xNorm: 0.28,
+            yNorm: 0.22,
+            widthNorm: 0.44,
+            heightNorm: 0.42,
+            anchorMode: 'TOP_CENTER',
+          },
+          exclusionZones: [
+            { kind: 'POCKET', xNorm: 0.25, yNorm: 0.72, widthNorm: 0.5, heightNorm: 0.2 },
+          ],
+          updatedAt: '2026-12-17T00:00:00.000Z',
+        },
+      },
+    });
+    expect(validRes.statusCode).toBe(200);
+    const validBody = validRes.json() as GenerateGuidedMockupPreviewResponseDto;
+    expect(validBody.usedSyntheticGuide).toBe(true);
+    expect(validBody.printGuideCount).toBe(1);
+    expect(validBody.engine).toBe('GEMINI_MOCK');
+
+    const storedPhotoRes = await app.inject({
+      method: 'GET',
+      url: `/v1/reference-photos/${photoDto.id}/image`,
+      headers: { authorization: `Bearer ${operator.token}` },
+    });
+    expect(storedPhotoRes.statusCode).toBe(200);
+
+    // 3. Deleted visualCalibration.referencePhotoId falls back gracefully to primary photo
+    const fallbackRes = await app.inject({
+      method: 'POST',
+      url: '/v1/mockups/guided-preview',
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        category: 'hoodie',
+        view: 'front',
+        placement: 'default',
+        artworkPackageId: artDto.id,
+        referencePhotoIds: [photoDto.id],
+        printSpecIds: [],
+        visualCalibration: {
+          referencePhotoId: 'deleted-photo-id',
+          region: {
+            xNorm: 0.3,
+            yNorm: 0.25,
+            widthNorm: 0.4,
+            heightNorm: 0.4,
+            anchorMode: 'CENTER',
+          },
+          updatedAt: '2026-12-17T00:00:00.000Z',
+        },
+      },
+    });
+    expect(fallbackRes.statusCode).toBe(200);
+    expect((fallbackRes.json() as GenerateGuidedMockupPreviewResponseDto).usedSyntheticGuide).toBe(
+      true,
+    );
+
+    // 4. Adversarial checks: viewer RBAC -> 403 on guided-preview; out-of-bounds visualCalibration -> 400 on /v1/mockup-jobs
+    const viewerGuidedRes = await app.inject({
+      method: 'POST',
+      url: '/v1/mockups/guided-preview',
+      headers: { authorization: `Bearer ${viewer.token}` },
+      payload: {
+        category: 'hoodie',
+        view: 'front',
+        placement: 'default',
+        artworkPackageId: artDto.id,
+        referencePhotoIds: [photoDto.id],
+      },
+    });
+    expect(viewerGuidedRes.statusCode).toBe(403);
+
+    const invalidJobRes = await app.inject({
+      method: 'POST',
+      url: '/v1/mockup-jobs',
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        targetType: 'OFFER',
+        targetId: 'offer-010-adv',
+        category: 'hoodie',
+        artworkPackageId: artDto.id,
+        printProfileId: 'hoodie-front',
+        placement: 'default',
+        colors: [{ colorHex: '#1F2429' }],
+        visualCalibration: {
+          referencePhotoId: photoDto.id,
+          region: {
+            xNorm: 0.9,
+            yNorm: 0.2,
+            widthNorm: 0.3,
+            heightNorm: 0.4,
+            anchorMode: 'CENTER',
+          },
+          updatedAt: '2026-12-17T00:00:00.000Z',
+        },
+      },
+    });
+    expect(invalidJobRes.statusCode).toBe(400);
+    expect((invalidJobRes.json() as { code: string }).code).toBe('INVALID_VISUAL_CALIBRATION');
+  });
+
+  it('supports sentinel-safe print-spec suggestions (AC-02) and 300 DPI calibration grids with memory guard (AC-03)', async () => {
+    const app = buildServer();
+    const operator = await issueMockInternalJwt({ sub: 'op-011', roles: ['operator'] });
+    const viewer = await issueMockInternalJwt({ sub: 'viewer-011', roles: ['viewer'] });
+
+    const guidePngA = await sharp({
+      create: {
+        width: 3600,
+        height: 4800,
+        channels: 4,
+        background: { r: 255, g: 255, b: 255, alpha: 0 },
+      },
+    })
+      .withMetadata({ density: 300 })
+      .png()
+      .toBuffer();
+
+    const guidePngB = await sharp({
+      create: {
+        width: 3500,
+        height: 4700,
+        channels: 4,
+        background: { r: 245, g: 245, b: 245, alpha: 1 },
+      },
+    })
+      .withMetadata({ density: 300 })
+      .png()
+      .toBuffer();
+
+    const bcMp = buildMultipartBody(
+      {
+        category: 't-shirt',
+        placement: 'default',
+        manufacturer: 'Bella+Canvas',
+        manufacturerSku: '3001',
+        catalogUid: 'apparel_product_bc3001',
+        blankFamilyKey: 'bella-canvas-3001',
+      },
+      { name: 'file', filename: 'bc3001.png', contentType: 'image/png', bytes: guidePngA },
+    );
+    const bcParseRes = await app.inject({
+      method: 'POST',
+      url: '/v1/print-specs/parse',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'content-type': bcMp.contentType,
+      },
+      payload: bcMp.body,
+    });
+    expect(bcParseRes.statusCode).toBe(201);
+    const bcSpec = bcParseRes.json() as PrintSpecDocumentDto;
+    expect(bcSpec.manufacturer).toBe('Bella+Canvas');
+    expect(bcSpec.manufacturerSku).toBe('3001');
+
+    const unbrandedMp = buildMultipartBody(
+      {
+        category: 't-shirt',
+        placement: 'default',
+        manufacturer: 'none',
+        manufacturerSku: 'none',
+        blankFamilyKey: 'generic-tee',
+      },
+      { name: 'file', filename: 'generic.png', contentType: 'image/png', bytes: guidePngB },
+    );
+    const unbrandedParseRes = await app.inject({
+      method: 'POST',
+      url: '/v1/print-specs/parse',
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'content-type': unbrandedMp.contentType,
+      },
+      payload: unbrandedMp.body,
+    });
+    expect(unbrandedParseRes.statusCode).toBe(201);
+
+    // Exact manufacturer & SKU suggestion as viewer
+    const suggestBcRes = await app.inject({
+      method: 'GET',
+      url: '/v1/print-specs/suggestions?category=t-shirt&manufacturer=Bella%2BCanvas&manufacturerSku=3001',
+      headers: { authorization: `Bearer ${viewer.token}` },
+    });
+    expect(suggestBcRes.statusCode).toBe(200);
+    const bcSuggestions = suggestBcRes.json() as PrintSpecSuggestionsResponseDto;
+    expect(bcSuggestions.items.length).toBeGreaterThanOrEqual(1);
+    expect(bcSuggestions.items[0]?.spec.id).toBe(bcSpec.id);
+    expect(bcSuggestions.items[0]?.matchConfidence).toBe('EXACT_MANUFACTURER_SKU');
+
+    // Sentinel query ("manufacturer=none") must NEVER match as EXACT_MANUFACTURER_SKU
+    const suggestSentinelRes = await app.inject({
+      method: 'GET',
+      url: '/v1/print-specs/suggestions?category=t-shirt&manufacturer=none&manufacturerSku=none',
+      headers: { authorization: `Bearer ${viewer.token}` },
+    });
+    expect(suggestSentinelRes.statusCode).toBe(200);
+    const sentinelItems = (suggestSentinelRes.json() as PrintSpecSuggestionsResponseDto).items;
+    expect(sentinelItems.some((s) => s.matchConfidence === 'EXACT_MANUFACTURER_SKU')).toBe(false);
+
+    // Viewer RBAC on calibration grid generation -> 403
+    const viewerGridRes = await app.inject({
+      method: 'POST',
+      url: '/v1/print-specs/calibration-grid',
+      headers: { authorization: `Bearer ${viewer.token}` },
+      payload: { widthInches: 12, heightInches: 16, minDpi: 300, requireAlpha: true },
+    });
+    expect(viewerGridRes.statusCode).toBe(403);
+
+    // Memory guardrail: 40x40 @ 300 DPI = 12000x12000 -> 422 CALIBRATION_GRID_TOO_LARGE
+    const tooLargeRes = await app.inject({
+      method: 'POST',
+      url: '/v1/print-specs/calibration-grid',
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: { widthInches: 40, heightInches: 40, minDpi: 300, requireAlpha: true },
+    });
+    expect(tooLargeRes.statusCode).toBe(422);
+    expect((tooLargeRes.json() as { code: string }).code).toBe('CALIBRATION_GRID_TOO_LARGE');
+
+    // Valid 12x16 @ 300 DPI calibration grid + deterministic hash deduplication + image download
+    const gridReq = {
+      widthInches: 12,
+      heightInches: 16,
+      minDpi: 300,
+      requireAlpha: true,
+      label: 'Bella+Canvas 3001 Front',
+    };
+    const gridRes = await app.inject({
+      method: 'POST',
+      url: '/v1/print-specs/calibration-grid',
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: gridReq,
+    });
+    expect(gridRes.statusCode).toBe(200);
+    const gridDto = gridRes.json() as CalibrationGridResponseDto;
+    expect(gridDto.widthPx).toBe(3600);
+    expect(gridDto.heightPx).toBe(4800);
+    expect(gridDto.dpi).toBe(300);
+    expect(gridDto.requireAlpha).toBe(true);
+
+    const gridResReplay = await app.inject({
+      method: 'POST',
+      url: '/v1/print-specs/calibration-grid',
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: gridReq,
+    });
+    expect(gridResReplay.statusCode).toBe(200);
+    expect((gridResReplay.json() as CalibrationGridResponseDto).contentHash).toBe(
+      gridDto.contentHash,
+    );
+
+    const imageRes = await app.inject({
+      method: 'GET',
+      url: gridDto.imageUrl,
+      headers: { authorization: `Bearer ${viewer.token}` },
+    });
+    expect(imageRes.statusCode).toBe(200);
+    expect(imageRes.headers['content-type']).toBe('image/png');
+    const imgMeta = await sharp(imageRes.rawPayload).metadata();
+    expect(imgMeta.width).toBe(3600);
+    expect(imgMeta.height).toBe(4800);
+    expect(imgMeta.hasAlpha).toBe(true);
+
+    const missingImgRes = await app.inject({
+      method: 'GET',
+      url: `/v1/print-specs/calibration-grid/${'0'.repeat(64)}/image`,
+      headers: { authorization: `Bearer ${viewer.token}` },
+    });
+    expect(missingImgRes.statusCode).toBe(404);
+
+    // Adversarial edge cases: path traversal and non-hex hashes must return 404 safely
+    const traversalImgRes = await app.inject({
+      method: 'GET',
+      url: '/v1/print-specs/calibration-grid/..%2Fetc%2Fpasswd/image',
+      headers: { authorization: `Bearer ${viewer.token}` },
+    });
+    expect(traversalImgRes.statusCode).toBe(404);
+    expect((traversalImgRes.json() as { code: string }).code).toBe('CALIBRATION_GRID_NOT_FOUND');
+
+    const malformedImgRes = await app.inject({
+      method: 'GET',
+      url: '/v1/print-specs/calibration-grid/not-a-hex-hash/image',
+      headers: { authorization: `Bearer ${viewer.token}` },
+    });
+    expect(malformedImgRes.statusCode).toBe(404);
+    expect((malformedImgRes.json() as { code: string }).code).toBe('CALIBRATION_GRID_NOT_FOUND');
   });
 });

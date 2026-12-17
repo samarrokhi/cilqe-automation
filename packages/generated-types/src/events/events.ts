@@ -111,3 +111,16 @@ export interface CilqeProductTemplatePublished {
   variantCount: number;
   printZoneCount: number;
 }
+
+export interface ProductTemplateSampleVerified {
+  eventId: string;
+  occurredAt: string;
+  productTemplateId: string;
+  placement: "default" | "back" | "sleeve_left" | "sleeve_right" | "neck_outer" | "neck_inner";
+  sampleVerificationId: string;
+  measuredWidthInches: number;
+  measuredHeightInches: number;
+  publishingEligibility: "LIVE_READY" | "SAMPLE_ONLY" | "BLOCKED";
+  sampleOrderRef?: string | null;
+  verifiedBy: string;
+}

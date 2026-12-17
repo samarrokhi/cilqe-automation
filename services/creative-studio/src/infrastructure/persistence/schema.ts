@@ -141,12 +141,24 @@ export const printSpecDocumentsTable = creativeSchema.table(
     detectedAreas: jsonb('detected_areas').$type<PrintSpecExtractedAreaDto[]>().notNull(),
     confidence: text('confidence').$type<PrintSpecParseConfidence>().notNull(),
     parserNotes: jsonb('parser_notes').$type<string[]>().notNull(),
+    category: text('category').$type<BlankCategory | null>(),
+    manufacturer: text('manufacturer'),
+    manufacturerSku: text('manufacturer_sku'),
+    catalogUid: text('catalog_uid'),
+    blankFamilyKey: text('blank_family_key'),
     idempotencyKey: text('idempotency_key'),
     requestHash: text('request_hash'),
     createdBy: text('created_by').notNull(),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull(),
   },
-  (t) => [uniqueIndex('print_spec_documents_idempotency_uidx').on(t.idempotencyKey)],
+  (t) => [
+    uniqueIndex('print_spec_documents_idempotency_uidx').on(t.idempotencyKey),
+    index('print_spec_documents_blank_matching_idx').on(
+      t.category,
+      t.manufacturer,
+      t.manufacturerSku,
+    ),
+  ],
 );
 
 export const productReferencePhotosTable = creativeSchema.table(

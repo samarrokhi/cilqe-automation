@@ -21,6 +21,10 @@ export interface ParsePrintSpecDocumentInput {
   readonly declaredMimeType?: string;
   readonly category?: BlankCategory;
   readonly placementHint?: PrintPlacement;
+  readonly manufacturer?: string;
+  readonly manufacturerSku?: string;
+  readonly catalogUid?: string;
+  readonly blankFamilyKey?: string;
   readonly idempotencyKey?: string;
   readonly createdBy: string;
 }
@@ -81,10 +85,19 @@ export class ParsePrintSpecDocumentUseCase {
       );
     }
 
+    const manufacturer = input.manufacturer?.trim() || null;
+    const manufacturerSku = input.manufacturerSku?.trim() || null;
+    const catalogUid = input.catalogUid?.trim() || null;
+    const blankFamilyKey = input.blankFamilyKey?.trim() || null;
+
     const requestHash = computeCanonicalSha256({
       contentHash: extracted.contentHash,
       category: input.category ?? null,
       placementHint: input.placementHint ?? null,
+      manufacturer,
+      manufacturerSku,
+      catalogUid,
+      blankFamilyKey,
     });
 
     const idempotencyKey = input.idempotencyKey?.trim() || null;
@@ -132,6 +145,11 @@ export class ParsePrintSpecDocumentUseCase {
       detectedAreas: extracted.detectedAreas,
       confidence: extracted.confidence,
       parserNotes: extracted.parserNotes,
+      category: input.category ?? null,
+      manufacturer,
+      manufacturerSku,
+      catalogUid,
+      blankFamilyKey,
       createdBy: input.createdBy.trim() || 'unknown',
       createdAt: new Date().toISOString(),
     };

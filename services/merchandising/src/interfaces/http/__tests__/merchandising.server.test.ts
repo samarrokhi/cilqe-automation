@@ -5,7 +5,10 @@ import type {
   PaginatedProductTemplatesResponseDto,
   ProductBundleDto,
   ProductOfferDto,
+  ProductTemplateSampleVerified,
+  SampleVerificationsListResponseDto,
   TemplateVariantSnapshotDto,
+  VerifyPrintZoneSampleResponseDto,
 } from '@cilqe/generated-types';
 import { describe, expect, it } from 'vitest';
 import {
@@ -631,5 +634,443 @@ describe('merchandising HTTP API & RBAC', () => {
       headers: { authorization: `Bearer ${admin.token}` },
     });
     expect(adminDel.statusCode).toBe(204);
+  });
+
+  it('persists print-zone provenance, riskTier, and visualCalibration and rejects out-of-bounds calibration (Spec 010)', async () => {
+    const app = buildServer({
+      offerRepository: new InMemoryProductOfferRepository(),
+      bundleRepository: new InMemoryProductBundleRepository(),
+      auth: { allowMockKey: true },
+    });
+    const operator = await issueMockInternalJwt({ roles: ['operator'], sub: 'op-1' });
+
+    const invalidCreate = await app.inject({
+      method: 'POST',
+      url: '/v1/product-templates',
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        title: 'Invalid Calibration Mug',
+        provider: 'gelato',
+        catalogUid: 'mugs',
+        externalFamilyKey: 'mugs::11oz',
+        familyName: '11oz Ceramic Mug',
+        category: 'mug',
+        printZones: [
+          {
+            placement: 'default',
+            view: 'front',
+            widthInches: 8.5,
+            heightInches: 3.5,
+            minDpi: 300,
+            studioBlankBaseIds: [],
+            visualCalibration: {
+              referencePhotoId: 'photo-mug-1',
+              region: {
+                xNorm: 0.85,
+                yNorm: 0.1,
+                widthNorm: 0.3,
+                heightNorm: 0.5,
+                anchorMode: 'CENTER',
+              },
+              updatedAt: '2026-12-17T00:00:00.000Z',
+            },
+          },
+        ],
+      },
+    });
+    expect(invalidCreate.statusCode).toBe(400);
+    expect((invalidCreate.json() as { code: string }).code).toBe('INVALID_VISUAL_CALIBRATION');
+
+    const validCreate = await app.inject({
+      method: 'POST',
+      url: '/v1/product-templates',
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        title: 'Calibrated 11oz Mug',
+        provider: 'gelato',
+        catalogUid: 'mugs',
+        externalFamilyKey: 'mugs::11oz',
+        familyName: '11oz Ceramic Mug',
+        category: 'mug',
+        printZones: [
+          {
+            placement: 'default',
+            view: 'front',
+            widthInches: 8.5,
+            heightInches: 3.5,
+            minDpi: 300,
+            referencePhotoIds: ['photo-mug-1'],
+            studioBlankBaseIds: [],
+            visualCalibration: {
+              referencePhotoId: 'photo-mug-1',
+              region: {
+                xNorm: 0.25,
+                yNorm: 0.25,
+                widthNorm: 0.5,
+                heightNorm: 0.5,
+                anchorMode: 'CENTER',
+              },
+              exclusionZones: [
+                { kind: 'HANDLE', xNorm: 0.78, yNorm: 0.25, widthNorm: 0.18, heightNorm: 0.5 },
+              ],
+              updatedAt: '2026-12-17T00:00:00.000Z',
+            },
+          },
+        ],
+      },
+    });
+    expect(validCreate.statusCode).toBe(201);
+    const createdDto = validCreate.json() as CilqeProductTemplateDto;
+    expect(createdDto.printZones[0]?.specProvenance).toBe('VISUAL_CALIBRATED');
+    expect(createdDto.printZones[0]?.riskTier).toBe('TIER_2_GEOMETRY');
+    expect(createdDto.printZones[0]?.visualCalibration?.region.anchorMode).toBe('CENTER');
+
+    const updatedRes = await app.inject({
+      method: 'PATCH',
+      url: `/v1/product-templates/${createdDto.id}`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        printZones: [
+          {
+            ...createdDto.printZones[0]!,
+            printSpecIds: ['spec-mug-1'],
+          },
+        ],
+      },
+    });
+    expect(updatedRes.statusCode).toBe(200);
+    const updatedDto = updatedRes.json() as CilqeProductTemplateDto;
+    expect(updatedDto.printZones[0]?.specProvenance).toBe('SUPPLIER_GUIDE');
+  });
+
+  it('supports sample verification ledger (AC-04), manual-edit demotion (AC-05), Tier 1/2/3 publish gates (AC-06), and admin overrides (AC-07)', async () => {
+    const emittedEvents: ProductTemplateSampleVerified[] = [];
+    const app = buildServer({
+      offerRepository: new InMemoryProductOfferRepository(),
+      bundleRepository: new InMemoryProductBundleRepository(),
+      onSampleVerified: (event) => {
+        emittedEvents.push(event);
+      },
+    });
+    const admin = await issueMockInternalJwt({ sub: 'admin-011', roles: ['admin'] });
+    const operator = await issueMockInternalJwt({ sub: 'op-011', roles: ['operator'] });
+    const viewer = await issueMockInternalJwt({ sub: 'viewer-011', roles: ['viewer'] });
+
+    const variantSnap: TemplateVariantSnapshotDto = {
+      externalProductUid: 'var-011',
+      title: 'Standard Variant',
+      options: { Size: 'M' },
+      colorHex: '#111111',
+      weightGrams: 220,
+      dimensions: [],
+      supportedCountries: ['US'],
+      notSupportedCountries: [],
+    };
+    const offerVariant = makeVariant('var-011', 1200, 'USD');
+
+    // 1. Unverified Mug template (TIER_2_GEOMETRY)
+    const mugCreate = await app.inject({
+      method: 'POST',
+      url: '/v1/product-templates',
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        title: 'Spec 011 Ceramic Mug',
+        status: 'ACTIVE',
+        provider: 'gelato',
+        catalogUid: 'mugs',
+        externalFamilyKey: 'mugs::11oz',
+        familyName: '11oz Ceramic Mug',
+        category: 'mug',
+        variants: [variantSnap],
+        printZones: [
+          {
+            placement: 'default',
+            view: 'front',
+            widthInches: 8,
+            heightInches: 3.5,
+            minDpi: 300,
+            referencePhotoIds: ['photo-mug-1'],
+            studioBlankBaseIds: [],
+          },
+        ],
+      },
+    });
+    expect(mugCreate.statusCode).toBe(201);
+    const mugTpl = mugCreate.json() as CilqeProductTemplateDto;
+    expect(mugTpl.publishingEligibility).toBe('SAMPLE_ONLY');
+
+    // Validation requires notes or sampleOrderRef -> 422
+    const invalidSampleRes = await app.inject({
+      method: 'POST',
+      url: `/v1/product-templates/${mugTpl.id}/zones/default/verify-sample`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        measuredWidthInches: 8.5,
+        measuredHeightInches: 3.5,
+      },
+    });
+    expect(invalidSampleRes.statusCode).toBe(422);
+
+    // AC-04: Valid sample verification -> 201, upgrades provenance & eligibility, emits AsyncAPI event, replays 200
+    const verifyPayload = {
+      sampleOrderRef: 'GEL-TEST-001',
+      measuredWidthInches: 8.5,
+      measuredHeightInches: 3.5,
+      topOffsetInches: 0.25,
+      notes: 'Measured printed calibration grid on 11oz sample mug.',
+    };
+    const verifyRes = await app.inject({
+      method: 'POST',
+      url: `/v1/product-templates/${mugTpl.id}/zones/default/verify-sample`,
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'idempotency-key': 'sample-idem-1',
+      },
+      payload: verifyPayload,
+    });
+    expect(verifyRes.statusCode).toBe(201);
+    const verifyBody = verifyRes.json() as VerifyPrintZoneSampleResponseDto;
+    expect(verifyBody.template.printZones[0]?.specProvenance).toBe('SAMPLE_VERIFIED');
+    expect(verifyBody.template.printZones[0]?.widthInches).toBe(8.5);
+    expect(verifyBody.template.publishingEligibility).toBe('LIVE_READY');
+    expect(verifyBody.verification.sampleOrderRef).toBe('GEL-TEST-001');
+    expect(emittedEvents).toHaveLength(1);
+    expect(emittedEvents[0]?.productTemplateId).toBe(mugTpl.id);
+    expect(emittedEvents[0]?.publishingEligibility).toBe('LIVE_READY');
+
+    // Idempotent replay -> 200 without duplicate event
+    const verifyReplayRes = await app.inject({
+      method: 'POST',
+      url: `/v1/product-templates/${mugTpl.id}/zones/default/verify-sample`,
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'idempotency-key': 'sample-idem-1',
+      },
+      payload: verifyPayload,
+    });
+    expect(verifyReplayRes.statusCode).toBe(200);
+    expect(emittedEvents).toHaveLength(1);
+
+    // Idempotency conflict -> 409
+    const verifyConflictRes = await app.inject({
+      method: 'POST',
+      url: `/v1/product-templates/${mugTpl.id}/zones/default/verify-sample`,
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'idempotency-key': 'sample-idem-1',
+      },
+      payload: {
+        ...verifyPayload,
+        measuredWidthInches: 8.75,
+      },
+    });
+    expect(verifyConflictRes.statusCode).toBe(409);
+
+    // Ledger readable by viewer -> 200
+    const listVerifRes = await app.inject({
+      method: 'GET',
+      url: `/v1/product-templates/${mugTpl.id}/sample-verifications`,
+      headers: { authorization: `Bearer ${viewer.token}` },
+    });
+    expect(listVerifRes.statusCode).toBe(200);
+    const verifList = (listVerifRes.json() as SampleVerificationsListResponseDto).items;
+    expect(verifList).toHaveLength(1);
+    expect(verifList[0]?.id).toBe(verifyBody.verification.id);
+
+    // AC-05: Manual edit to widthInches demotes SAMPLE_VERIFIED -> MANUAL_ESTIMATE & SAMPLE_ONLY
+    const manualPatchRes = await app.inject({
+      method: 'PATCH',
+      url: `/v1/product-templates/${mugTpl.id}`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        printZones: [
+          {
+            ...verifyBody.template.printZones[0]!,
+            widthInches: 9,
+          },
+        ],
+      },
+    });
+    expect(manualPatchRes.statusCode).toBe(200);
+    const demotedMug = manualPatchRes.json() as CilqeProductTemplateDto;
+    expect(demotedMug.printZones[0]?.specProvenance).toBe('MANUAL_ESTIMATE');
+    expect(demotedMug.publishingEligibility).toBe('SAMPLE_ONLY');
+
+    // Adversarial RBAC & validation edge cases for Spec 011 routes
+    const viewerVerifyRes = await app.inject({
+      method: 'POST',
+      url: `/v1/product-templates/${mugTpl.id}/zones/default/verify-sample`,
+      headers: {
+        authorization: `Bearer ${viewer.token}`,
+        'idempotency-key': 'sample-viewer-blocked',
+      },
+      payload: verifyPayload,
+    });
+    expect(viewerVerifyRes.statusCode).toBe(403);
+
+    const invalidZoneVerifyRes = await app.inject({
+      method: 'POST',
+      url: `/v1/product-templates/${mugTpl.id}/zones/invalid_zone/verify-sample`,
+      headers: {
+        authorization: `Bearer ${operator.token}`,
+        'idempotency-key': 'sample-invalid-zone',
+      },
+      payload: verifyPayload,
+    });
+    expect(invalidZoneVerifyRes.statusCode).toBe(400);
+    expect((invalidZoneVerifyRes.json() as { code: string }).code).toBe('INVALID_PLACEMENT');
+
+    const viewerOverrideRes = await app.inject({
+      method: 'POST',
+      url: `/v1/product-templates/${mugTpl.id}/spec-override`,
+      headers: { authorization: `Bearer ${viewer.token}` },
+      payload: { reason: 'Viewer attempt' },
+    });
+    expect(viewerOverrideRes.statusCode).toBe(403);
+
+    // AC-07: Admin override RBAC (operator -> 403, admin -> 200 on TIER_2_GEOMETRY)
+    const opOverrideRes = await app.inject({
+      method: 'POST',
+      url: `/v1/product-templates/${mugTpl.id}/spec-override`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: { reason: 'Operator attempt' },
+    });
+    expect(opOverrideRes.statusCode).toBe(403);
+
+    const adminOverrideRes = await app.inject({
+      method: 'POST',
+      url: `/v1/product-templates/${mugTpl.id}/spec-override`,
+      headers: { authorization: `Bearer ${admin.token}` },
+      payload: { reason: 'Approved after QA ruler check on white 11oz wrap.' },
+    });
+    expect(adminOverrideRes.statusCode).toBe(200);
+    const overriddenMug = adminOverrideRes.json() as CilqeProductTemplateDto;
+    expect(overriddenMug.publishingEligibility).toBe('LIVE_READY');
+    expect(overriddenMug.adminSpecOverride?.approvedBy).toBe('admin-011');
+
+    // AC-06: Tier 1 Tee (unverified LIVE_READY + warning) & Tier 3 AOP (BLOCKED)
+    const teeCreate = await app.inject({
+      method: 'POST',
+      url: '/v1/product-templates',
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        title: 'Unguided Tier 1 Tee',
+        status: 'ACTIVE',
+        provider: 'gelato',
+        catalogUid: 'tees',
+        externalFamilyKey: 'tees::basic',
+        familyName: 'Classic Cotton Tee',
+        category: 't-shirt',
+        variants: [variantSnap],
+        printZones: [
+          {
+            placement: 'default',
+            view: 'front',
+            widthInches: 12,
+            heightInches: 16,
+            minDpi: 300,
+            referencePhotoIds: ['photo-tee-1'],
+            studioBlankBaseIds: [],
+          },
+        ],
+      },
+    });
+    expect(teeCreate.statusCode).toBe(201);
+    const teeTpl = teeCreate.json() as CilqeProductTemplateDto;
+    expect(teeTpl.publishingEligibility).toBe('LIVE_READY');
+    expect(teeTpl.unverifiedPrintSpecWarnings?.length).toBeGreaterThan(0);
+
+    const teeOfferRes = await app.inject({
+      method: 'POST',
+      url: `/v1/product-templates/${teeTpl.id}/create-offer`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: { country: 'US', currency: 'USD', variants: [offerVariant] },
+    });
+    expect(teeOfferRes.statusCode).toBe(201);
+    const teeOffer = teeOfferRes.json() as ProductOfferDto;
+    expect(teeOffer.publishingEligibility).toBe('LIVE_READY');
+    expect(teeOffer.unverifiedPrintSpecWarnings?.length).toBeGreaterThan(0);
+
+    const aopCreate = await app.inject({
+      method: 'POST',
+      url: '/v1/product-templates',
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: {
+        title: 'Unguided AOP Cut & Sew Tee',
+        status: 'ACTIVE',
+        provider: 'gelato',
+        catalogUid: 'aop-tees',
+        externalFamilyKey: 'aop::tee',
+        familyName: 'All-Over Print Cut & Sew Tee',
+        category: 't-shirt',
+        variants: [variantSnap],
+        printZones: [
+          {
+            placement: 'default',
+            view: 'front',
+            widthInches: 24,
+            heightInches: 32,
+            minDpi: 300,
+            referencePhotoIds: ['photo-aop-1'],
+            studioBlankBaseIds: [],
+          },
+        ],
+      },
+    });
+    expect(aopCreate.statusCode).toBe(201);
+    const aopTpl = aopCreate.json() as CilqeProductTemplateDto;
+    expect(aopTpl.publishingEligibility).toBe('BLOCKED');
+
+    // Admin override on TIER_3_STRUCTURAL must fail with 422
+    const structuralOverrideRes = await app.inject({
+      method: 'POST',
+      url: `/v1/product-templates/${aopTpl.id}/spec-override`,
+      headers: { authorization: `Bearer ${admin.token}` },
+      payload: { reason: 'Should be rejected for AOP' },
+    });
+    expect(structuralOverrideRes.statusCode).toBe(422);
+
+    // Stamp Offer and Bundle from BLOCKED template -> READY_FOR_REVIEW rejected with 422 UNVERIFIED_STRUCTURAL_PRINT_SPEC
+    const aopOfferRes = await app.inject({
+      method: 'POST',
+      url: `/v1/product-templates/${aopTpl.id}/create-offer`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: { country: 'US', currency: 'USD', variants: [offerVariant] },
+    });
+    expect(aopOfferRes.statusCode).toBe(201);
+    const aopOffer = aopOfferRes.json() as ProductOfferDto;
+    expect(aopOffer.publishingEligibility).toBe('BLOCKED');
+
+    const aopOfferTransition = await app.inject({
+      method: 'POST',
+      url: `/v1/offers/${aopOffer.id}/status`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: { status: 'READY_FOR_REVIEW' },
+    });
+    expect(aopOfferTransition.statusCode).toBe(422);
+    expect((aopOfferTransition.json() as { code: string }).code).toBe(
+      'UNVERIFIED_STRUCTURAL_PRINT_SPEC',
+    );
+
+    const aopBundleRes = await app.inject({
+      method: 'POST',
+      url: `/v1/product-templates/${aopTpl.id}/add-to-bundle`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: { country: 'US', currency: 'USD', variants: [offerVariant] },
+    });
+    expect(aopBundleRes.statusCode).toBe(201);
+    const aopBundle = aopBundleRes.json() as ProductBundleDto;
+    expect(aopBundle.publishingEligibility).toBe('BLOCKED');
+
+    const aopBundleTransition = await app.inject({
+      method: 'POST',
+      url: `/v1/bundles/${aopBundle.id}/status`,
+      headers: { authorization: `Bearer ${operator.token}` },
+      payload: { status: 'READY_FOR_REVIEW' },
+    });
+    expect(aopBundleTransition.statusCode).toBe(422);
+    expect((aopBundleTransition.json() as { code: string }).code).toBe(
+      'UNVERIFIED_STRUCTURAL_PRINT_SPEC',
+    );
   });
 });

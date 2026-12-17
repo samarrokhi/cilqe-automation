@@ -1,5 +1,6 @@
 import { DomainError, err, ok, type Result } from '@cilqe/domain-primitives';
 import type {
+  AdminSpecOverrideDto,
   CatalogVariantPriceQuoteDto,
   OfferCreativeBindingDto,
   OfferPricingConfigDto,
@@ -7,6 +8,7 @@ import type {
   OfferVariantSnapshotDto,
   ProductOfferDto,
   ProviderId,
+  PublishingEligibility,
 } from '@cilqe/generated-types';
 import {
   computeOfferMarginSummary,
@@ -35,6 +37,9 @@ export interface CreateProductOfferInput {
   readonly variantAxes: readonly string[];
   readonly variants: readonly OfferVariantSnapshotDto[];
   readonly productTemplateId?: string | null;
+  readonly publishingEligibility?: PublishingEligibility;
+  readonly unverifiedPrintSpecWarnings?: readonly string[];
+  readonly adminSpecOverride?: AdminSpecOverrideDto | null;
   readonly createdBy: string;
 }
 
@@ -105,6 +110,11 @@ export class ProductOffer {
         marginSummary: null,
         creativeBinding: null,
         productTemplateId: input.productTemplateId ?? null,
+        publishingEligibility: input.publishingEligibility ?? 'LIVE_READY',
+        unverifiedPrintSpecWarnings: [...(input.unverifiedPrintSpecWarnings ?? [])],
+        adminSpecOverride: input.adminSpecOverride
+          ? structuredClone(input.adminSpecOverride)
+          : null,
         createdBy: input.createdBy.trim() || 'unknown',
         createdAt: now,
         updatedAt: now,
@@ -139,6 +149,9 @@ export class ProductOffer {
         marginSummary,
         creativeBinding: dto.creativeBinding ? structuredClone(dto.creativeBinding) : null,
         productTemplateId: dto.productTemplateId ?? null,
+        publishingEligibility: dto.publishingEligibility ?? 'LIVE_READY',
+        unverifiedPrintSpecWarnings: [...(dto.unverifiedPrintSpecWarnings ?? [])],
+        adminSpecOverride: dto.adminSpecOverride ? structuredClone(dto.adminSpecOverride) : null,
       }),
     );
   }
@@ -289,6 +302,15 @@ export class ProductOffer {
         updatedAt: new Date().toISOString(),
       };
       return ok(undefined);
+    }
+
+    if (this.props.publishingEligibility === 'BLOCKED') {
+      return err(
+        new DomainError(
+          'UNVERIFIED_STRUCTURAL_PRINT_SPEC',
+          'TIER_3_STRUCTURAL offer requires a verified supplier guide or physical sample verification before marking Ready for Review.',
+        ),
+      );
     }
 
     if (!this.props.pricing || !this.props.marginSummary) {

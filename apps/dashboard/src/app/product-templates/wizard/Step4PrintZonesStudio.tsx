@@ -3,7 +3,9 @@
 import type {
   ArtworkPackageDto,
   BlankCategory,
+  CalibrationGridResponseDto,
   CatalogFamilyPrintZonesResponseDto,
+  CilqeProductTemplateDto,
   GenerateGuidedMockupPreviewResponseDto,
   GuidedOutputQuality,
   MockupScenePreset,
@@ -11,6 +13,8 @@ import type {
   PrintPlacement,
   PrintProfileDto,
   PrintSpecDocumentDto,
+  PrintSpecSuggestionDto,
+  PrintSpecSuggestionsResponseDto,
   ProductReferencePhotoDto,
   ProductTemplatePrintZoneDto,
   ProviderId,
@@ -18,21 +22,41 @@ import type {
   SupplierPrintZoneDto,
   SynthesizePatternedBlankResponseDto,
   TemplateVariantSnapshotDto,
+  VerifyPrintZoneSampleResponseDto,
 } from '@cilqe/generated-types';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { MockupLightbox, type LightboxMockupItem } from '@/components/MockupLightbox';
 import { slugifyFilename } from '@/lib/merchandising-ui-helpers';
 import {
+  classifyPrintSpecRiskTierClient,
+  derivePrintSpecProvenanceClient,
+  evaluateUnverifiedSafeMarginPxClient,
+  getAnatomicalPlacementGuidanceClient,
+  isVerifiedPrintSpecProvenanceClient,
+} from '@/lib/print-spec-policy-client';
+import { SampleVerificationModal } from './SampleVerificationModal';
+import {
+  VisualPrintZoneCalibrator,
+  buildDefaultVisualCalibration,
+} from './VisualPrintZoneCalibrator';
+import {
+  buildSupplierSpecInquiryText,
   extractDistinctColors,
+  extractManufacturerMeta,
+  formatMatchConfidenceBadge,
+  formatPrintSpecProvenanceBadge,
+  formatPrintSpecRiskTierBadge,
   placementLabel,
   placementToView,
 } from './wizard-helpers';
 
 export interface Step4PrintZonesStudioProps {
+  readonly templateId?: string | null;
   readonly provider: ProviderId;
   readonly catalogUid: string;
   readonly externalFamilyKey: string;
   readonly familyName: string;
+  readonly brand?: string | null;
   readonly category: BlankCategory;
   readonly fabricSummary: string | null;
   readonly printPlacementLabel: string | null;
@@ -47,6 +71,8 @@ export interface Step4PrintZonesStudioProps {
   readonly onReferencePhotoDeleted: (photoId: string) => void;
   readonly onPrintSpecParsed: (spec: PrintSpecDocumentDto) => void;
   readonly onArtworkUploaded: (artwork: ArtworkPackageDto) => void;
+  readonly onEnsureTemplateSaved?: () => Promise<string | null>;
+  readonly onTemplateUpdatedFromServer?: (template: CilqeProductTemplateDto) => void;
 }
 
 const SCENE_OPTIONS: ReadonlyArray<{ value: '' | MockupScenePreset; label: string }> = [
@@ -101,10 +127,12 @@ function getZoneSpecIds(zone: ProductTemplatePrintZoneDto): string[] {
 }
 
 export function Step4PrintZonesStudio({
+  templateId = null,
   provider,
   catalogUid,
   externalFamilyKey,
   familyName,
+  brand = null,
   category,
   fabricSummary,
   printPlacementLabel,
@@ -119,6 +147,8 @@ export function Step4PrintZonesStudio({
   onReferencePhotoDeleted,
   onPrintSpecParsed,
   onArtworkUploaded,
+  onEnsureTemplateSaved,
+  onTemplateUpdatedFromServer,
 }: Step4PrintZonesStudioProps) {
   const safeZones: ProductTemplatePrintZoneDto[] = useMemo(
     () =>
@@ -183,6 +213,17 @@ export function Step4PrintZonesStudio({
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [showAdvancedSpecs, setShowAdvancedSpecs] = useState(false);
   const [showSceneOptions, setShowSceneOptions] = useState(false);
+  const [showVisualCalibrator, setShowVisualCalibrator] = useState(false);
+  const [suggestions, setSuggestions] = useState<PrintSpecSuggestionDto[]>([]);
+  const [loadingSuggestions, setLoadingSuggestions] = useState(false);
+  const [downloadingGrid, setDownloadingGrid] = useState(false);
+  const [showSampleModal, setShowSampleModal] = useState(false);
+  const [copiedInquiryText, setCopiedInquiryText] = useState<string | null>(null);
+
+  const { manufacturer, manufacturerSku } = useMemo(
+    () => extractManufacturerMeta(familyAttributes, brand),
+    [familyAttributes, brand],
+  );
 
   const guidedLightboxItems: LightboxMockupItem[] = useMemo(
     () =>
@@ -367,6 +408,64 @@ export function Step4PrintZonesStudio({
   const activeZone = activeEntry.zone;
   const activeView = placementToView(activeZone.placement);
 
+  const activeSpecIds = useMemo(() => getZoneSpecIds(activeZone), [activeZone]);
+  const activeGuides = useMemo(() => {
+    const map = new Map(printSpecs.map((s) => [s.id, s]));
+    return activeSpecIds
+      .map((id) => map.get(id))
+      .filter((s): s is PrintSpecDocumentDto => s !== undefined);
+  }, [activeSpecIds, printSpecs]);
+
+  useEffect(() => {
+    if (activeGuides.length > 0) {
+      setSuggestions([]);
+      return;
+    }
+    const controller = new AbortController();
+    setLoadingSuggestions(true);
+    const params = new URLSearchParams();
+    params.set('category', category);
+    params.set('placement', activeZone.placement);
+    params.set('widthInches', String(activeZone.widthInches));
+    params.set('heightInches', String(activeZone.heightInches));
+    if (catalogUid) params.set('catalogUid', catalogUid);
+    if (externalFamilyKey) params.set('blankFamilyKey', externalFamilyKey);
+    if (manufacturer) params.set('manufacturer', manufacturer);
+    if (manufacturerSku) params.set('manufacturerSku', manufacturerSku);
+    params.set('limit', '5');
+
+    fetch(`/api/creative/print-specs/suggestions?${params.toString()}`, {
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = (await res.json()) as PrintSpecSuggestionsResponseDto;
+        if (!controller.signal.aborted) {
+          setSuggestions(data.items ?? []);
+        }
+      })
+      .catch(() => {
+        // Non-blocking advisory fetch
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoadingSuggestions(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [
+    activeGuides.length,
+    category,
+    activeZone.placement,
+    activeZone.widthInches,
+    activeZone.heightInches,
+    catalogUid,
+    externalFamilyKey,
+    manufacturer,
+    manufacturerSku,
+  ]);
+
   const activePhotoIds = useMemo(
     () => getZonePhotoIds(activeZone, referencePhotos, externalFamilyKey),
     [activeZone, referencePhotos, externalFamilyKey],
@@ -411,13 +510,59 @@ export function Step4PrintZonesStudio({
     [activePhotos],
   );
 
-  const activeSpecIds = useMemo(() => getZoneSpecIds(activeZone), [activeZone]);
-  const activeGuides = useMemo(() => {
-    const map = new Map(printSpecs.map((s) => [s.id, s]));
-    return activeSpecIds
-      .map((id) => map.get(id))
-      .filter((s): s is PrintSpecDocumentDto => s !== undefined);
-  }, [activeSpecIds, printSpecs]);
+  const resolveZonePolicy = useCallback(
+    (zone: ProductTemplatePrintZoneDto) => {
+      const specIds = getZoneSpecIds(zone);
+      const riskTier = classifyPrintSpecRiskTierClient({
+        category,
+        familyName,
+        catalogUid,
+        printPlacementLabel,
+        familyAttributes,
+        placement: zone.placement,
+      });
+      const matchesDynamic = resolvedProfiles.some(
+        (p) =>
+          p.placement === zone.placement &&
+          p.source === 'DYNAMIC_VARIANT' &&
+          Math.abs(p.widthInches - zone.widthInches) < 0.05 &&
+          Math.abs(p.heightInches - zone.heightInches) < 0.05,
+      );
+      const provenance = derivePrintSpecProvenanceClient({
+        explicitProvenance: zone.specProvenance,
+        printSpecIds: specIds,
+        legacyPrintSpecId: zone.printSpecId ?? null,
+        hasVisualCalibration: Boolean(zone.visualCalibration),
+        matchesDynamicProfile: matchesDynamic,
+        matchesCategoryFallback: zone.specProvenance === 'CATEGORY_FALLBACK',
+      });
+      return {
+        riskTier,
+        provenance,
+        isVerified: isVerifiedPrintSpecProvenanceClient(provenance),
+        safeMarginEval: evaluateUnverifiedSafeMarginPxClient({
+          baseSafeMarginPx: 150,
+          widthInches: zone.widthInches,
+          heightInches: zone.heightInches,
+          minDpi: zone.minDpi,
+          provenance,
+        }),
+      };
+    },
+    [category, familyName, catalogUid, printPlacementLabel, familyAttributes, resolvedProfiles],
+  );
+
+  const activePolicy = useMemo(() => resolveZonePolicy(activeZone), [resolveZonePolicy, activeZone]);
+  const activeRiskTier = activePolicy.riskTier;
+  const activeProvenance = activePolicy.provenance;
+  const activeIsVerified = activePolicy.isVerified;
+  const activeSafeMarginEval = activePolicy.safeMarginEval;
+  const activeRiskBadge = formatPrintSpecRiskTierBadge(activeRiskTier);
+  const activeProvenanceBadge = formatPrintSpecProvenanceBadge(activeProvenance);
+  const selectedArtwork = useMemo(
+    () => artworks.find((a) => a.id === selectedArtworkId) ?? artworks[0] ?? null,
+    [artworks, selectedArtworkId],
+  );
 
   function ensureZoneInTemplate(
     placement: PrintPlacement,
@@ -631,6 +776,10 @@ export function Step4PrintZonesStudio({
         const form = new FormData();
         form.set('category', category);
         form.set('placement', activeZone.placement);
+        if (manufacturer) form.set('manufacturer', manufacturer);
+        if (manufacturerSku) form.set('manufacturerSku', manufacturerSku);
+        if (catalogUid) form.set('catalogUid', catalogUid);
+        if (externalFamilyKey) form.set('blankFamilyKey', externalFamilyKey);
         form.set('file', file);
 
         const res = await fetch('/api/creative/print-specs/parse', {
@@ -664,6 +813,8 @@ export function Step4PrintZonesStudio({
           printSpecIds: mergedSpecIds,
           printSpecId: mergedSpecIds[0] ?? null,
           printSpecPreviewUrl: toBffCreativeUrl(latestDoc.previewUrl),
+          specProvenance: 'SUPPLIER_GUIDE',
+          riskTier: activeRiskTier,
           ...(primaryArea
             ? {
                 widthInches: primaryArea.widthInches,
@@ -688,16 +839,135 @@ export function Step4PrintZonesStudio({
     }
   }
 
+  function handleReuseSuggestedSpec(suggestion: PrintSpecSuggestionDto) {
+    onPrintSpecParsed(suggestion.spec);
+    const mergedSpecIds = [...new Set([...activeSpecIds, suggestion.spec.id])];
+    const primaryArea =
+      suggestion.spec.detectedAreas.find((a) => a.placement === activeZone.placement) ??
+      suggestion.spec.detectedAreas[0];
+
+    ensureZoneInTemplate(activeZone.placement, {
+      printSpecIds: mergedSpecIds,
+      printSpecId: mergedSpecIds[0] ?? suggestion.spec.id,
+      printSpecPreviewUrl: toBffCreativeUrl(suggestion.spec.previewUrl),
+      inheritedFromSpecId: suggestion.spec.id,
+      specProvenance: 'MANUFACTURER_SKU_INHERITED',
+      riskTier: activeRiskTier,
+      ...(primaryArea
+        ? {
+            widthInches: primaryArea.widthInches,
+            heightInches: primaryArea.heightInches,
+            minDpi: Math.max(300, primaryArea.minDpi),
+          }
+        : {}),
+    });
+    setFeedback(
+      `Reused print guide "${suggestion.spec.sourceFilename}" (${suggestion.matchReason}).`,
+    );
+  }
+
+  async function handleDownloadCalibrationGrid() {
+    setDownloadingGrid(true);
+    setError(null);
+    setFeedback(null);
+    try {
+      const requireAlpha = category !== 'mug' && category !== 'poster' && category !== 'phone-case';
+      const label = `${familyName || 'Blank'} · ${activeEntry.label}`.slice(0, 120);
+      const res = await fetch('/api/creative/print-specs/calibration-grid', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          widthInches: activeZone.widthInches,
+          heightInches: activeZone.heightInches,
+          minDpi: Math.max(300, activeZone.minDpi),
+          requireAlpha,
+          label,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as CalibrationGridResponseDto & {
+        message?: string;
+      };
+      if (!res.ok) {
+        setError(data.message ?? 'Failed to generate 300 DPI calibration grid.');
+        return;
+      }
+
+      const bffImageUrl = toBffCreativeUrl(data.imageUrl);
+      if (bffImageUrl) {
+        const imgRes = await fetch(bffImageUrl);
+        if (imgRes.ok) {
+          const blob = await imgRes.blob();
+          const objectUrl = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = objectUrl;
+          link.download = `calibration-grid-${slugifyFilename(familyName || 'blank')}-${activeZone.placement}-${data.widthPx}x${data.heightPx}.png`;
+          document.body.appendChild(link);
+          link.click();
+          link.remove();
+          URL.revokeObjectURL(objectUrl);
+        }
+      }
+      setFeedback(
+        `Generated ${data.widthPx}×${data.heightPx} px (${data.dpi} DPI) calibration grid PNG.`,
+      );
+    } finally {
+      setDownloadingGrid(false);
+    }
+  }
+
+  async function handleCopySupplierInquiry() {
+    const missing = safeZones
+      .filter((z) => getZoneSpecIds(z).length === 0 && z.specProvenance !== 'SAMPLE_VERIFIED')
+      .map((z) => z.placement);
+    const missingPlacements = missing.includes(activeZone.placement)
+      ? missing
+      : [activeZone.placement, ...missing];
+
+    const text = buildSupplierSpecInquiryText({
+      provider,
+      familyName: familyName || 'Unnamed Blank',
+      catalogUid,
+      productUid: variants[0]?.externalProductUid ?? null,
+      manufacturer,
+      manufacturerSku,
+      missingPlacements,
+    });
+
+    setCopiedInquiryText(text);
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text).catch(() => undefined);
+    }
+    setFeedback('Copied pre-filled supplier print specification inquiry.');
+  }
+
+  function handleSampleVerified(res: VerifyPrintZoneSampleResponseDto) {
+    if (onTemplateUpdatedFromServer) {
+      onTemplateUpdatedFromServer(res.template);
+    } else {
+      onChangePrintZones(res.template.printZones);
+    }
+    setFeedback(
+      `Sample verified for ${placementLabel(res.verification.placement)}: ${res.verification.measuredWidthInches}×${res.verification.measuredHeightInches}" (SAMPLE_VERIFIED).`,
+    );
+  }
+
   function handleRemoveGuide(specId: string) {
     const nextIds = activeSpecIds.filter((id) => id !== specId);
     const nextPrimaryId = nextIds[0] ?? null;
     const nextPrimarySpec = nextPrimaryId
       ? printSpecs.find((s) => s.id === nextPrimaryId)
       : undefined;
+    const nextProvenance = derivePrintSpecProvenanceClient({
+      printSpecIds: nextIds,
+      legacyPrintSpecId: nextPrimaryId,
+      hasVisualCalibration: Boolean(activeZone.visualCalibration),
+    });
     ensureZoneInTemplate(activeZone.placement, {
       printSpecIds: nextIds,
       printSpecId: nextPrimaryId,
       printSpecPreviewUrl: nextPrimarySpec ? toBffCreativeUrl(nextPrimarySpec.previewUrl) : null,
+      specProvenance: nextProvenance,
+      riskTier: activeRiskTier,
     });
   }
 
@@ -730,6 +1000,18 @@ export function Step4PrintZonesStudio({
         referencePhotoIds: existingPhotos,
         placementNotes: existing?.placementNotes ?? null,
         studioBlankBaseIds: existing?.studioBlankBaseIds ?? [],
+        specProvenance: 'SUPPLIER_GUIDE',
+        riskTier: classifyPrintSpecRiskTierClient({
+          category,
+          familyName,
+          catalogUid,
+          printPlacementLabel,
+          familyAttributes,
+          placement: area.placement,
+        }),
+        ...(existing?.visualCalibration !== undefined
+          ? { visualCalibration: existing.visualCalibration }
+          : {}),
       });
     }
     onChangePrintZones([...nextMap.values()]);
@@ -835,6 +1117,7 @@ export function Step4PrintZonesStudio({
         const zone = entry.zone;
         const zonePhotoIds = getZonePhotoIds(zone, referencePhotos, externalFamilyKey);
         const zoneSpecIds = getZoneSpecIds(zone);
+        const zonePolicy = resolveZonePolicy(zone);
 
         for (const selectedColor of effectiveColors) {
           const swatchForColor = selectedColor ? familySwatchesBySlug.get(selectedColor.slug) : undefined;
@@ -867,6 +1150,8 @@ export function Step4PrintZonesStudio({
               widthInches: zone.widthInches,
               heightInches: zone.heightInches,
               placementNotes: zone.placementNotes ?? null,
+              specProvenance: zonePolicy.provenance,
+              visualCalibration: zone.visualCalibration ?? null,
               outputQuality,
               ...(selectedColor
                 ? {
@@ -982,7 +1267,11 @@ export function Step4PrintZonesStudio({
                   <span>{entry.label}</span>
                   <span className="text-[10px] font-normal text-slate-400">
                     {photoCount} photo{photoCount === 1 ? '' : 's'}
-                    {guideCount > 0 ? ` · ${guideCount} guide${guideCount === 1 ? '' : 's'}` : ''}
+                    {guideCount > 0
+                      ? ` · ${guideCount} guide${guideCount === 1 ? '' : 's'}`
+                      : entry.zone.visualCalibration
+                        ? ' · visual'
+                        : ''}
                   </span>
                   {!entry.isActiveInTemplate ? (
                     <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-medium text-slate-400">
@@ -1248,9 +1537,23 @@ export function Step4PrintZonesStudio({
       <section className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/60 p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="max-w-xl">
-            <h3 className="text-sm font-semibold text-white">
-              2. Print Placement &amp; Size Guides ({activeGuides.length})
-            </h3>
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-sm font-semibold text-white">
+                2. Print Placement &amp; Size Guides ({activeGuides.length})
+              </h3>
+              <span
+                data-testid="zone-spec-provenance-badge"
+                className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${activeProvenanceBadge.className}`}
+              >
+                {activeProvenanceBadge.label}
+              </span>
+              <span
+                data-testid="zone-risk-tier-badge"
+                className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${activeRiskBadge.className}`}
+              >
+                {activeRiskBadge.label}
+              </span>
+            </div>
             <p className="mt-0.5 text-xs text-slate-400">
               Upload one or more PDF or image guides showing where prints go and in what sizes.
               Gemini reads both your guides and photos to position artwork accurately.
@@ -1330,7 +1633,218 @@ export function Step4PrintZonesStudio({
               </div>
             ))}
           </div>
-        ) : null}
+        ) : (
+          <div
+            data-testid="missing-print-guide-callout"
+            className="space-y-3 rounded-lg border border-amber-700/40 bg-slate-950/75 p-4 text-xs"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="max-w-2xl space-y-1">
+                <p className="font-semibold text-amber-200">
+                  No supplier printing guide attached for {activeEntry.label}
+                </p>
+                <p className="text-[11px] text-slate-300">
+                  {getAnatomicalPlacementGuidanceClient(
+                    category,
+                    activeZone.placement,
+                    activeZone.visualCalibration?.region.anchorMode,
+                  )}
+                </p>
+                {activeRiskTier !== 'TIER_1_PLATEN' ? (
+                  <p className="text-[11px] text-rose-300">
+                    {activeRiskTier === 'TIER_3_STRUCTURAL'
+                      ? 'Tier 3 structural blank: attach an official supplier dieline or verify a physical calibration sample before publishing live offers.'
+                      : 'Tier 2 geometry-sensitive blank: visually mark the print area & exclusion zones (handle, camera cutout, seam) and validate with a sample before live launch.'}
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  data-testid="open-visual-calibrator-btn"
+                  disabled={activePhotos.length === 0}
+                  title={
+                    activePhotos.length === 0
+                      ? `Upload a ${activeEntry.label} reference photo in Section 1 first`
+                      : undefined
+                  }
+                  onClick={() => {
+                    const opening = !showVisualCalibrator;
+                    if (opening && !activeZone.visualCalibration && activeBasePhoto) {
+                      const seeded = buildDefaultVisualCalibration(
+                        activeBasePhoto.id,
+                        category,
+                        activeZone.placement,
+                      );
+                      ensureZoneInTemplate(activeZone.placement, {
+                        visualCalibration: seeded,
+                        specProvenance: 'VISUAL_CALIBRATED',
+                        riskTier: activeRiskTier,
+                      });
+                    }
+                    setShowVisualCalibrator(opening);
+                  }}
+                  className="shrink-0 rounded-lg border border-cyan-600/70 bg-cyan-950/50 px-3 py-1.5 text-[11px] font-semibold text-cyan-200 hover:border-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {showVisualCalibrator
+                    ? 'Hide Visual Calibrator'
+                    : activeZone.visualCalibration
+                      ? 'Edit Visual Print Area'
+                      : 'Mark Print Area Visually'}
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="download-calibration-grid-btn"
+                  disabled={downloadingGrid}
+                  onClick={() => void handleDownloadCalibrationGrid()}
+                  className="shrink-0 rounded-lg border border-indigo-600/70 bg-indigo-950/50 px-3 py-1.5 text-[11px] font-semibold text-indigo-200 hover:border-indigo-400 disabled:opacity-50"
+                >
+                  {downloadingGrid ? 'Rendering Grid...' : 'Download Calibration Grid (300 DPI PNG)'}
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="open-sample-verification-btn"
+                  onClick={() => setShowSampleModal(true)}
+                  className="shrink-0 rounded-lg border border-emerald-600/70 bg-emerald-950/50 px-3 py-1.5 text-[11px] font-semibold text-emerald-200 hover:border-emerald-400"
+                >
+                  {activeZone.latestSampleVerification
+                    ? 'Update Sample Verification'
+                    : 'Log Sample Verification'}
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="copy-supplier-inquiry-btn"
+                  onClick={() => void handleCopySupplierInquiry()}
+                  className="shrink-0 rounded-lg border border-slate-600 bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-slate-200 hover:border-slate-400"
+                >
+                  Copy Supplier Spec Inquiry
+                </button>
+              </div>
+            </div>
+
+            {activeZone.latestSampleVerification ? (
+              <div
+                data-testid="sample-verification-summary"
+                className="flex flex-wrap items-center justify-between gap-2 rounded border border-emerald-700/50 bg-emerald-950/30 px-3 py-2 text-[11px] text-emerald-200"
+              >
+                <span>
+                  <strong>Sample Verified:</strong>{' '}
+                  {activeZone.latestSampleVerification.measuredWidthInches}&times;
+                  {activeZone.latestSampleVerification.measuredHeightInches}&Prime;
+                  {activeZone.latestSampleVerification.sampleOrderRef
+                    ? ` · Order ${activeZone.latestSampleVerification.sampleOrderRef}`
+                    : ''}
+                  {activeZone.latestSampleVerification.notes
+                    ? ` — ${activeZone.latestSampleVerification.notes}`
+                    : ''}
+                </span>
+                <span className="text-[10px] text-emerald-300/80">
+                  by {activeZone.latestSampleVerification.verifiedBy}
+                </span>
+              </div>
+            ) : null}
+
+            {copiedInquiryText ? (
+              <div className="space-y-1.5 rounded border border-slate-700 bg-slate-900/90 p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold text-slate-200">
+                    Supplier Spec Inquiry Template
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCopiedInquiryText(null)}
+                    className="text-[10px] text-slate-400 hover:text-white"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+                <pre
+                  data-testid="supplier-inquiry-preview"
+                  className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-slate-950 p-2 font-mono text-[10px] text-slate-300"
+                >
+                  {copiedInquiryText}
+                </pre>
+              </div>
+            ) : null}
+
+            {loadingSuggestions ? (
+              <p className="text-[11px] text-slate-400">
+                Checking library for matching reusable print guides...
+              </p>
+            ) : suggestions.length > 0 ? (
+              <div
+                data-testid="print-spec-suggestions-panel"
+                className="space-y-2 rounded border border-sky-800/50 bg-sky-950/20 p-3"
+              >
+                <p className="text-[11px] font-semibold text-sky-200">
+                  Matching Reusable Print Guides ({suggestions.length})
+                </p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {suggestions.map((suggestion) => {
+                    const confBadge = formatMatchConfidenceBadge(suggestion.matchConfidence);
+                    return (
+                      <div
+                        key={suggestion.spec.id}
+                        data-testid="print-spec-suggestion-card"
+                        className="flex items-center justify-between gap-3 rounded border border-slate-800 bg-slate-950/80 p-2.5"
+                      >
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={`rounded-full border px-1.5 py-0.5 text-[9px] font-semibold ${confBadge.className}`}
+                            >
+                              {confBadge.label}
+                            </span>
+                            <span className="truncate text-[11px] font-medium text-white">
+                              {suggestion.spec.sourceFilename}
+                            </span>
+                          </div>
+                          <p className="truncate text-[10px] text-slate-400">
+                            {suggestion.matchReason}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          data-testid="reuse-print-spec-btn"
+                          onClick={() => handleReuseSuggestedSpec(suggestion)}
+                          className="shrink-0 rounded border border-sky-600/70 bg-sky-950/50 px-2.5 py-1 text-[10px] font-semibold text-sky-200 hover:bg-sky-900/60"
+                        >
+                          Reuse This Guide
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+
+            {showVisualCalibrator && activePhotos.length > 0 ? (
+              <VisualPrintZoneCalibrator
+                photos={activePhotos}
+                category={category}
+                placement={activeZone.placement}
+                widthInches={activeZone.widthInches}
+                heightInches={activeZone.heightInches}
+                value={activeZone.visualCalibration}
+                onChange={(nextCal) =>
+                  ensureZoneInTemplate(activeZone.placement, {
+                    visualCalibration: nextCal,
+                    specProvenance: derivePrintSpecProvenanceClient({
+                      printSpecIds: activeSpecIds,
+                      legacyPrintSpecId: activeZone.printSpecId ?? null,
+                      hasVisualCalibration: Boolean(nextCal),
+                    }),
+                    riskTier: activeRiskTier,
+                  })
+                }
+              />
+            ) : null}
+          </div>
+        )}
 
         {/* Physical Print Size & Placement Notes */}
         <div className="space-y-3 border-t border-slate-800 pt-4">
@@ -1342,11 +1856,21 @@ export function Step4PrintZonesStudio({
                 step="0.1"
                 min="0.5"
                 value={activeZone.widthInches}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const nextW = Math.max(0.5, Number(e.target.value) || 0.5);
+                  const demoteSample =
+                    activeZone.specProvenance === 'SAMPLE_VERIFIED' && activeGuides.length === 0;
                   ensureZoneInTemplate(activeZone.placement, {
-                    widthInches: Math.max(0.5, Number(e.target.value) || 0.5),
-                  })
-                }
+                    widthInches: nextW,
+                    ...(demoteSample || (activeGuides.length === 0 && !activeZone.visualCalibration)
+                      ? {
+                          specProvenance: 'MANUAL_ESTIMATE',
+                          latestSampleVerification: null,
+                          riskTier: activeRiskTier,
+                        }
+                      : {}),
+                  });
+                }}
                 className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
               />
             </label>
@@ -1357,11 +1881,21 @@ export function Step4PrintZonesStudio({
                 step="0.1"
                 min="0.5"
                 value={activeZone.heightInches}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const nextH = Math.max(0.5, Number(e.target.value) || 0.5);
+                  const demoteSample =
+                    activeZone.specProvenance === 'SAMPLE_VERIFIED' && activeGuides.length === 0;
                   ensureZoneInTemplate(activeZone.placement, {
-                    heightInches: Math.max(0.5, Number(e.target.value) || 0.5),
-                  })
-                }
+                    heightInches: nextH,
+                    ...(demoteSample || (activeGuides.length === 0 && !activeZone.visualCalibration)
+                      ? {
+                          specProvenance: 'MANUAL_ESTIMATE',
+                          latestSampleVerification: null,
+                          riskTier: activeRiskTier,
+                        }
+                      : {}),
+                  });
+                }}
                 className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
               />
             </label>
@@ -1418,6 +1952,14 @@ export function Step4PrintZonesStudio({
                     </strong>
                   </span>
                 </div>
+                {activeSafeMarginEval.unverifiedSafeMarginApplied ? (
+                  <div className="flex flex-col justify-end text-xs text-amber-200 sm:col-span-2">
+                    <span className="rounded border border-amber-700/50 bg-amber-950/30 px-2.5 py-1.5">
+                      Safe margin: {activeSafeMarginEval.effectiveSafeMarginPx} px (+50% unverified
+                      buffer)
+                    </span>
+                  </div>
+                ) : null}
               </div>
             ) : null}
           </div>
@@ -1478,6 +2020,25 @@ export function Step4PrintZonesStudio({
             ))}
           </select>
         </label>
+
+        {!activeIsVerified &&
+        selectedArtwork &&
+        (selectedArtwork.hardBorderNearEdgeWarning || selectedArtwork.opaqueBackgroundWarning) ? (
+          <div
+            data-testid="artwork-preflight-warning-banner"
+            className="rounded-lg border border-amber-600/60 bg-amber-950/40 px-3.5 py-2.5 text-xs text-amber-200"
+          >
+            <strong>Unverified Spec Pre-Flight Advisory:</strong>{' '}
+            {selectedArtwork.hardBorderNearEdgeWarning
+              ? 'Artwork has solid opaque pixels near the outer 2% border — rectangular frames may look misaligned under supplier trim/platen drift. '
+              : ''}
+            {selectedArtwork.opaqueBackgroundWarning
+              ? 'Artwork lacks substantial transparent margins (DTG rectangular print box risk). '
+              : ''}
+            Expanded safe-zone margin ({activeSafeMarginEval.effectiveSafeMarginPx} px, +50%
+            buffer) is recommended until a supplier guide or sample is verified.
+          </div>
+        ) : null}
 
         {/* Sides to Preview (only sides with photos are clickable) */}
         <div className="space-y-1.5">
@@ -1749,6 +2310,14 @@ export function Step4PrintZonesStudio({
                         </span>
                       </div>
                       <div className="flex items-center gap-2">
+                        {item.response.usedSyntheticGuide ? (
+                          <span
+                            data-testid="synthetic-guide-badge"
+                            className="rounded border border-cyan-500/40 bg-cyan-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-200"
+                          >
+                            Synthetic Guide
+                          </span>
+                        ) : null}
                         <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
                           {item.response.engine}
                         </span>
@@ -1778,6 +2347,18 @@ export function Step4PrintZonesStudio({
           </div>
         ) : null}
       </section>
+
+      <SampleVerificationModal
+        isOpen={showSampleModal}
+        templateId={templateId}
+        placement={activeZone.placement}
+        defaultWidthInches={activeZone.widthInches}
+        defaultHeightInches={activeZone.heightInches}
+        referencePhotos={activePhotos}
+        onEnsureTemplateSaved={onEnsureTemplateSaved ?? (async () => null)}
+        onClose={() => setShowSampleModal(false)}
+        onVerified={handleSampleVerified}
+      />
 
       <MockupLightbox
         items={guidedLightboxItems}

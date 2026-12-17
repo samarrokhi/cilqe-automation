@@ -243,6 +243,58 @@ describe('mockupRenderWorkflow determinism & orchestration', () => {
       }),
     );
 
+    // Verify Spec 010 specProvenance and visualCalibration propagation
+    renderStudioComposite.mockClear();
+    generateAiLifestyleScene.mockClear();
+    const visualCalibration = {
+      referencePhotoId: 'photo-hoodie-1',
+      region: {
+        xNorm: 0.28,
+        yNorm: 0.24,
+        widthNorm: 0.44,
+        heightNorm: 0.42,
+        anchorMode: 'TOP_CENTER' as const,
+      },
+      exclusionZones: [
+        { kind: 'POCKET' as const, xNorm: 0.25, yNorm: 0.72, widthNorm: 0.5, heightNorm: 0.18 },
+      ],
+      updatedAt: '2026-12-17T00:00:00.000Z',
+    };
+    const calibratedResult = await mockupRenderWorkflow({
+      jobId: 'job-calibrated-010',
+      targetType: 'OFFER',
+      targetId: 'offer-cal-010',
+      category: 'hoodie',
+      blankFamilyKey: 'hoodie-family',
+      artworkPackageId: 'art-1',
+      printProfileId: 'hoodie-front',
+      placement: 'default',
+      colors: [{ colorHex: '#1F2429', colorName: 'Black', colorSlug: 'black' }],
+      views: ['front'],
+      xOffsetPx: 0,
+      yOffsetPx: 0,
+      scale: 1,
+      aiScenePresets: ['minimal-studio-model'],
+      referencePhotoIds: ['photo-hoodie-1'],
+      useGuidedAi: true,
+      specProvenance: 'VISUAL_CALIBRATED',
+      visualCalibration,
+      requestedBy: 'op-1',
+    });
+    expect(calibratedResult.status).toBe('COMPLETED');
+    expect(renderStudioComposite).toHaveBeenCalledWith(
+      expect.objectContaining({
+        specProvenance: 'VISUAL_CALIBRATED',
+        visualCalibration,
+      }),
+    );
+    expect(generateAiLifestyleScene).toHaveBeenCalledWith(
+      expect.objectContaining({
+        specProvenance: 'VISUAL_CALIBRATED',
+        visualCalibration,
+      }),
+    );
+
     vi.doUnmock('@temporalio/workflow');
   });
 });

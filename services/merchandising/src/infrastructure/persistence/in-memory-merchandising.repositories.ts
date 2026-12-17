@@ -1,3 +1,4 @@
+import type { SampleVerificationRecordDto } from '@cilqe/generated-types';
 import { ProductBundle } from '../../domain/entities/product-bundle.js';
 import { ProductOffer } from '../../domain/entities/product-offer.js';
 import { CilqeProductTemplate } from '../../domain/entities/product-template.js';
@@ -17,6 +18,10 @@ import type {
   ProductTemplateRepository,
   StoredProductTemplateRecord,
 } from '../../domain/ports/product-template.repository.js';
+import type {
+  SampleVerificationRepository,
+  StoredSampleVerificationRecord,
+} from '../../domain/ports/sample-verification.repository.js';
 
 function paginateList<T>(
   items: readonly T[],
@@ -217,5 +222,43 @@ export class InMemoryProductTemplateRepository implements ProductTemplateReposit
       this.byIdem.delete(existing.idempotencyKey);
     }
     return this.templates.delete(id);
+  }
+}
+
+export class InMemorySampleVerificationRepository implements SampleVerificationRepository {
+  private readonly records = new Map<string, StoredSampleVerificationRecord>();
+  private readonly byIdem = new Map<string, string>();
+
+  public async listByTemplateId(productTemplateId: string): Promise<SampleVerificationRecordDto[]> {
+    return [...this.records.values()]
+      .map((r) => r.record)
+      .filter((rec) => rec.productTemplateId === productTemplateId)
+      .sort((a, b) => b.verifiedAt.localeCompare(a.verifiedAt))
+      .map((rec) => structuredClone(rec));
+  }
+
+  public async findByIdempotencyKey(
+    idempotencyKey: string,
+  ): Promise<StoredSampleVerificationRecord | null> {
+    const id = this.byIdem.get(idempotencyKey);
+    if (!id) return null;
+    const found = this.records.get(id);
+    return found ? structuredClone(found) : null;
+  }
+
+  public async save(
+    record: SampleVerificationRecordDto,
+    meta?: { idempotencyKey?: string | null; requestHash?: string | null },
+  ): Promise<void> {
+    const idempotencyKey = meta?.idempotencyKey ?? null;
+    const requestHash = meta?.requestHash ?? null;
+    this.records.set(record.id, {
+      record: structuredClone(record),
+      idempotencyKey,
+      requestHash,
+    });
+    if (idempotencyKey) {
+      this.byIdem.set(idempotencyKey, record.id);
+    }
   }
 }

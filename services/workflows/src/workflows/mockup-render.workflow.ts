@@ -114,6 +114,10 @@ export async function mockupRenderWorkflow(
           ...(input.widthInches !== undefined ? { widthInches: input.widthInches } : {}),
           ...(input.heightInches !== undefined ? { heightInches: input.heightInches } : {}),
           ...(input.useGuidedAi !== undefined ? { useGuidedAi: input.useGuidedAi } : {}),
+          ...(input.specProvenance !== undefined ? { specProvenance: input.specProvenance } : {}),
+          ...(input.visualCalibration !== undefined
+            ? { visualCalibration: input.visualCalibration }
+            : {}),
         });
         const assetInfo = {
           id: res.mockupAssetId,
@@ -227,6 +231,10 @@ export async function mockupRenderWorkflow(
           : {}),
         ...(input.widthInches !== undefined ? { widthInches: input.widthInches } : {}),
         ...(input.heightInches !== undefined ? { heightInches: input.heightInches } : {}),
+        ...(input.specProvenance !== undefined ? { specProvenance: input.specProvenance } : {}),
+        ...(input.visualCalibration !== undefined
+          ? { visualCalibration: input.visualCalibration }
+          : {}),
       });
       items.push({
         kind: 'AI_LIFESTYLE',

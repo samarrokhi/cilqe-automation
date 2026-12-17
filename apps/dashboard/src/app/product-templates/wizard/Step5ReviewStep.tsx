@@ -1,7 +1,9 @@
 'use client';
 
 import type {
+  AdminSpecOverrideDto,
   BlankCategory,
+  CilqeProductTemplateDto,
   CilqeProductTemplateStatus,
   ProductBundleDto,
   ProductReferencePhotoDto,
@@ -13,8 +15,16 @@ import type {
 } from '@cilqe/generated-types';
 import { useMemo, useState } from 'react';
 import {
+  classifyPrintSpecRiskTierClient,
+  derivePrintSpecProvenanceClient,
+  evaluatePublishingEligibilityClient,
+} from '@/lib/print-spec-policy-client';
+import {
   extractDistinctColors,
   extractDistinctSizes,
+  formatPrintSpecProvenanceBadge,
+  formatPrintSpecRiskTierBadge,
+  formatPublishingEligibilityBadge,
   placementLabel,
 } from './wizard-helpers';
 
@@ -23,6 +33,8 @@ export interface Step5ReviewStepProps {
   readonly status: CilqeProductTemplateStatus;
   readonly title: string;
   readonly familyName: string;
+  readonly catalogUid?: string;
+  readonly familyAttributes?: Readonly<Record<string, string>>;
   readonly category: BlankCategory;
   readonly fabricSummary: string | null;
   readonly variants: readonly TemplateVariantSnapshotDto[];
@@ -32,10 +44,13 @@ export interface Step5ReviewStepProps {
   readonly studioBases: readonly StudioBlankBaseDto[];
   readonly referencePhotos?: readonly ProductReferencePhotoDto[];
   readonly externalFamilyKey: string;
+  readonly adminSpecOverride?: AdminSpecOverrideDto | null;
+  readonly isAdmin?: boolean;
   readonly bundles: readonly ProductBundleDto[];
   readonly saving: boolean;
   readonly onSaveDraft: () => Promise<void>;
   readonly onPublishActive: () => Promise<void>;
+  readonly onTemplateUpdated?: (template: CilqeProductTemplateDto) => void;
   readonly onStampOffer: (country: string, currency: string, title: string) => Promise<void>;
   readonly onStampBundle: (input: {
     country: string;
@@ -56,6 +71,8 @@ export function Step5ReviewStep({
   status,
   title,
   familyName,
+  catalogUid = '',
+  familyAttributes = {},
   category,
   fabricSummary,
   variants,
@@ -65,10 +82,13 @@ export function Step5ReviewStep({
   studioBases,
   referencePhotos = [],
   externalFamilyKey,
+  adminSpecOverride = null,
+  isAdmin = false,
   bundles,
   saving,
   onSaveDraft,
   onPublishActive,
+  onTemplateUpdated,
   onStampOffer,
   onStampBundle,
 }: Step5ReviewStepProps) {
@@ -76,6 +96,9 @@ export function Step5ReviewStep({
   const [offerTitle, setOfferTitle] = useState(() => `${title || familyName} (DE)`);
   const [bundleTitle, setBundleTitle] = useState(() => `${title || familyName} Bundle`);
   const [selectedBundleId, setSelectedBundleId] = useState(bundles[0]?.id ?? '');
+  const [overrideReason, setOverrideReason] = useState('');
+  const [submittingOverride, setSubmittingOverride] = useState(false);
+  const [overrideError, setOverrideError] = useState<string | null>(null);
 
   const market = MARKET_PRESETS.find((m) => m.id === marketId) ?? MARKET_PRESETS[0];
   const distinctColors = useMemo(
@@ -122,6 +145,67 @@ export function Step5ReviewStep({
     sizeGuide.columns.some((col) => (r.values[col] ?? '').trim().length > 0),
   );
 
+  const eligibility = useMemo(() => {
+    const fallbackRiskTier = classifyPrintSpecRiskTierClient({
+      category,
+      familyName,
+      catalogUid,
+      familyAttributes,
+    });
+    return evaluatePublishingEligibilityClient({
+      zones: printZones.map((pz) => ({
+        placement: pz.placement,
+        riskTier:
+          pz.riskTier ??
+          classifyPrintSpecRiskTierClient({
+            category,
+            familyName,
+            catalogUid,
+            familyAttributes,
+            placement: pz.placement,
+          }),
+        specProvenance: derivePrintSpecProvenanceClient({
+          explicitProvenance: pz.specProvenance,
+          printSpecIds: pz.printSpecIds ?? null,
+          legacyPrintSpecId: pz.printSpecId ?? null,
+          hasVisualCalibration: Boolean(pz.visualCalibration),
+        }),
+      })),
+      fallbackRiskTier,
+      adminSpecOverride,
+    });
+  }, [category, familyName, catalogUid, familyAttributes, printZones, adminSpecOverride]);
+
+  const eligibilityBadge = formatPublishingEligibilityBadge(eligibility.publishingEligibility);
+
+  async function handleAdminOverride(e: React.FormEvent) {
+    e.preventDefault();
+    if (!templateId || !overrideReason.trim()) return;
+    setSubmittingOverride(true);
+    setOverrideError(null);
+    try {
+      const res = await fetch(
+        `/api/merchandising/product-templates/${encodeURIComponent(templateId)}/spec-override`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ reason: overrideReason.trim() }),
+        },
+      );
+      const data = (await res.json().catch(() => ({}))) as CilqeProductTemplateDto & {
+        message?: string;
+      };
+      if (!res.ok) {
+        setOverrideError(data.message ?? 'Failed to record admin spec override.');
+        return;
+      }
+      setOverrideReason('');
+      onTemplateUpdated?.(data);
+    } finally {
+      setSubmittingOverride(false);
+    }
+  }
+
   return (
     <div className="space-y-6 rounded-xl border border-slate-800 bg-slate-900/60 p-6">
       <div className="flex flex-wrap items-start justify-between gap-4 border-b border-slate-800 pb-4">
@@ -135,16 +219,24 @@ export function Step5ReviewStep({
           </p>
         </div>
 
-        <span
-          data-testid="step5-status-pill"
-          className={`rounded-full border px-3 py-1 text-xs font-semibold ${
-            status === 'ACTIVE'
-              ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-              : 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-          }`}
-        >
-          {status}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            data-testid="step5-publishing-eligibility-badge"
+            className={`rounded-full border px-3 py-1 text-xs font-semibold ${eligibilityBadge.className}`}
+          >
+            {eligibilityBadge.label}
+          </span>
+          <span
+            data-testid="step5-status-pill"
+            className={`rounded-full border px-3 py-1 text-xs font-semibold ${
+              status === 'ACTIVE'
+                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                : 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+            }`}
+          >
+            {status}
+          </span>
+        </div>
       </div>
 
       {blockers.length > 0 ? (
@@ -172,6 +264,53 @@ export function Step5ReviewStep({
         </div>
       ) : null}
 
+      {eligibility.unverifiedPrintSpecWarnings.length > 0 ? (
+        <div
+          data-testid="step5-eligibility-warnings"
+          className={`space-y-2 rounded-lg border p-4 text-xs ${
+            eligibility.publishingEligibility === 'BLOCKED'
+              ? 'border-rose-700/60 bg-rose-950/30 text-rose-200'
+              : 'border-amber-700/50 bg-amber-950/30 text-amber-200'
+          }`}
+        >
+          <p className="font-semibold">
+            Print Spec Publishing Gate: {eligibilityBadge.label}
+          </p>
+          <ul className="list-disc space-y-1 pl-4">
+            {eligibility.unverifiedPrintSpecWarnings.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+
+          {eligibility.publishingEligibility === 'SAMPLE_ONLY' && isAdmin && templateId ? (
+            <form
+              data-testid="admin-spec-override-form"
+              onSubmit={(e) => void handleAdminOverride(e)}
+              className="mt-2 flex flex-wrap items-center gap-2 border-t border-amber-800/40 pt-2"
+            >
+              <input
+                type="text"
+                required
+                value={overrideReason}
+                onChange={(e) => setOverrideReason(e.target.value)}
+                placeholder="Admin override reason (TIER_2_GEOMETRY only)..."
+                className="min-w-60 flex-1 rounded border border-amber-700/60 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+              />
+              <button
+                type="submit"
+                disabled={submittingOverride || !overrideReason.trim()}
+                className="rounded border border-amber-500/70 bg-amber-900/50 px-3 py-1.5 text-xs font-semibold text-amber-100 hover:bg-amber-800/60 disabled:opacity-50"
+              >
+                {submittingOverride ? 'Recording...' : 'Record Admin Override'}
+              </button>
+              {overrideError ? (
+                <p className="w-full text-[11px] text-rose-300">{overrideError}</p>
+              ) : null}
+            </form>
+          ) : null}
+        </div>
+      ) : null}
+
       <div className="grid gap-4 md:grid-cols-2">
         <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-950/60 p-4 text-xs">
           <h3 className="font-semibold text-white">Storefront Summary</h3>
@@ -194,17 +333,50 @@ export function Step5ReviewStep({
 
         <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-950/60 p-4 text-xs">
           <h3 className="font-semibold text-white">Print Zones &amp; Size Guide</h3>
-          <ul className="space-y-1 text-slate-300">
+          <ul className="space-y-1.5 text-slate-300">
             {printZones.map((pz) => {
               const photoCount = pz.referencePhotoIds?.length ?? 0;
               const baseCount = pz.studioBlankBaseIds.length;
               const guideCount = pz.printSpecIds?.length ?? (pz.printSpecId ? 1 : 0);
+              const provenance = derivePrintSpecProvenanceClient({
+                explicitProvenance: pz.specProvenance,
+                printSpecIds: pz.printSpecIds ?? null,
+                legacyPrintSpecId: pz.printSpecId ?? null,
+                hasVisualCalibration: Boolean(pz.visualCalibration),
+              });
+              const riskTier =
+                pz.riskTier ??
+                classifyPrintSpecRiskTierClient({
+                  category,
+                  familyName,
+                  placement: pz.placement,
+                });
+              const provBadge = formatPrintSpecProvenanceBadge(provenance);
+              const riskBadge = formatPrintSpecRiskTierBadge(riskTier);
               return (
-                <li key={pz.placement}>
-                  <strong>{placementLabel(pz.placement)}</strong>: {pz.widthInches}&times;
-                  {pz.heightInches}&Prime; @ {pz.minDpi} DPI ({photoCount + baseCount} photo
-                  {photoCount + baseCount === 1 ? '' : 's'}, {guideCount} guide
-                  {guideCount === 1 ? '' : 's'})
+                <li key={pz.placement} className="flex flex-wrap items-center gap-1.5">
+                  <span>
+                    <strong>{placementLabel(pz.placement)}</strong>: {pz.widthInches}&times;
+                    {pz.heightInches}&Prime; @ {pz.minDpi} DPI ({photoCount + baseCount} photo
+                    {photoCount + baseCount === 1 ? '' : 's'}, {guideCount} guide
+                    {guideCount === 1 ? '' : 's'})
+                  </span>
+                  <span
+                    className={`rounded-full border px-1.5 py-0.5 text-[10px] font-semibold ${provBadge.className}`}
+                  >
+                    {provBadge.label}
+                  </span>
+                  <span
+                    className={`rounded-full border px-1.5 py-0.5 text-[10px] font-semibold ${riskBadge.className}`}
+                  >
+                    {riskBadge.label}
+                  </span>
+                  {pz.latestSampleVerification ? (
+                    <span className="rounded-full border border-emerald-500/30 bg-emerald-950/40 px-1.5 py-0.5 text-[10px] text-emerald-300">
+                      Sample Ref:{' '}
+                      {pz.latestSampleVerification.sampleOrderRef ?? 'Recorded'}
+                    </span>
+                  ) : null}
                 </li>
               );
             })}

@@ -437,5 +437,306 @@ describe('Merchandising Domain Aggregates', () => {
     expect(dto.printSpecIds).toEqual(['spec-front-pdf', 'spec-front-png', 'spec-back-pdf']);
     expect(dto.printZones[0]?.printSpecId).toBe('spec-front-pdf');
     expect(dto.printZones[0]?.placementNotes).toBe('Center chest above pocket');
+    expect(dto.printZones[0]?.specProvenance).toBe('SUPPLIER_GUIDE');
+    expect(dto.printZones[0]?.riskTier).toBe('TIER_1_PLATEN');
+  });
+
+  it('rehydrates legacy printZones with provenance/riskTier, upgrades on visualCalibration/spec, and rejects invalid bounds (Spec 010)', () => {
+    const now = '2026-12-17T00:00:00.000Z';
+    // Legacy JSONB without specProvenance / riskTier / visualCalibration
+    const legacyMug = CilqeProductTemplate.rehydrate({
+      id: 'tpl-legacy-mug',
+      title: 'Legacy 11oz Mug',
+      slug: 'legacy-11oz-mug',
+      status: 'DRAFT',
+      wizardStep: 4,
+      category: 'mug',
+      provider: 'gelato',
+      catalogUid: 'mugs',
+      externalFamilyKey: 'mugs::11oz',
+      familyName: '11oz Ceramic Mug',
+      brand: null,
+      printPlacementLabel: null,
+      fabricSummary: null,
+      familyAttributes: {},
+      variantAxes: [],
+      variants: [],
+      details: {},
+      sizeGuide: { unit: 'cm', columns: [], rows: [], diagramDataUrl: null, notes: null },
+      printZones: [
+        {
+          placement: 'default',
+          view: 'front',
+          widthInches: 8.5,
+          heightInches: 3.5,
+          minDpi: 300,
+          printSpecIds: [],
+          referencePhotoIds: ['photo-1'],
+          studioBlankBaseIds: [],
+        },
+        {
+          placement: 'back',
+          view: 'back',
+          widthInches: 8.5,
+          heightInches: 3.5,
+          minDpi: 300,
+          printSpecIds: ['spec-1'],
+          referencePhotoIds: ['photo-2'],
+          studioBlankBaseIds: [],
+        },
+      ],
+      studioBlankBaseIds: [],
+      createdBy: 'op-1',
+      createdAt: now,
+      updatedAt: now,
+    });
+    expect(legacyMug.ok).toBe(true);
+    if (!legacyMug.ok) return;
+    const legacyDto = legacyMug.value.toDto();
+    expect(legacyDto.printZones[0]?.specProvenance).toBe('MANUAL_ESTIMATE');
+    expect(legacyDto.printZones[0]?.riskTier).toBe('TIER_2_GEOMETRY');
+    expect(legacyDto.printZones[0]?.visualCalibration).toBeNull();
+    expect(legacyDto.printZones[1]?.specProvenance).toBe('SUPPLIER_GUIDE');
+
+    // Structural AOP family classifies as TIER_3_STRUCTURAL and visualCalibration sets VISUAL_CALIBRATED
+    const aopRes = CilqeProductTemplate.create({
+      title: 'AOP Cut & Sew Tee',
+      provider: 'gelato',
+      catalogUid: 'apparel-aop',
+      externalFamilyKey: 'aop::tee',
+      familyName: 'All-Over Print Cut & Sew T-Shirt',
+      category: 't-shirt',
+      printZones: [
+        {
+          placement: 'default',
+          view: 'front',
+          widthInches: 14,
+          heightInches: 18,
+          minDpi: 300,
+          referencePhotoIds: ['photo-aop'],
+          studioBlankBaseIds: [],
+          visualCalibration: {
+            referencePhotoId: 'photo-aop',
+            region: {
+              xNorm: 0.2,
+              yNorm: 0.15,
+              widthNorm: 0.6,
+              heightNorm: 0.7,
+              anchorMode: 'TOP_CENTER',
+            },
+            updatedAt: now,
+          },
+        },
+      ],
+      createdBy: 'op-1',
+    });
+    expect(aopRes.ok).toBe(true);
+    if (!aopRes.ok) return;
+    expect(aopRes.value.toDto().printZones[0]?.riskTier).toBe('TIER_3_STRUCTURAL');
+    expect(aopRes.value.toDto().printZones[0]?.specProvenance).toBe('VISUAL_CALIBRATED');
+
+    // Attaching a supplier guide upgrades provenance to SUPPLIER_GUIDE
+    const upgraded = aopRes.value.update({
+      printZones: [
+        {
+          ...aopRes.value.toDto().printZones[0]!,
+          printSpecIds: ['spec-aop-1'],
+        },
+      ],
+    });
+    expect(upgraded.ok).toBe(true);
+    expect(aopRes.value.toDto().printZones[0]?.specProvenance).toBe('SUPPLIER_GUIDE');
+
+    // Invalid out-of-bounds visualCalibration is rejected
+    const invalidRes = CilqeProductTemplate.create({
+      title: 'Bad Calibration',
+      provider: 'gelato',
+      catalogUid: 'tees',
+      externalFamilyKey: 'tees::1',
+      familyName: 'Tee',
+      category: 't-shirt',
+      printZones: [
+        {
+          placement: 'default',
+          view: 'front',
+          widthInches: 12,
+          heightInches: 16,
+          minDpi: 300,
+          studioBlankBaseIds: [],
+          visualCalibration: {
+            referencePhotoId: 'photo-1',
+            region: {
+              xNorm: 0.85,
+              yNorm: 0.2,
+              widthNorm: 0.3,
+              heightNorm: 0.4,
+              anchorMode: 'CENTER',
+            },
+            updatedAt: now,
+          },
+        },
+      ],
+      createdBy: 'op-1',
+    });
+    expect(invalidRes.ok).toBe(false);
+    if (!invalidRes.ok) {
+      expect(invalidRes.error.code).toBe('INVALID_VISUAL_CALIBRATION');
+    }
+  });
+
+  it('enforces sample verification upgrade, manual-edit demotion, Tier 1/2/3 eligibility & admin overrides (Spec 011)', () => {
+    const mugTplRes = CilqeProductTemplate.create({
+      title: 'Unguided 11oz Mug',
+      provider: 'gelato',
+      catalogUid: 'mugs',
+      externalFamilyKey: 'mugs::11oz',
+      familyName: '11oz Ceramic Mug',
+      category: 'mug',
+      variants: [makeTemplateVariant('mug-11')],
+      printZones: [
+        {
+          placement: 'default',
+          view: 'front',
+          widthInches: 8,
+          heightInches: 3.5,
+          minDpi: 300,
+          referencePhotoIds: ['photo-mug-1'],
+          studioBlankBaseIds: [],
+        },
+      ],
+      createdBy: 'op-1',
+    });
+    expect(mugTplRes.ok).toBe(true);
+    if (!mugTplRes.ok) return;
+
+    // Unverified TIER_2_GEOMETRY evaluates to SAMPLE_ONLY
+    expect(mugTplRes.value.toDto().publishingEligibility).toBe('SAMPLE_ONLY');
+    expect(mugTplRes.value.toDto().unverifiedPrintSpecWarnings?.length).toBeGreaterThan(0);
+
+    // Record sample verification -> upgrades to SAMPLE_VERIFIED & LIVE_READY
+    const recRes = mugTplRes.value.recordSampleVerification(
+      'default',
+      {
+        sampleOrderRef: 'GEL-TEST-001',
+        measuredWidthInches: 8.5,
+        measuredHeightInches: 3.6,
+        notes: 'Ruler calibrated across mug wrap.',
+      },
+      'op-1',
+    );
+    expect(recRes.ok).toBe(true);
+    expect(mugTplRes.value.toDto().printZones[0]?.specProvenance).toBe('SAMPLE_VERIFIED');
+    expect(mugTplRes.value.toDto().printZones[0]?.widthInches).toBe(8.5);
+    expect(mugTplRes.value.toDto().publishingEligibility).toBe('LIVE_READY');
+    expect(mugTplRes.value.toDto().unverifiedPrintSpecWarnings).toEqual([]);
+
+    // Manual edit to widthInches demotes SAMPLE_VERIFIED -> MANUAL_ESTIMATE & SAMPLE_ONLY
+    const manualEdit = mugTplRes.value.update({
+      printZones: [
+        {
+          ...mugTplRes.value.toDto().printZones[0]!,
+          widthInches: 9,
+        },
+      ],
+    });
+    expect(manualEdit.ok).toBe(true);
+    expect(mugTplRes.value.toDto().printZones[0]?.specProvenance).toBe('MANUAL_ESTIMATE');
+    expect(mugTplRes.value.toDto().printZones[0]?.latestSampleVerification).toBeNull();
+    expect(mugTplRes.value.toDto().publishingEligibility).toBe('SAMPLE_ONLY');
+
+    // AdminSpecOverride unlocks TIER_2_GEOMETRY
+    const overrideRes = mugTplRes.value.recordAdminSpecOverride(
+      'Verified on physical fixture jig',
+      'admin-1',
+    );
+    expect(overrideRes.ok).toBe(true);
+    expect(mugTplRes.value.toDto().publishingEligibility).toBe('LIVE_READY');
+    expect(mugTplRes.value.toDto().adminSpecOverride?.approvedBy).toBe('admin-1');
+
+    // TIER_3_STRUCTURAL unverified is BLOCKED and refuses admin override
+    const aopRes = CilqeProductTemplate.create({
+      title: 'All-Over Print Tee',
+      provider: 'gelato',
+      catalogUid: 'aop-tees',
+      externalFamilyKey: 'aop::tee',
+      familyName: 'All-Over Print Cut & Sew Tee',
+      category: 't-shirt',
+      variants: [makeTemplateVariant('aop-s')],
+      printZones: [
+        {
+          placement: 'default',
+          view: 'front',
+          widthInches: 24,
+          heightInches: 32,
+          minDpi: 300,
+          referencePhotoIds: ['photo-aop-1'],
+          studioBlankBaseIds: [],
+        },
+      ],
+      createdBy: 'op-1',
+    });
+    expect(aopRes.ok).toBe(true);
+    if (!aopRes.ok) return;
+    expect(aopRes.value.toDto().publishingEligibility).toBe('BLOCKED');
+
+    const blockedOverride = aopRes.value.recordAdminSpecOverride('Attempt bypass', 'admin-1');
+    expect(blockedOverride.ok).toBe(false);
+    if (!blockedOverride.ok) {
+      expect(blockedOverride.error.code).toBe('STRUCTURAL_OVERRIDE_FORBIDDEN');
+    }
+
+    // ProductOffer and ProductBundle block READY_FOR_REVIEW when publishingEligibility === BLOCKED
+    const blockedOffer = ProductOffer.create({
+      title: 'Blocked AOP Offer',
+      provider: 'gelato',
+      catalogUid: 'aop-tees',
+      externalFamilyKey: 'aop::tee',
+      country: 'US',
+      currency: 'USD',
+      familyName: 'All-Over Print Cut & Sew Tee',
+      familyAttributes: {},
+      variantAxes: ['Size'],
+      variants: [makeVariant('aop-s', 1500, 'USD')],
+      publishingEligibility: 'BLOCKED',
+      unverifiedPrintSpecWarnings: ['Missing structural guide'],
+      createdBy: 'op-1',
+    });
+    expect(blockedOffer.ok).toBe(true);
+    if (!blockedOffer.ok) return;
+    const offerTransition = blockedOffer.value.transitionStatus('READY_FOR_REVIEW');
+    expect(offerTransition.ok).toBe(false);
+    if (!offerTransition.ok) {
+      expect(offerTransition.error.code).toBe('UNVERIFIED_STRUCTURAL_PRINT_SPEC');
+    }
+
+    const blockedBundle = ProductBundle.create({
+      title: 'Blocked Bundle',
+      country: 'US',
+      currency: 'USD',
+      createdBy: 'op-1',
+      initialItem: {
+        label: 'AOP Tee',
+        quantity: 1,
+        provider: 'gelato',
+        catalogUid: 'aop-tees',
+        externalFamilyKey: 'aop::tee',
+        country: 'US',
+        currency: 'USD',
+        familyName: 'All-Over Print Cut & Sew Tee',
+        familyAttributes: {},
+        variantAxes: ['Size'],
+        variants: [makeVariant('aop-s', 1500, 'USD')],
+        publishingEligibility: 'BLOCKED',
+        unverifiedPrintSpecWarnings: ['Missing structural guide'],
+      },
+    });
+    expect(blockedBundle.ok).toBe(true);
+    if (!blockedBundle.ok) return;
+    expect(blockedBundle.value.toDto().publishingEligibility).toBe('BLOCKED');
+    const bundleTransition = blockedBundle.value.transitionStatus('READY_FOR_REVIEW');
+    expect(bundleTransition.ok).toBe(false);
+    if (!bundleTransition.ok) {
+      expect(bundleTransition.error.code).toBe('UNVERIFIED_STRUCTURAL_PRINT_SPEC');
+    }
   });
 });

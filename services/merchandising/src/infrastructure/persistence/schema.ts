@@ -1,4 +1,5 @@
 import type {
+  AdminSpecOverrideDto,
   BlankCategory,
   BundlePricingConfigDto,
   CilqeProductTemplateStatus,
@@ -6,13 +7,16 @@ import type {
   OfferPricingConfigDto,
   OfferStatus,
   OfferVariantSnapshotDto,
+  PrintPlacement,
   ProductSizeGuideDto,
   ProductTemplateDetailsDto,
   ProductTemplatePrintZoneDto,
   ProviderId,
+  PublishingEligibility,
   TemplateVariantSnapshotDto,
 } from '@cilqe/generated-types';
 import {
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -45,6 +49,15 @@ export const productOffersTable = merchandisingSchema.table('product_offers', {
   pricing: jsonb('pricing').$type<OfferPricingConfigDto | null>(),
   creativeBinding: jsonb('creative_binding').$type<OfferCreativeBindingDto | null>(),
   productTemplateId: text('product_template_id'),
+  publishingEligibility: text('publishing_eligibility')
+    .$type<PublishingEligibility>()
+    .notNull()
+    .default('LIVE_READY'),
+  unverifiedPrintSpecWarnings: jsonb('unverified_print_spec_warnings')
+    .$type<string[]>()
+    .notNull()
+    .default([]),
+  adminSpecOverride: jsonb('admin_spec_override').$type<AdminSpecOverrideDto | null>(),
   createdBy: text('created_by').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull(),
@@ -57,6 +70,15 @@ export const productBundlesTable = merchandisingSchema.table('product_bundles', 
   country: text('country').notNull(),
   currency: text('currency').notNull(),
   pricing: jsonb('pricing').$type<BundlePricingConfigDto | null>(),
+  publishingEligibility: text('publishing_eligibility')
+    .$type<PublishingEligibility>()
+    .notNull()
+    .default('LIVE_READY'),
+  unverifiedPrintSpecWarnings: jsonb('unverified_print_spec_warnings')
+    .$type<string[]>()
+    .notNull()
+    .default([]),
+  adminSpecOverride: jsonb('admin_spec_override').$type<AdminSpecOverrideDto | null>(),
   createdBy: text('created_by').notNull(),
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull(),
@@ -86,6 +108,14 @@ export const productBundleItemsTable = merchandisingSchema.table(
       .notNull(),
     creativeBinding: jsonb('creative_binding').$type<OfferCreativeBindingDto | null>(),
     productTemplateId: text('product_template_id'),
+    publishingEligibility: text('publishing_eligibility')
+      .$type<PublishingEligibility>()
+      .notNull()
+      .default('LIVE_READY'),
+    unverifiedPrintSpecWarnings: jsonb('unverified_print_spec_warnings')
+      .$type<string[]>()
+      .notNull()
+      .default([]),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull(),
   },
@@ -115,6 +145,15 @@ export const productTemplatesTable = merchandisingSchema.table(
     sizeGuide: jsonb('size_guide').$type<ProductSizeGuideDto>().notNull(),
     printZones: jsonb('print_zones').$type<ProductTemplatePrintZoneDto[]>().notNull(),
     studioBlankBaseIds: jsonb('studio_blank_base_ids').$type<string[]>().notNull(),
+    publishingEligibility: text('publishing_eligibility')
+      .$type<PublishingEligibility>()
+      .notNull()
+      .default('LIVE_READY'),
+    unverifiedPrintSpecWarnings: jsonb('unverified_print_spec_warnings')
+      .$type<string[]>()
+      .notNull()
+      .default([]),
+    adminSpecOverride: jsonb('admin_spec_override').$type<AdminSpecOverrideDto | null>(),
     idempotencyKey: text('idempotency_key'),
     requestHash: text('request_hash'),
     createdBy: text('created_by').notNull(),
@@ -122,4 +161,31 @@ export const productTemplatesTable = merchandisingSchema.table(
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull(),
   },
   (t) => [uniqueIndex('product_templates_idempotency_uidx').on(t.idempotencyKey)],
+);
+
+export const templateSampleVerificationsTable = merchandisingSchema.table(
+  'template_sample_verifications',
+  {
+    id: text('id').primaryKey(),
+    productTemplateId: text('product_template_id')
+      .notNull()
+      .references(() => productTemplatesTable.id, { onDelete: 'cascade' }),
+    placement: text('placement').$type<PrintPlacement>().notNull(),
+    sampleOrderRef: text('sample_order_ref'),
+    measuredWidthInches: doublePrecision('measured_width_inches').notNull(),
+    measuredHeightInches: doublePrecision('measured_height_inches').notNull(),
+    topOffsetInches: doublePrecision('top_offset_inches'),
+    horizontalDriftMm: doublePrecision('horizontal_drift_mm'),
+    bleedObservedMm: doublePrecision('bleed_observed_mm'),
+    samplePhotoReferenceId: text('sample_photo_reference_id'),
+    notes: text('notes'),
+    idempotencyKey: text('idempotency_key'),
+    requestHash: text('request_hash'),
+    verifiedBy: text('verified_by').notNull(),
+    verifiedAt: timestamp('verified_at', { withTimezone: true, mode: 'string' }).notNull(),
+  },
+  (t) => [
+    uniqueIndex('template_sample_verifications_idempotency_uidx').on(t.idempotencyKey),
+    index('template_sample_verifications_template_idx').on(t.productTemplateId, t.verifiedAt),
+  ],
 );

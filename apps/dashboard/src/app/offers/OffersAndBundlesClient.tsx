@@ -11,6 +11,7 @@ import type {
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { formatMoney } from '@/lib/merchandising-ui-helpers';
+import { formatPublishingEligibilityBadge } from '@/lib/print-spec-ui-helpers';
 
 export interface OffersAndBundlesClientProps {
   readonly initialTab: 'offers' | 'bundles';
@@ -344,6 +345,9 @@ export function OffersAndBundlesClient({
               const detailUrl = `/raw-products/${encodeURIComponent(offer.provider)}/${encodeURIComponent(offer.catalogUid)}/${encodeURIComponent(offer.externalFamilyKey)}?country=${encodeURIComponent(offer.country)}&currency=${encodeURIComponent(offer.currency)}`;
               const isBusy = busyId === offer.id;
               const primaryMockupId = offer.creativeBinding?.primaryMockupAssetId ?? null;
+              const eligibility = offer.publishingEligibility ?? 'LIVE_READY';
+              const eligibilityBadge = formatPublishingEligibilityBadge(eligibility);
+              const warnings = offer.unverifiedPrintSpecWarnings ?? [];
               const retailRange = (() => {
                 if (!offer.marginSummary || offer.marginSummary.variants.length === 0) {
                   return null;
@@ -410,11 +414,30 @@ export function OffersAndBundlesClient({
                           >
                             {offer.status}
                           </span>
+                          <span
+                            data-testid="offer-card-eligibility-badge"
+                            className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${eligibilityBadge.className}`}
+                          >
+                            {eligibilityBadge.label}
+                          </span>
                           <span className="rounded-full border border-slate-700 bg-slate-950 px-2 py-0.5 text-[10px] text-slate-300">
                             {offer.variants.length} variants
                           </span>
                         </div>
                       </div>
+
+                      {warnings.length > 0 ? (
+                        <p
+                          className={`mt-2 truncate rounded border px-2 py-1 text-[11px] ${
+                            eligibility === 'BLOCKED'
+                              ? 'border-rose-700/50 bg-rose-950/30 text-rose-200'
+                              : 'border-amber-700/50 bg-amber-950/30 text-amber-200'
+                          }`}
+                          title={warnings.join(' · ')}
+                        >
+                          {warnings.length} print-spec advisory: {warnings[0]}
+                        </p>
+                      ) : null}
 
                       <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
                         {retailRange && offer.marginSummary ? (
@@ -504,6 +527,9 @@ export function OffersAndBundlesClient({
         <div data-testid="bundles-list" className="grid gap-4 md:grid-cols-2">
           {visibleBundles.map((bundle) => {
             const isBusy = busyId === bundle.id;
+            const eligibility = bundle.publishingEligibility ?? 'LIVE_READY';
+            const eligibilityBadge = formatPublishingEligibilityBadge(eligibility);
+            const warnings = bundle.unverifiedPrintSpecWarnings ?? [];
             const boundPrimaryIds = bundle.items
               .map((item) => item.creativeBinding?.primaryMockupAssetId ?? null)
               .filter((id): id is string => Boolean(id))
@@ -564,11 +590,30 @@ export function OffersAndBundlesClient({
                         >
                           {bundle.status}
                         </span>
+                        <span
+                          data-testid="bundle-card-eligibility-badge"
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${eligibilityBadge.className}`}
+                        >
+                          {eligibilityBadge.label}
+                        </span>
                         <span className="rounded-full border border-slate-700 bg-slate-950 px-2 py-0.5 text-[10px] text-slate-300">
                           {bundle.items.length} item(s)
                         </span>
                       </div>
                     </div>
+
+                    {warnings.length > 0 ? (
+                      <p
+                        className={`mt-2 truncate rounded border px-2 py-1 text-[11px] ${
+                          eligibility === 'BLOCKED'
+                            ? 'border-rose-700/50 bg-rose-950/30 text-rose-200'
+                            : 'border-amber-700/50 bg-amber-950/30 text-amber-200'
+                        }`}
+                        title={warnings.join(' · ')}
+                      >
+                        {warnings.length} print-spec advisory: {warnings[0]}
+                      </p>
+                    ) : null}
 
                     <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
                       {bundle.marginSummary ? (

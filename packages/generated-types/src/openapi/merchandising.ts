@@ -334,6 +334,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/product-templates/{id}/zones/{placement}/verify-sample": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record physical sample order measurements for a template print zone and upgrade provenance to SAMPLE_VERIFIED */
+        post: operations["verifyProductTemplateZoneSample"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/product-templates/{id}/sample-verifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List immutable physical sample verification records for a Cilqe Product Template */
+        get: operations["listProductTemplateSampleVerifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/product-templates/{id}/spec-override": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Record an audited admin-only TIER_2_GEOMETRY print-spec override */
+        post: operations["recordProductTemplateSpecOverride"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -463,6 +514,9 @@ export interface components {
             marginSummary: components["schemas"]["MarginSummaryDto"] | null;
             creativeBinding: components["schemas"]["OfferCreativeBindingDto"] | null;
             productTemplateId?: string | null;
+            publishingEligibility?: components["schemas"]["PublishingEligibility"];
+            unverifiedPrintSpecWarnings?: string[];
+            adminSpecOverride?: components["schemas"]["AdminSpecOverrideDto"] | null;
             createdBy: string;
             /** Format: date-time */
             createdAt: string;
@@ -522,6 +576,8 @@ export interface components {
             variants: components["schemas"]["OfferVariantSnapshotDto"][];
             creativeBinding: components["schemas"]["OfferCreativeBindingDto"] | null;
             productTemplateId?: string | null;
+            publishingEligibility?: components["schemas"]["PublishingEligibility"];
+            unverifiedPrintSpecWarnings?: string[];
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -536,6 +592,9 @@ export interface components {
             items: components["schemas"]["ProductBundleItemDto"][];
             pricing: components["schemas"]["BundlePricingConfigDto"] | null;
             marginSummary: components["schemas"]["BundleMarginSummaryDto"] | null;
+            publishingEligibility?: components["schemas"]["PublishingEligibility"];
+            unverifiedPrintSpecWarnings?: string[];
+            adminSpecOverride?: components["schemas"]["AdminSpecOverrideDto"] | null;
             createdBy: string;
             /** Format: date-time */
             createdAt: string;
@@ -641,6 +700,42 @@ export interface components {
             referencePhotoIds?: string[];
             placementNotes?: string | null;
             studioBlankBaseIds: string[];
+            specProvenance?: components["schemas"]["PrintSpecProvenance"];
+            riskTier?: components["schemas"]["PrintSpecRiskTier"];
+            visualCalibration?: components["schemas"]["PrintZoneVisualCalibrationDto"] | null;
+            inheritedFromSpecId?: string | null;
+            latestSampleVerification?: components["schemas"]["SampleVerificationRecordDto"] | null;
+        };
+        /** @enum {string} */
+        PrintSpecRiskTier: "TIER_1_PLATEN" | "TIER_2_GEOMETRY" | "TIER_3_STRUCTURAL";
+        /** @enum {string} */
+        PrintSpecProvenance: "SUPPLIER_GUIDE" | "SAMPLE_VERIFIED" | "MANUFACTURER_SKU_INHERITED" | "DYNAMIC_DIMENSIONS" | "VISUAL_CALIBRATED" | "MANUAL_ESTIMATE" | "CATEGORY_FALLBACK";
+        /** @enum {string} */
+        PrintAnchorMode: "TOP_CENTER" | "CENTER" | "BOTTOM_CENTER" | "FULL_WRAP";
+        /** @enum {string} */
+        PrintExclusionZoneKind: "COLLAR" | "POCKET" | "SEAM" | "HANDLE" | "CAMERA_CUTOUT" | "RIM" | "CUSTOM";
+        NormalizedPrintRegionDto: {
+            xNorm: number;
+            yNorm: number;
+            widthNorm: number;
+            heightNorm: number;
+            rotationDeg?: number;
+            anchorMode: components["schemas"]["PrintAnchorMode"];
+        };
+        PrintExclusionZoneDto: {
+            kind: components["schemas"]["PrintExclusionZoneKind"];
+            label?: string | null;
+            xNorm: number;
+            yNorm: number;
+            widthNorm: number;
+            heightNorm: number;
+        };
+        PrintZoneVisualCalibrationDto: {
+            referencePhotoId: string;
+            region: components["schemas"]["NormalizedPrintRegionDto"];
+            exclusionZones?: components["schemas"]["PrintExclusionZoneDto"][];
+            /** Format: date-time */
+            updatedAt: string;
         };
         CilqeProductTemplateDto: {
             id: string;
@@ -667,6 +762,9 @@ export interface components {
             studioBlankBaseIds: string[];
             referencePhotoIds?: string[];
             printSpecIds?: string[];
+            publishingEligibility?: components["schemas"]["PublishingEligibility"];
+            unverifiedPrintSpecWarnings?: string[];
+            adminSpecOverride?: components["schemas"]["AdminSpecOverrideDto"] | null;
             createdBy: string;
             /** Format: date-time */
             createdAt: string;
@@ -741,6 +839,52 @@ export interface components {
             country: string;
             currency: string;
             variants: components["schemas"]["OfferVariantSnapshotDto"][];
+        };
+        /** @enum {string} */
+        PublishingEligibility: "LIVE_READY" | "SAMPLE_ONLY" | "BLOCKED";
+        SampleVerificationRecordDto: {
+            id: string;
+            productTemplateId: string;
+            placement: components["schemas"]["PrintPlacement"];
+            sampleOrderRef?: string | null;
+            measuredWidthInches: number;
+            measuredHeightInches: number;
+            topOffsetInches?: number | null;
+            horizontalDriftMm?: number | null;
+            bleedObservedMm?: number | null;
+            samplePhotoReferenceId?: string | null;
+            notes?: string | null;
+            verifiedBy: string;
+            /** Format: date-time */
+            verifiedAt: string;
+        };
+        VerifyPrintZoneSampleRequest: {
+            sampleOrderRef?: string | null;
+            measuredWidthInches: number;
+            measuredHeightInches: number;
+            topOffsetInches?: number | null;
+            horizontalDriftMm?: number | null;
+            bleedObservedMm?: number | null;
+            samplePhotoReferenceId?: string | null;
+            notes?: string | null;
+        };
+        VerifyPrintZoneSampleResponseDto: {
+            template: components["schemas"]["CilqeProductTemplateDto"];
+            verification: components["schemas"]["SampleVerificationRecordDto"];
+        };
+        SampleVerificationsListResponseDto: {
+            items: components["schemas"]["SampleVerificationRecordDto"][];
+        };
+        AdminSpecOverrideDto: {
+            reason: string;
+            approvedBy: string;
+            /** Format: date-time */
+            approvedAt: string;
+            /** @enum {string} */
+            riskTier: "TIER_2_GEOMETRY";
+        };
+        AdminSpecOverrideRequest: {
+            reason: string;
         };
     };
     responses: never;
@@ -1256,7 +1400,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Margin floor or creative binding requirement not met */
+            /** @description Margin floor, creative binding requirement, or unverified structural print spec (UNVERIFIED_STRUCTURAL_PRINT_SPEC) not met */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -1924,7 +2068,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Margin floor, empty bundle, or creative binding requirement not met */
+            /** @description Margin floor, empty bundle, creative binding requirement, or unverified structural print spec (UNVERIFIED_STRUCTURAL_PRINT_SPEC) not met */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2340,6 +2484,209 @@ export interface operations {
             };
             /** @description Template is not ACTIVE or market mismatch */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    verifyProductTemplateZoneSample: {
+        parameters: {
+            query?: never;
+            header?: {
+                "Idempotency-Key"?: string;
+            };
+            path: {
+                id: string;
+                placement: components["schemas"]["PrintPlacement"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VerifyPrintZoneSampleRequest"];
+            };
+        };
+        responses: {
+            /** @description Idempotent replay of an existing sample verification */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerifyPrintZoneSampleResponseDto"];
+                };
+            };
+            /** @description Sample verification recorded and template print zone updated */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VerifyPrintZoneSampleResponseDto"];
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Template or print zone not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Idempotency-Key conflict with different request payload */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Sample verification requires non-empty notes or sampleOrderRef and positive measured dimensions */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listProductTemplateSampleVerifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Sample verification ledger entries for template */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SampleVerificationsListResponseDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Template not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    recordProductTemplateSpecOverride: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AdminSpecOverrideRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated CilqeProductTemplate with recorded AdminSpecOverride */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CilqeProductTemplateDto"];
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden (admin role required) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Template not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Override rejected for TIER_3_STRUCTURAL or ineligible template */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

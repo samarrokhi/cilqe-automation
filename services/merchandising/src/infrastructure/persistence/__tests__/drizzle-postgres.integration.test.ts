@@ -29,6 +29,16 @@ describe.skipIf(!DATABASE_URL)('DrizzleMerchandisingRepositories Postgres integr
         'utf8',
       );
       await pool.query(stage2Sql);
+      const migration2Sql = await fs.readFile(
+        path.resolve(__dirname, '../../../../drizzle/0002_cilqe_product_templates.sql'),
+        'utf8',
+      );
+      await pool.query(migration2Sql);
+      const migration3Sql = await fs.readFile(
+        path.resolve(__dirname, '../../../../drizzle/0003_template_sample_verifications.sql'),
+        'utf8',
+      );
+      await pool.query(migration3Sql);
 
       const db = drizzle(pool, { schema });
       const offerRepo = new DrizzleProductOfferRepository(db);

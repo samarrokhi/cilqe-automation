@@ -1,10 +1,18 @@
-import { DomainError, PrintCoordinates, err, ok, type Result } from '@cilqe/domain-primitives';
+import {
+  DomainError,
+  PrintCoordinates,
+  err,
+  evaluateUnverifiedSafeMarginPx,
+  ok,
+  type Result,
+} from '@cilqe/domain-primitives';
 import type {
   ArtworkPreflightCheckDto,
   BlankCategory,
   CatalogProductDimensionDto,
   PrintPlacement,
   PrintProfileDto,
+  PrintSpecProvenance,
   ResolvePrintProfilesRequest,
 } from '@cilqe/generated-types';
 
@@ -157,12 +165,18 @@ export interface ArtworkInspectionMeta {
   readonly widthPx: number;
   readonly heightPx: number;
   readonly hasAlpha: boolean;
+  readonly hardBorderNearEdgeWarning?: boolean | undefined;
+}
+
+export interface ArtworkPreflightOptions {
+  readonly specProvenance?: PrintSpecProvenance | null | undefined;
 }
 
 export function evaluateArtworkPreflight(
   meta: ArtworkInspectionMeta,
   targetProfileId?: string,
   customProfiles?: readonly PrintProfileDto[],
+  options?: ArtworkPreflightOptions,
 ): Result<{
   compatibleProfileIds: string[];
   preflightChecks: ArtworkPreflightCheckDto[];
@@ -182,6 +196,20 @@ export function evaluateArtworkPreflight(
   const compatibleProfileIds: string[] = [];
 
   for (const profile of candidates) {
+    const safeEval =
+      options?.specProvenance !== undefined
+        ? evaluateUnverifiedSafeMarginPx({
+            baseSafeMarginPx: profile.safeMarginPx,
+            widthInches: profile.widthInches,
+            heightInches: profile.heightInches,
+            minDpi: profile.minDpi,
+            provenance: options.specProvenance,
+          })
+        : {
+            effectiveSafeMarginPx: profile.safeMarginPx,
+            unverifiedSafeMarginApplied: false,
+          };
+
     const coords = PrintCoordinates.create({
       placeholderName: profile.defaultFileType,
       name: profile.id,
@@ -191,7 +219,7 @@ export function evaluateArtworkPreflight(
       xOffsetPx: 0,
       yOffsetPx: 0,
       bleedMarginPx: profile.bleedMarginPx,
-      safeMarginPx: profile.safeMarginPx,
+      safeMarginPx: safeEval.effectiveSafeMarginPx,
     });
     if (!coords.ok) {
       return err(coords.error);
@@ -223,6 +251,8 @@ export function evaluateArtworkPreflight(
       requiredWidthPx,
       requiredHeightPx,
       reasons,
+      ...(safeEval.unverifiedSafeMarginApplied ? { unverifiedSafeMarginApplied: true } : {}),
+      ...(meta.hardBorderNearEdgeWarning ? { hardBorderNearEdgeWarning: true } : {}),
     });
   }
 

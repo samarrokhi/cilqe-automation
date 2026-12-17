@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Creative Studio Service API
-  version: 0.6.0
+  version: 0.8.0
   description: Print-profile registry, artwork 300+ DPI pre-flight, content-addressed MinIO/S3 storage, product reference photos, print-spec guides, and hybrid 2D + Gemini multimodal mockup generation.
 paths:
   /health:
@@ -871,6 +871,14 @@ paths:
                   $ref: '#/components/schemas/BlankCategory'
                 placement:
                   $ref: '#/components/schemas/PrintPlacement'
+                manufacturer:
+                  type: string
+                manufacturerSku:
+                  type: string
+                catalogUid:
+                  type: string
+                blankFamilyKey:
+                  type: string
                 file:
                   type: string
                   format: binary
@@ -913,6 +921,148 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '422':
           description: Corrupt, encrypted, or unsupported print-spec document
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/print-specs/suggestions:
+    get:
+      operationId: suggestPrintSpecDocuments
+      summary: Suggest reusable PrintSpecDocuments ranked by manufacturer SKU, family, and category dimensions
+      parameters:
+        - name: category
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/BlankCategory'
+        - name: manufacturer
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: manufacturerSku
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: catalogUid
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: blankFamilyKey
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: placement
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/PrintPlacement'
+        - name: widthInches
+          in: query
+          required: false
+          schema:
+            type: number
+        - name: heightInches
+          in: query
+          required: false
+          schema:
+            type: number
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 25
+      responses:
+        '200':
+          description: Ranked reusable print-spec suggestions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PrintSpecSuggestionsResponseDto'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/print-specs/calibration-grid:
+    post:
+      operationId: generateCalibrationGrid
+      summary: Generate and store a deterministic 300 DPI ruler and crosshair calibration grid PNG
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerateCalibrationGridRequest'
+      responses:
+        '200':
+          description: Deterministic CalibrationGrid artwork metadata and download URL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CalibrationGridResponseDto'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Canvas exceeds 10000 px per axis or 64 MP memory guardrail (CALIBRATION_GRID_TOO_LARGE)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/print-specs/calibration-grid/{contentHash}/image:
+    get:
+      operationId: getCalibrationGridImage
+      summary: Stream a generated 300 DPI calibration grid PNG by content hash
+      parameters:
+        - name: contentHash
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Calibration grid PNG image
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Calibration grid image not found
           content:
             application/json:
               schema:
@@ -1440,6 +1590,8 @@ components:
         reasons:
           type: array
           items: { type: string }
+        unverifiedSafeMarginApplied: { type: boolean }
+        hardBorderNearEdgeWarning: { type: boolean }
     ArtworkPackageDto:
       type: object
       additionalProperties: false
@@ -1465,6 +1617,7 @@ components:
         uploadedBy: { type: string }
         createdAt: { type: string, format: date-time }
         opaqueBackgroundWarning: { type: boolean }
+        hardBorderNearEdgeWarning: { type: boolean }
     PaginatedArtworkPackagesResponseDto:
       type: object
       additionalProperties: false
@@ -1783,6 +1936,11 @@ components:
           items: { type: string }
         placementNotes: { type: [string, 'null'] }
         useGuidedAi: { type: boolean }
+        specProvenance: { $ref: '#/components/schemas/PrintSpecProvenance' }
+        visualCalibration:
+          oneOf:
+            - $ref: '#/components/schemas/PrintZoneVisualCalibrationDto'
+            - type: 'null'
     MockupRenderJobDto:
       type: object
       additionalProperties: false
@@ -1864,6 +2022,14 @@ components:
         parserNotes:
           type: array
           items: { type: string }
+        category:
+          oneOf:
+            - $ref: '#/components/schemas/BlankCategory'
+            - type: 'null'
+        manufacturer: { type: [string, 'null'] }
+        manufacturerSku: { type: [string, 'null'] }
+        catalogUid: { type: [string, 'null'] }
+        blankFamilyKey: { type: [string, 'null'] }
         createdBy: { type: string }
         createdAt: { type: string, format: date-time }
     ProductReferencePhotoDto:
@@ -1943,6 +2109,11 @@ components:
             - $ref: '#/components/schemas/MockupScenePreset'
             - type: 'null'
         customPrompt: { type: string }
+        specProvenance: { $ref: '#/components/schemas/PrintSpecProvenance' }
+        visualCalibration:
+          oneOf:
+            - $ref: '#/components/schemas/PrintZoneVisualCalibrationDto'
+            - type: 'null'
     GenerateGuidedMockupPreviewResponseDto:
       type: object
       additionalProperties: false
@@ -1967,6 +2138,7 @@ components:
         printGuideCount: { type: integer }
         engine: { type: string, enum: [GEMINI_MULTIMODAL, GEMINI_MOCK] }
         notes: { type: [string, 'null'] }
+        usedSyntheticGuide: { type: boolean }
     SynthesizePatternedBlankRequest:
       type: object
       additionalProperties: false
@@ -1993,3 +2165,91 @@ components:
         photo: { $ref: '#/components/schemas/ProductReferencePhotoDto' }
         engine: { type: string, enum: [GEMINI_MULTIMODAL, GEMINI_MOCK] }
         replayed: { type: boolean }
+    PrintSpecRiskTier:
+      type: string
+      enum: [TIER_1_PLATEN, TIER_2_GEOMETRY, TIER_3_STRUCTURAL]
+    PrintSpecProvenance:
+      type: string
+      enum: [SUPPLIER_GUIDE, SAMPLE_VERIFIED, MANUFACTURER_SKU_INHERITED, DYNAMIC_DIMENSIONS, VISUAL_CALIBRATED, MANUAL_ESTIMATE, CATEGORY_FALLBACK]
+    PrintAnchorMode:
+      type: string
+      enum: [TOP_CENTER, CENTER, BOTTOM_CENTER, FULL_WRAP]
+    PrintExclusionZoneKind:
+      type: string
+      enum: [COLLAR, POCKET, SEAM, HANDLE, CAMERA_CUTOUT, RIM, CUSTOM]
+    NormalizedPrintRegionDto:
+      type: object
+      additionalProperties: false
+      required: [xNorm, yNorm, widthNorm, heightNorm, anchorMode]
+      properties:
+        xNorm: { type: number, minimum: 0, exclusiveMaximum: 1 }
+        yNorm: { type: number, minimum: 0, exclusiveMaximum: 1 }
+        widthNorm: { type: number, exclusiveMinimum: 0, maximum: 1 }
+        heightNorm: { type: number, exclusiveMinimum: 0, maximum: 1 }
+        rotationDeg: { type: number, minimum: -45, maximum: 45 }
+        anchorMode: { $ref: '#/components/schemas/PrintAnchorMode' }
+    PrintExclusionZoneDto:
+      type: object
+      additionalProperties: false
+      required: [kind, xNorm, yNorm, widthNorm, heightNorm]
+      properties:
+        kind: { $ref: '#/components/schemas/PrintExclusionZoneKind' }
+        label: { type: [string, 'null'] }
+        xNorm: { type: number, minimum: 0, exclusiveMaximum: 1 }
+        yNorm: { type: number, minimum: 0, exclusiveMaximum: 1 }
+        widthNorm: { type: number, exclusiveMinimum: 0, maximum: 1 }
+        heightNorm: { type: number, exclusiveMinimum: 0, maximum: 1 }
+    PrintZoneVisualCalibrationDto:
+      type: object
+      additionalProperties: false
+      required: [referencePhotoId, region, updatedAt]
+      properties:
+        referencePhotoId: { type: string }
+        region: { $ref: '#/components/schemas/NormalizedPrintRegionDto' }
+        exclusionZones:
+          type: array
+          items: { $ref: '#/components/schemas/PrintExclusionZoneDto' }
+        updatedAt: { type: string, format: date-time }
+    PrintSpecMatchConfidence:
+      type: string
+      enum: [EXACT_MANUFACTURER_SKU, SAME_FAMILY, EQUIVALENT_CATEGORY_DIMENSIONS]
+    PrintSpecSuggestionDto:
+      type: object
+      additionalProperties: false
+      required: [spec, matchConfidence, matchReason]
+      properties:
+        spec: { $ref: '#/components/schemas/PrintSpecDocumentDto' }
+        matchConfidence: { $ref: '#/components/schemas/PrintSpecMatchConfidence' }
+        matchReason: { type: string }
+    PrintSpecSuggestionsResponseDto:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/PrintSpecSuggestionDto' }
+    GenerateCalibrationGridRequest:
+      type: object
+      additionalProperties: false
+      required: [widthInches, heightInches]
+      properties:
+        widthInches: { type: number, exclusiveMinimum: 0, maximum: 100 }
+        heightInches: { type: number, exclusiveMinimum: 0, maximum: 100 }
+        minDpi: { type: integer, minimum: 300, maximum: 600 }
+        bleedMarginPx: { type: integer, minimum: 0, maximum: 1000 }
+        safeMarginPx: { type: integer, minimum: 0, maximum: 2000 }
+        requireAlpha: { type: boolean }
+        label: { type: [string, 'null'], maxLength: 120 }
+    CalibrationGridResponseDto:
+      type: object
+      additionalProperties: false
+      required: [contentHash, storageKey, imageUrl, widthPx, heightPx, dpi, requireAlpha]
+      properties:
+        contentHash: { type: string }
+        storageKey: { type: string }
+        imageUrl: { type: string }
+        widthPx: { type: integer }
+        heightPx: { type: integer }
+        dpi: { type: integer }
+        requireAlpha: { type: boolean }

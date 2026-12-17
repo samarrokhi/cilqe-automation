@@ -328,6 +328,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/print-specs/suggestions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Suggest reusable PrintSpecDocuments ranked by manufacturer SKU, family, and category dimensions */
+        get: operations["suggestPrintSpecDocuments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/print-specs/calibration-grid": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate and store a deterministic 300 DPI ruler and crosshair calibration grid PNG */
+        post: operations["generateCalibrationGrid"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/print-specs/calibration-grid/{contentHash}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Stream a generated 300 DPI calibration grid PNG by content hash */
+        get: operations["getCalibrationGridImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/print-specs/{id}": {
         parameters: {
             query?: never;
@@ -524,6 +575,8 @@ export interface components {
             requiredWidthPx: number;
             requiredHeightPx: number;
             reasons: string[];
+            unverifiedSafeMarginApplied?: boolean;
+            hardBorderNearEdgeWarning?: boolean;
         };
         ArtworkPackageDto: {
             id: string;
@@ -543,6 +596,7 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
             opaqueBackgroundWarning?: boolean;
+            hardBorderNearEdgeWarning?: boolean;
         };
         PaginatedArtworkPackagesResponseDto: {
             items: components["schemas"]["ArtworkPackageDto"][];
@@ -743,6 +797,8 @@ export interface components {
             printSpecIds?: string[];
             placementNotes?: string | null;
             useGuidedAi?: boolean;
+            specProvenance?: components["schemas"]["PrintSpecProvenance"];
+            visualCalibration?: components["schemas"]["PrintZoneVisualCalibrationDto"] | null;
         };
         MockupRenderJobDto: {
             jobId: string;
@@ -787,6 +843,11 @@ export interface components {
             detectedAreas: components["schemas"]["PrintSpecExtractedAreaDto"][];
             confidence: components["schemas"]["PrintSpecParseConfidence"];
             parserNotes: string[];
+            category?: components["schemas"]["BlankCategory"] | null;
+            manufacturer?: string | null;
+            manufacturerSku?: string | null;
+            catalogUid?: string | null;
+            blankFamilyKey?: string | null;
             createdBy: string;
             /** Format: date-time */
             createdAt: string;
@@ -832,6 +893,8 @@ export interface components {
             outputQuality?: components["schemas"]["GuidedOutputQuality"];
             scenePreset?: components["schemas"]["MockupScenePreset"] | null;
             customPrompt?: string;
+            specProvenance?: components["schemas"]["PrintSpecProvenance"];
+            visualCalibration?: components["schemas"]["PrintZoneVisualCalibrationDto"] | null;
         };
         GenerateGuidedMockupPreviewResponseDto: {
             previewBase64: string;
@@ -846,6 +909,7 @@ export interface components {
             /** @enum {string} */
             engine: "GEMINI_MULTIMODAL" | "GEMINI_MOCK";
             notes?: string | null;
+            usedSyntheticGuide?: boolean;
         };
         SynthesizePatternedBlankRequest: {
             blankFamilyKey: string;
@@ -867,6 +931,65 @@ export interface components {
             /** @enum {string} */
             engine: "GEMINI_MULTIMODAL" | "GEMINI_MOCK";
             replayed: boolean;
+        };
+        /** @enum {string} */
+        PrintSpecRiskTier: "TIER_1_PLATEN" | "TIER_2_GEOMETRY" | "TIER_3_STRUCTURAL";
+        /** @enum {string} */
+        PrintSpecProvenance: "SUPPLIER_GUIDE" | "SAMPLE_VERIFIED" | "MANUFACTURER_SKU_INHERITED" | "DYNAMIC_DIMENSIONS" | "VISUAL_CALIBRATED" | "MANUAL_ESTIMATE" | "CATEGORY_FALLBACK";
+        /** @enum {string} */
+        PrintAnchorMode: "TOP_CENTER" | "CENTER" | "BOTTOM_CENTER" | "FULL_WRAP";
+        /** @enum {string} */
+        PrintExclusionZoneKind: "COLLAR" | "POCKET" | "SEAM" | "HANDLE" | "CAMERA_CUTOUT" | "RIM" | "CUSTOM";
+        NormalizedPrintRegionDto: {
+            xNorm: number;
+            yNorm: number;
+            widthNorm: number;
+            heightNorm: number;
+            rotationDeg?: number;
+            anchorMode: components["schemas"]["PrintAnchorMode"];
+        };
+        PrintExclusionZoneDto: {
+            kind: components["schemas"]["PrintExclusionZoneKind"];
+            label?: string | null;
+            xNorm: number;
+            yNorm: number;
+            widthNorm: number;
+            heightNorm: number;
+        };
+        PrintZoneVisualCalibrationDto: {
+            referencePhotoId: string;
+            region: components["schemas"]["NormalizedPrintRegionDto"];
+            exclusionZones?: components["schemas"]["PrintExclusionZoneDto"][];
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        /** @enum {string} */
+        PrintSpecMatchConfidence: "EXACT_MANUFACTURER_SKU" | "SAME_FAMILY" | "EQUIVALENT_CATEGORY_DIMENSIONS";
+        PrintSpecSuggestionDto: {
+            spec: components["schemas"]["PrintSpecDocumentDto"];
+            matchConfidence: components["schemas"]["PrintSpecMatchConfidence"];
+            matchReason: string;
+        };
+        PrintSpecSuggestionsResponseDto: {
+            items: components["schemas"]["PrintSpecSuggestionDto"][];
+        };
+        GenerateCalibrationGridRequest: {
+            widthInches: number;
+            heightInches: number;
+            minDpi?: number;
+            bleedMarginPx?: number;
+            safeMarginPx?: number;
+            requireAlpha?: boolean;
+            label?: string | null;
+        };
+        CalibrationGridResponseDto: {
+            contentHash: string;
+            storageKey: string;
+            imageUrl: string;
+            widthPx: number;
+            heightPx: number;
+            dpi: number;
+            requireAlpha: boolean;
         };
     };
     responses: never;
@@ -1943,6 +2066,10 @@ export interface operations {
                 "multipart/form-data": {
                     category?: components["schemas"]["BlankCategory"];
                     placement?: components["schemas"]["PrintPlacement"];
+                    manufacturer?: string;
+                    manufacturerSku?: string;
+                    catalogUid?: string;
+                    blankFamilyKey?: string;
                     /** Format: binary */
                     file: string;
                 };
@@ -2005,6 +2132,154 @@ export interface operations {
             };
             /** @description Corrupt, encrypted, or unsupported print-spec document */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    suggestPrintSpecDocuments: {
+        parameters: {
+            query?: {
+                category?: components["schemas"]["BlankCategory"];
+                manufacturer?: string;
+                manufacturerSku?: string;
+                catalogUid?: string;
+                blankFamilyKey?: string;
+                placement?: components["schemas"]["PrintPlacement"];
+                widthInches?: number;
+                heightInches?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ranked reusable print-spec suggestions */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrintSpecSuggestionsResponseDto"];
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    generateCalibrationGrid: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GenerateCalibrationGridRequest"];
+            };
+        };
+        responses: {
+            /** @description Deterministic CalibrationGrid artwork metadata and download URL */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalibrationGridResponseDto"];
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Canvas exceeds 10000 px per axis or 64 MP memory guardrail (CALIBRATION_GRID_TOO_LARGE) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getCalibrationGridImage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                contentHash: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Calibration grid PNG image */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Calibration grid image not found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

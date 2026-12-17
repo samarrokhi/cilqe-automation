@@ -7,6 +7,8 @@ import type {
   ColorwayContrastSpecDto,
   PatternSubtype,
   PrintPlacement,
+  PrintSpecProvenance,
+  PrintSpecRiskTier,
   ProductSizeGuideDto,
   ProductSizeGuideRowDto,
   ProductTemplatePrintZoneDto,
@@ -23,6 +25,12 @@ export {
   type PhysicalBlankPrintOption,
   type SupplierIdInputKind,
 } from '@/lib/supplier-picker-helpers';
+export {
+  buildSupplierSpecInquiryText,
+  extractManufacturerMeta,
+  formatMatchConfidenceBadge,
+  formatPublishingEligibilityBadge,
+} from '@/lib/print-spec-ui-helpers';
 import {
   classifyTextileAppearanceClient,
   inferTextilePatternClient,
@@ -468,4 +476,72 @@ export function slugifyClient(value: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 80);
+}
+
+export function formatPrintSpecRiskTierBadge(tier: PrintSpecRiskTier): {
+  label: string;
+  className: string;
+} {
+  switch (tier) {
+    case 'TIER_3_STRUCTURAL':
+      return {
+        label: 'Tier 3 · Structural',
+        className: 'border-rose-500/40 bg-rose-500/15 text-rose-200',
+      };
+    case 'TIER_2_GEOMETRY':
+      return {
+        label: 'Tier 2 · Geometry',
+        className: 'border-amber-500/40 bg-amber-500/15 text-amber-200',
+      };
+    case 'TIER_1_PLATEN':
+    default:
+      return {
+        label: 'Tier 1 · Platen',
+        className: 'border-slate-600 bg-slate-800/80 text-slate-200',
+      };
+  }
+}
+
+export function formatPrintSpecProvenanceBadge(provenance: PrintSpecProvenance): {
+  label: string;
+  className: string;
+} {
+  switch (provenance) {
+    case 'SUPPLIER_GUIDE':
+      return {
+        label: 'Supplier Guide',
+        className: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200',
+      };
+    case 'SAMPLE_VERIFIED':
+      return {
+        label: 'Sample Verified',
+        className: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200',
+      };
+    case 'MANUFACTURER_SKU_INHERITED':
+      return {
+        label: 'SKU Inherited',
+        className: 'border-sky-500/40 bg-sky-500/15 text-sky-200',
+      };
+    case 'VISUAL_CALIBRATED':
+      return {
+        label: 'Visual Calibrated',
+        className: 'border-cyan-500/40 bg-cyan-500/15 text-cyan-200',
+      };
+    case 'DYNAMIC_DIMENSIONS':
+      return {
+        label: 'Dynamic Dims',
+        className: 'border-sky-500/40 bg-sky-500/15 text-sky-200',
+      };
+    case 'CATEGORY_FALLBACK':
+      return {
+        label: 'Category Fallback',
+        className: 'border-amber-500/40 bg-amber-500/15 text-amber-200',
+      };
+    case 'MANUAL_ESTIMATE':
+    default:
+      return {
+        label: 'Manual Estimate',
+        className: 'border-amber-500/40 bg-amber-500/15 text-amber-200',
+      };
+  }
 }

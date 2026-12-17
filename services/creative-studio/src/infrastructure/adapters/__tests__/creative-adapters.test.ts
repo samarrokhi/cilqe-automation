@@ -12,9 +12,11 @@ import {
 } from '../../persistence/in-memory-creative.repositories.js';
 import { GeminiMockupAdapter } from '../gemini/gemini-mockup.adapter.js';
 import { SharpBlankCalibratorAdapter } from '../imaging/sharp-blank-calibrator.adapter.js';
+import { SharpCalibrationGridAdapter } from '../imaging/sharp-calibration-grid.adapter.js';
 import { SharpImageProcessorAdapter } from '../imaging/sharp-image-processor.adapter.js';
 import { SharpMockupCompositorAdapter } from '../imaging/sharp-mockup-compositor.adapter.js';
 import { SharpPdfPrintSpecExtractorAdapter } from '../imaging/sharp-pdf-print-spec-extractor.adapter.js';
+import { SharpSyntheticGuideAdapter } from '../imaging/sharp-synthetic-guide.adapter.js';
 import {
   computeGuidedTextileMaps,
   extractExteriorWhiteMask,
@@ -884,5 +886,158 @@ describe('creative-studio Imaging & Gemini Adapters', () => {
     });
     expect(guidedMock.widthPx).toBe(2000);
     expect(guidedMock.heightPx).toBe(2000);
+  });
+
+  it('renders SharpSyntheticGuideAdapter overlays, detects hard border warnings, and honors calibrated mock placement (Spec 010)', async () => {
+    const { blankPng, artPng } = await buildSampleBlankAndArt();
+    const blankSnapshot = Uint8Array.from(blankPng);
+
+    // 1. SharpSyntheticGuideAdapter produces valid PNG without mutating input bytes
+    const guideAdapter = new SharpSyntheticGuideAdapter();
+    const guide = await guideAdapter.renderSyntheticGuide({
+      referencePhotoBytes: blankPng,
+      category: 'hoodie',
+      placement: 'default',
+      widthInches: 12,
+      heightInches: 14,
+      visualCalibration: {
+        referencePhotoId: 'ref-1',
+        region: {
+          xNorm: 0.3,
+          yNorm: 0.25,
+          widthNorm: 0.4,
+          heightNorm: 0.42,
+          anchorMode: 'TOP_CENTER',
+        },
+        exclusionZones: [
+          {
+            kind: 'POCKET',
+            label: 'Kangaroo Pocket',
+            xNorm: 0.28,
+            yNorm: 0.72,
+            widthNorm: 0.44,
+            heightNorm: 0.18,
+          },
+        ],
+        updatedAt: '2026-12-17T00:00:00.000Z',
+      },
+    });
+    const guideMeta = await sharp(Buffer.from(guide.pngBytes)).metadata();
+    expect(guideMeta.format).toBe('png');
+    expect(guideMeta.width).toBe(1000);
+    expect(guideMeta.height).toBe(1000);
+    expect(guide.summary).toContain('TOP_CENTER');
+    expect(guide.summary).toContain('Kangaroo Pocket');
+    expect(Buffer.compare(blankPng, Buffer.from(blankSnapshot))).toBe(0);
+
+    // 2. SharpImageProcessorAdapter hardBorderNearEdgeWarning: solid border vs floating transparent art
+    const processor = new SharpImageProcessorAdapter();
+    const solidBorderArt = await sharp({
+      create: { width: 400, height: 400, channels: 4, background: { r: 20, g: 30, b: 40, alpha: 1 } },
+    })
+      .png()
+      .toBuffer();
+    const solidInspected = await processor.inspectAndNormalize(solidBorderArt, 'image/png');
+    expect(solidInspected.hardBorderNearEdgeWarning).toBe(true);
+
+    const floatingSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400">
+      <circle cx="200" cy="200" r="80" fill="#ef4444"/>
+    </svg>`;
+    const floatingArt = await sharp(Buffer.from(floatingSvg)).png().toBuffer();
+    const floatingInspected = await processor.inspectAndNormalize(floatingArt, 'image/png');
+    expect(floatingInspected.hardBorderNearEdgeWarning).toBe(false);
+
+    // 3. Mock-mode placement responds measurably to visualCalibration region (top-left vs bottom-right)
+    const brightArt = await sharp({
+      create: { width: 200, height: 200, channels: 4, background: { r: 245, g: 40, b: 40, alpha: 1 } },
+    })
+      .png()
+      .toBuffer();
+    const mockAdapter = new GeminiMockupAdapter({ mode: 'mock' });
+    const topLeftOut = await mockAdapter.generateGuidedMockup({
+      category: 't-shirt',
+      view: 'front',
+      placement: 'default',
+      artworkBytes: brightArt,
+      artworkMimeType: 'image/png',
+      referencePhotos: [{ bytes: blankPng, mimeType: 'image/png', view: 'front', label: 'Base' }],
+      printGuides: [],
+      visualCalibration: {
+        referencePhotoId: 'ref-1',
+        region: {
+          xNorm: 0.32,
+          yNorm: 0.25,
+          widthNorm: 0.18,
+          heightNorm: 0.18,
+          anchorMode: 'TOP_CENTER',
+        },
+        updatedAt: '2026-12-17T00:00:00.000Z',
+      },
+    });
+    const bottomRightOut = await mockAdapter.generateGuidedMockup({
+      category: 't-shirt',
+      view: 'front',
+      placement: 'default',
+      artworkBytes: brightArt,
+      artworkMimeType: 'image/png',
+      referencePhotos: [{ bytes: blankPng, mimeType: 'image/png', view: 'front', label: 'Base' }],
+      printGuides: [],
+      visualCalibration: {
+        referencePhotoId: 'ref-1',
+        region: {
+          xNorm: 0.5,
+          yNorm: 0.65,
+          widthNorm: 0.18,
+          heightNorm: 0.18,
+          anchorMode: 'BOTTOM_CENTER',
+        },
+        updatedAt: '2026-12-17T00:00:00.000Z',
+      },
+    });
+    expect(topLeftOut.contentHash).not.toBe(bottomRightOut.contentHash);
+    expect(artPng.byteLength).toBeGreaterThan(0);
+  });
+
+  it('renders transparent 300 DPI RGBA and opaque white RGB calibration grids (Spec 011)', async () => {
+    const adapter = new SharpCalibrationGridAdapter();
+
+    const alphaGrid = await adapter.renderCalibrationGrid({
+      widthInches: 2,
+      heightInches: 3,
+      dpi: 300,
+      bleedMarginPx: 0,
+      safeMarginPx: 90,
+      requireAlpha: true,
+      label: 'Bella+Canvas 3001 Front',
+    });
+    const alphaMeta = await sharp(alphaGrid.pngBytes).metadata();
+    expect(alphaMeta.format).toBe('png');
+    expect(alphaMeta.width).toBe(600);
+    expect(alphaMeta.height).toBe(900);
+    expect(alphaMeta.hasAlpha).toBe(true);
+    expect(alphaMeta.density).toBe(300);
+
+    // Interior empty corner offset away from border/ticks must stay transparent
+    const { data: cornerRaw, info: cornerInfo } = await sharp(alphaGrid.pngBytes)
+      .extract({ left: 20, top: 20, width: 1, height: 1 })
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    expect(cornerInfo.channels).toBe(4);
+    expect(cornerRaw[3]).toBe(0);
+
+    const opaqueGrid = await adapter.renderCalibrationGrid({
+      widthInches: 2,
+      heightInches: 2,
+      dpi: 300,
+      bleedMarginPx: 30,
+      safeMarginPx: 90,
+      requireAlpha: false,
+      label: '11oz Mug Wrap',
+    });
+    const opaqueMeta = await sharp(opaqueGrid.pngBytes).metadata();
+    expect(opaqueMeta.format).toBe('png');
+    expect(opaqueMeta.width).toBe(600);
+    expect(opaqueMeta.height).toBe(600);
+    expect(opaqueMeta.hasAlpha).toBe(false);
   });
 });

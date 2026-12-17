@@ -1,4 +1,10 @@
-import { DomainError, err, ok, type Result } from '@cilqe/domain-primitives';
+import {
+  DomainError,
+  combinePublishingEligibility,
+  err,
+  ok,
+  type Result,
+} from '@cilqe/domain-primitives';
 import type {
   AddBundleItemRequest,
   BundlePricingConfigDto,
@@ -7,6 +13,7 @@ import type {
   OfferStatus,
   ProductBundleDto,
   ProductBundleItemDto,
+  PublishingEligibility,
 } from '@cilqe/generated-types';
 import {
   computeBundleMarginSummary,
@@ -23,7 +30,21 @@ import {
 
 export type AddBundleItemInput = AddBundleItemRequest & {
   readonly productTemplateId?: string | null;
+  readonly publishingEligibility?: PublishingEligibility;
+  readonly unverifiedPrintSpecWarnings?: readonly string[];
 };
+
+function summarizeBundleEligibility(items: readonly ProductBundleItemDto[]): {
+  readonly publishingEligibility: PublishingEligibility;
+  readonly unverifiedPrintSpecWarnings: string[];
+} {
+  return {
+    publishingEligibility: combinePublishingEligibility(
+      items.map((i) => i.publishingEligibility ?? 'LIVE_READY'),
+    ),
+    unverifiedPrintSpecWarnings: items.flatMap((i) => i.unverifiedPrintSpecWarnings ?? []),
+  };
+}
 
 export interface CreateProductBundleInput {
   readonly title: string;
@@ -83,6 +104,9 @@ export class ProductBundle {
       items: [],
       pricing: null,
       marginSummary: null,
+      publishingEligibility: 'LIVE_READY',
+      unverifiedPrintSpecWarnings: [],
+      adminSpecOverride: null,
       createdBy: input.createdBy.trim() || 'unknown',
       createdAt: now,
       updatedAt: now,
@@ -116,6 +140,8 @@ export class ProductBundle {
         variants: variantsRes.value,
         creativeBinding: item.creativeBinding ? structuredClone(item.creativeBinding) : null,
         productTemplateId: item.productTemplateId ?? null,
+        publishingEligibility: item.publishingEligibility ?? 'LIVE_READY',
+        unverifiedPrintSpecWarnings: [...(item.unverifiedPrintSpecWarnings ?? [])],
       });
     }
     items.sort((a, b) => a.position - b.position);
@@ -123,6 +149,7 @@ export class ProductBundle {
     const marginSummary = dto.pricing
       ? computeBundleMarginSummary(items, dto.pricing, dto.currency)
       : (dto.marginSummary ?? null);
+    const eligibility = summarizeBundleEligibility(items);
 
     return ok(
       new ProductBundle({
@@ -131,6 +158,9 @@ export class ProductBundle {
         items,
         pricing: dto.pricing ? structuredClone(dto.pricing) : null,
         marginSummary,
+        publishingEligibility: eligibility.publishingEligibility,
+        unverifiedPrintSpecWarnings: eligibility.unverifiedPrintSpecWarnings,
+        adminSpecOverride: dto.adminSpecOverride ? structuredClone(dto.adminSpecOverride) : null,
       }),
     );
   }
@@ -213,6 +243,8 @@ export class ProductBundle {
       variants: normalizedVariants.value,
       creativeBinding: null,
       productTemplateId: input.productTemplateId ?? null,
+      publishingEligibility: input.publishingEligibility ?? 'LIVE_READY',
+      unverifiedPrintSpecWarnings: [...(input.unverifiedPrintSpecWarnings ?? [])],
       createdAt: now,
       updatedAt: now,
     };
@@ -221,12 +253,15 @@ export class ProductBundle {
     const nextMargin = this.props.pricing
       ? computeBundleMarginSummary(nextItems, this.props.pricing, this.props.currency)
       : this.props.marginSummary;
+    const nextEligibility = summarizeBundleEligibility(nextItems);
 
     this.props = {
       ...this.props,
       status: 'DRAFT',
       items: nextItems,
       marginSummary: nextMargin,
+      publishingEligibility: nextEligibility.publishingEligibility,
+      unverifiedPrintSpecWarnings: nextEligibility.unverifiedPrintSpecWarnings,
       updatedAt: now,
     };
     return ok(item);
@@ -315,12 +350,15 @@ export class ProductBundle {
     const nextMargin = this.props.pricing
       ? computeBundleMarginSummary(remaining, this.props.pricing, this.props.currency)
       : this.props.marginSummary;
+    const nextEligibility = summarizeBundleEligibility(remaining);
 
     this.props = {
       ...this.props,
       status: 'DRAFT',
       items: remaining,
       marginSummary: nextMargin,
+      publishingEligibility: nextEligibility.publishingEligibility,
+      unverifiedPrintSpecWarnings: nextEligibility.unverifiedPrintSpecWarnings,
       updatedAt: new Date().toISOString(),
     };
     return ok(undefined);
@@ -440,6 +478,15 @@ export class ProductBundle {
         new DomainError(
           'BUNDLE_EMPTY',
           'Bundle must contain at least one item before marking Ready for Review.',
+        ),
+      );
+    }
+
+    if (this.props.publishingEligibility === 'BLOCKED') {
+      return err(
+        new DomainError(
+          'UNVERIFIED_STRUCTURAL_PRINT_SPEC',
+          'Bundle contains an unverified TIER_3_STRUCTURAL item requiring supplier guide or sample verification before marking Ready for Review.',
         ),
       );
     }

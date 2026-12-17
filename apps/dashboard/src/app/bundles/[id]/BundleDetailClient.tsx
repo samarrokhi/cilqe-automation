@@ -17,6 +17,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { MockupLightbox, type LightboxMockupItem } from '@/components/MockupLightbox';
 import { resolveSwatchHex } from '@/components/ProductFamilyVisual';
 import { classifyTextileAppearanceClient } from '@/app/product-templates/wizard/wizard-helpers';
+import { formatPublishingEligibilityBadge } from '@/lib/print-spec-ui-helpers';
 import {
   computeLiveBundleMarginSummary,
   computeMinRetailCentsForMarginFloor,
@@ -207,6 +208,10 @@ export function BundleDetailClient({
     () => new Set(bundle.items.map((i) => i.catalogUid)),
     [bundle.items],
   );
+
+  const bundleEligibility = bundle.publishingEligibility ?? 'LIVE_READY';
+  const bundleEligibilityWarnings = bundle.unverifiedPrintSpecWarnings ?? [];
+  const bundleEligibilityBadge = formatPublishingEligibilityBadge(bundleEligibility);
 
   const combinedCostRange = useMemo(() => {
     if (bundle.items.length === 0) return null;
@@ -443,6 +448,12 @@ export function BundleDetailClient({
                 printSpecIds: guidedSpecIds.slice(0, 8),
                 placementNotes: matchedZone?.placementNotes ?? null,
                 useGuidedAi: true,
+                ...(matchedZone?.specProvenance
+                  ? { specProvenance: matchedZone.specProvenance }
+                  : {}),
+                ...(matchedZone?.visualCalibration
+                  ? { visualCalibration: matchedZone.visualCalibration }
+                  : {}),
               }
             : {}),
           colors: [...colorMap.values()].slice(0, 12),
@@ -858,6 +869,7 @@ export function BundleDetailClient({
           <div className="mt-2 flex flex-wrap items-center gap-3">
             <h1 className="text-2xl font-bold text-white">{bundle.title}</h1>
             <span
+              data-testid="bundle-status-badge"
               className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
                 bundle.status === 'READY_FOR_REVIEW'
                   ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-300'
@@ -865,6 +877,12 @@ export function BundleDetailClient({
               }`}
             >
               {bundle.status}
+            </span>
+            <span
+              data-testid="bundle-publishing-eligibility-badge"
+              className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${bundleEligibilityBadge.className}`}
+            >
+              {bundleEligibilityBadge.label}
             </span>
           </div>
           <p className="mt-1 text-xs text-slate-400">
@@ -939,6 +957,37 @@ export function BundleDetailClient({
       {feedback ? (
         <div className="rounded-lg border border-emerald-700 bg-emerald-950/40 px-4 py-2.5 text-sm text-emerald-200">
           {feedback}
+        </div>
+      ) : null}
+
+      {bundleEligibility !== 'LIVE_READY' ||
+      bundleEligibilityWarnings.length > 0 ||
+      bundle.adminSpecOverride ? (
+        <div
+          data-testid="bundle-eligibility-banner"
+          className={`space-y-1.5 rounded-lg border px-4 py-3 text-xs ${
+            bundleEligibility === 'BLOCKED'
+              ? 'border-rose-700/60 bg-rose-950/35 text-rose-200'
+              : bundleEligibility === 'SAMPLE_ONLY'
+                ? 'border-amber-700/60 bg-amber-950/35 text-amber-200'
+                : 'border-sky-700/50 bg-sky-950/25 text-sky-200'
+          }`}
+        >
+          <p className="font-semibold">
+            Bundle Publishing Gate: {bundleEligibilityBadge.label}
+            {bundleEligibility === 'BLOCKED'
+              ? ' — Contains an unverified TIER_3_STRUCTURAL item; READY_FOR_REVIEW transitions are blocked.'
+              : bundleEligibility === 'SAMPLE_ONLY'
+                ? ' — Restricted to dry-run / sample orders until TIER_2_GEOMETRY items are verified.'
+                : ''}
+          </p>
+          {bundleEligibilityWarnings.length > 0 ? (
+            <ul className="list-disc space-y-0.5 pl-4 text-[11px]">
+              {bundleEligibilityWarnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          ) : null}
         </div>
       ) : null}
 
@@ -1193,6 +1242,22 @@ export function BundleDetailClient({
                     </span>
                     <h2 className="mt-1 flex flex-wrap items-center gap-2 text-base font-semibold text-white">
                       <span>{item.label}</span>
+                      {(item.publishingEligibility ?? 'LIVE_READY') !== 'LIVE_READY' ? (
+                        <span
+                          data-testid={`bundle-item-eligibility-badge-${idx}`}
+                          className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                            formatPublishingEligibilityBadge(
+                              item.publishingEligibility ?? 'LIVE_READY',
+                            ).className
+                          }`}
+                        >
+                          {
+                            formatPublishingEligibilityBadge(
+                              item.publishingEligibility ?? 'LIVE_READY',
+                            ).label
+                          }
+                        </span>
+                      ) : null}
                       {item.productTemplateId ? (
                         <Link
                           href={`/product-templates/${encodeURIComponent(item.productTemplateId)}`}

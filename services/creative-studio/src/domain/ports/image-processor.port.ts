@@ -3,6 +3,7 @@ export interface InspectedImageResult {
   readonly heightPx: number;
   readonly hasAlpha: boolean;
   readonly opaqueBackgroundWarning?: boolean;
+  readonly hardBorderNearEdgeWarning?: boolean;
   readonly colorSpace: string;
   readonly mimeType: 'image/png' | 'image/jpeg' | 'image/webp';
   readonly contentHash: string;

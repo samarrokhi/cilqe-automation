@@ -12,9 +12,14 @@ import type {
   CreateOfferFromTemplateRequest,
   CreateProductTemplateRequest,
   PaginatedProductTemplatesResponseDto,
+  PrintPlacement,
   ProductBundleDto,
   ProductOfferDto,
+  ProductTemplateSampleVerified,
+  SampleVerificationsListResponseDto,
   UpdateProductTemplateRequest,
+  VerifyPrintZoneSampleRequest,
+  VerifyPrintZoneSampleResponseDto,
 } from '@cilqe/generated-types';
 import { ProductBundle } from '../../domain/entities/product-bundle.js';
 import { ProductOffer } from '../../domain/entities/product-offer.js';
@@ -25,6 +30,7 @@ import type {
   ProductTemplateFilter,
   ProductTemplateRepository,
 } from '../../domain/ports/product-template.repository.js';
+import type { SampleVerificationRepository } from '../../domain/ports/sample-verification.repository.js';
 
 export class ListProductTemplatesUseCase {
   public constructor(private readonly repo: ProductTemplateRepository) {}
@@ -240,6 +246,9 @@ export class CreateOfferFromTemplateUseCase {
       variantAxes: tpl.variantAxes,
       variants: request.variants,
       productTemplateId: tpl.id,
+      publishingEligibility: tpl.publishingEligibility ?? 'LIVE_READY',
+      unverifiedPrintSpecWarnings: tpl.unverifiedPrintSpecWarnings ?? [],
+      adminSpecOverride: tpl.adminSpecOverride ?? null,
       createdBy,
     });
 
@@ -292,6 +301,8 @@ export class AddTemplateToBundleUseCase {
       variantAxes: tpl.variantAxes,
       variants: request.variants,
       productTemplateId: tpl.id,
+      publishingEligibility: tpl.publishingEligibility ?? 'LIVE_READY',
+      unverifiedPrintSpecWarnings: tpl.unverifiedPrintSpecWarnings ?? [],
     };
 
     if (request.bundleId?.trim()) {
@@ -320,5 +331,132 @@ export class AddTemplateToBundleUseCase {
 
     await this.bundleRepo.save(bundleRes.value);
     return ok(bundleRes.value.toDto());
+  }
+}
+
+export interface VerifyPrintZoneSampleOutput {
+  readonly response: VerifyPrintZoneSampleResponseDto;
+  readonly replayed: boolean;
+  readonly sampleVerifiedEvent?: ProductTemplateSampleVerified;
+}
+
+export class VerifyPrintZoneSampleUseCase {
+  public constructor(
+    private readonly templateRepo: ProductTemplateRepository,
+    private readonly sampleVerificationRepo: SampleVerificationRepository,
+  ) {}
+
+  public async execute(
+    templateId: string,
+    placement: PrintPlacement,
+    request: VerifyPrintZoneSampleRequest,
+    verifiedBy: string,
+    idempotencyKey?: string,
+  ): Promise<Result<VerifyPrintZoneSampleOutput>> {
+    const cleanIdem = idempotencyKey?.trim() || null;
+    const requestHash = computeCanonicalSha256({
+      productTemplateId: templateId,
+      placement,
+      ...request,
+    });
+
+    if (cleanIdem) {
+      const existing = await this.sampleVerificationRepo.findByIdempotencyKey(cleanIdem);
+      if (existing) {
+        if (existing.requestHash !== requestHash) {
+          return err(
+            new DomainError(
+              'IDEMPOTENCY_KEY_CONFLICT',
+              'Idempotency-Key already used for a different sample verification payload.',
+            ),
+          );
+        }
+        const tpl = await this.templateRepo.findById(templateId);
+        if (!tpl) {
+          return err(
+            new DomainError('TEMPLATE_NOT_FOUND', `Product template ${templateId} was not found.`),
+          );
+        }
+        return ok({
+          response: { template: tpl.toDto(), verification: existing.record },
+          replayed: true,
+        });
+      }
+    }
+
+    const template = await this.templateRepo.findById(templateId);
+    if (!template) {
+      return err(
+        new DomainError('TEMPLATE_NOT_FOUND', `Product template ${templateId} was not found.`),
+      );
+    }
+
+    const recorded = template.recordSampleVerification(placement, request, verifiedBy);
+    if (!recorded.ok) return recorded;
+
+    await this.sampleVerificationRepo.save(recorded.value, {
+      idempotencyKey: cleanIdem,
+      requestHash,
+    });
+    await this.templateRepo.save(template);
+
+    const templateDto = template.toDto();
+    const sampleVerifiedEvent: ProductTemplateSampleVerified = {
+      eventId: globalThis.crypto.randomUUID(),
+      occurredAt: recorded.value.verifiedAt,
+      productTemplateId: templateDto.id,
+      placement,
+      sampleVerificationId: recorded.value.id,
+      measuredWidthInches: recorded.value.measuredWidthInches,
+      measuredHeightInches: recorded.value.measuredHeightInches,
+      publishingEligibility: templateDto.publishingEligibility ?? 'LIVE_READY',
+      sampleOrderRef: recorded.value.sampleOrderRef ?? null,
+      verifiedBy: recorded.value.verifiedBy,
+    };
+
+    return ok({
+      response: { template: templateDto, verification: recorded.value },
+      replayed: false,
+      sampleVerifiedEvent,
+    });
+  }
+}
+
+export class ListSampleVerificationsUseCase {
+  public constructor(
+    private readonly templateRepo: ProductTemplateRepository,
+    private readonly sampleVerificationRepo: SampleVerificationRepository,
+  ) {}
+
+  public async execute(templateId: string): Promise<Result<SampleVerificationsListResponseDto>> {
+    const template = await this.templateRepo.findById(templateId);
+    if (!template) {
+      return err(
+        new DomainError('TEMPLATE_NOT_FOUND', `Product template ${templateId} was not found.`),
+      );
+    }
+    const items = await this.sampleVerificationRepo.listByTemplateId(templateId);
+    return ok({ items });
+  }
+}
+
+export class RecordAdminSpecOverrideUseCase {
+  public constructor(private readonly templateRepo: ProductTemplateRepository) {}
+
+  public async execute(
+    templateId: string,
+    reason: string,
+    approvedBy: string,
+  ): Promise<Result<CilqeProductTemplateDto>> {
+    const template = await this.templateRepo.findById(templateId);
+    if (!template) {
+      return err(
+        new DomainError('TEMPLATE_NOT_FOUND', `Product template ${templateId} was not found.`),
+      );
+    }
+    const updated = template.recordAdminSpecOverride(reason, approvedBy);
+    if (!updated.ok) return updated;
+    await this.templateRepo.save(template);
+    return ok(template.toDto());
   }
 }

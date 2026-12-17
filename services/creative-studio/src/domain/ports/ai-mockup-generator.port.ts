@@ -5,6 +5,8 @@ import type {
   MockupScenePreset,
   PatternSubtype,
   PrintPlacement,
+  PrintSpecProvenance,
+  PrintZoneVisualCalibrationDto,
   TextilePattern,
 } from '@cilqe/generated-types';
 import type { GuidedColorResolutionMode } from '../entities/product-reference-photo.js';
@@ -46,6 +48,7 @@ export interface GuidedPrintGuideInput {
   readonly previewPngBytes?: Uint8Array;
   readonly filename: string;
   readonly summary: string;
+  readonly isSynthetic?: boolean;
 }
 
 export interface GenerateGuidedMockupInput {
@@ -71,6 +74,8 @@ export interface GenerateGuidedMockupInput {
   readonly outputQuality?: GuidedOutputQuality;
   readonly scenePreset?: MockupScenePreset | null;
   readonly customPrompt?: string;
+  readonly specProvenance?: PrintSpecProvenance;
+  readonly visualCalibration?: PrintZoneVisualCalibrationDto | null;
 }
 
 export interface SynthesizePatternedBlankPortInput {

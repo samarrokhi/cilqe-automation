@@ -24,6 +24,7 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { MockupLightbox, type LightboxMockupItem } from '@/components/MockupLightbox';
 import { resolveSwatchHex } from '@/components/ProductFamilyVisual';
 import { classifyTextileAppearanceClient } from '@/app/product-templates/wizard/wizard-helpers';
+import { formatPublishingEligibilityBadge } from '@/lib/print-spec-ui-helpers';
 import {
   computeLiveOfferMarginSummary,
   computeLiveVariantMargin,
@@ -570,10 +571,20 @@ export function OfferDetailClient({
       offer.creativeBinding.placements.some((p) => p.placement === 'default') &&
       offer.creativeBinding.primaryMockupAssetId !== null,
   );
-  const allReadinessMet = pricingSavedAndHealthy && creativeSavedAndComplete;
+  const publishingEligibility = offer.publishingEligibility ?? 'LIVE_READY';
+  const eligibilityWarnings = offer.unverifiedPrintSpecWarnings ?? [];
+  const eligibilityBadge = formatPublishingEligibilityBadge(publishingEligibility);
+  const isBlockedByPrintSpec = publishingEligibility === 'BLOCKED';
+  const allReadinessMet =
+    pricingSavedAndHealthy && creativeSavedAndComplete && !isBlockedByPrintSpec;
 
   const readinessBlockers = useMemo(() => {
     const list: string[] = [];
+    if (isBlockedByPrintSpec) {
+      list.push(
+        'Verify TIER_3_STRUCTURAL print spec (supplier guide or physical sample) on the linked template',
+      );
+    }
     if (!offer.pricing || !offer.marginSummary) {
       list.push('Save retail pricing');
     } else if (!offer.marginSummary.allVariantsMeetFloor) {
@@ -590,7 +601,7 @@ export function OfferDetailClient({
       }
     }
     return list;
-  }, [offer.pricing, offer.marginSummary, offer.creativeBinding]);
+  }, [isBlockedByPrintSpec, offer.pricing, offer.marginSummary, offer.creativeBinding]);
 
   // Filtered mockups + Lightbox mapping
   const studioMockupCount = useMemo(
@@ -921,6 +932,12 @@ export function OfferDetailClient({
                 printSpecIds: guidedSpecIds.slice(0, 8),
                 placementNotes: guidedNotes,
                 useGuidedAi: true,
+                ...(matchedZone?.specProvenance
+                  ? { specProvenance: matchedZone.specProvenance }
+                  : {}),
+                ...(matchedZone?.visualCalibration
+                  ? { visualCalibration: matchedZone.visualCalibration }
+                  : {}),
               }
             : {}),
           colors: chosenColors.slice(0, 36).map((c) => {
@@ -1339,6 +1356,12 @@ export function OfferDetailClient({
               >
                 {offer.status}
               </span>
+              <span
+                data-testid="offer-publishing-eligibility-badge"
+                className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${eligibilityBadge.className}`}
+              >
+                {eligibilityBadge.label}
+              </span>
               {offer.productTemplateId ? (
                 <Link
                   href={`/product-templates/${encodeURIComponent(offer.productTemplateId)}`}
@@ -1494,6 +1517,19 @@ export function OfferDetailClient({
                   : `(${offer.creativeBinding.mockupAssetIds.length} bound · Primary set)`}
             </span>
           </a>
+
+          <span
+            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 ${eligibilityBadge.className}`}
+          >
+            <span>
+              {publishingEligibility === 'BLOCKED'
+                ? '✕'
+                : publishingEligibility === 'SAMPLE_ONLY'
+                  ? '!'
+                  : '✓'}
+            </span>
+            <span>4. Print Spec ({eligibilityBadge.label})</span>
+          </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -1535,6 +1571,54 @@ export function OfferDetailClient({
           ) : null}
         </div>
       </section>
+
+      {publishingEligibility !== 'LIVE_READY' ||
+      eligibilityWarnings.length > 0 ||
+      offer.adminSpecOverride ? (
+        <section
+          data-testid="offer-eligibility-banner"
+          className={`space-y-2 rounded-xl border p-4 text-xs ${
+            publishingEligibility === 'BLOCKED'
+              ? 'border-rose-700/60 bg-rose-950/35 text-rose-200'
+              : publishingEligibility === 'SAMPLE_ONLY'
+                ? 'border-amber-700/60 bg-amber-950/35 text-amber-200'
+                : 'border-sky-700/50 bg-sky-950/25 text-sky-200'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-semibold">
+              Print Spec Publishing Gate: {eligibilityBadge.label}
+              {publishingEligibility === 'BLOCKED'
+                ? ' — READY_FOR_REVIEW transitions are blocked until supplier guide or sample verification is recorded.'
+                : publishingEligibility === 'SAMPLE_ONLY'
+                  ? ' — Restricted to dry-run / sample orders until verified or admin-overridden.'
+                  : ''}
+            </p>
+            {offer.productTemplateId ? (
+              <Link
+                href={`/product-templates/${encodeURIComponent(offer.productTemplateId)}`}
+                className="font-medium underline hover:opacity-90"
+              >
+                Review / Verify Print Spec in Template ↗
+              </Link>
+            ) : null}
+          </div>
+          {offer.adminSpecOverride ? (
+            <p className="text-[11px]">
+              Admin Override ({offer.adminSpecOverride.riskTier}) approved by{' '}
+              <strong>{offer.adminSpecOverride.approvedBy}</strong>: &ldquo;
+              {offer.adminSpecOverride.reason}&rdquo;
+            </p>
+          ) : null}
+          {eligibilityWarnings.length > 0 ? (
+            <ul className="list-disc space-y-0.5 pl-4 text-[11px]">
+              {eligibilityWarnings.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+      ) : null}
 
       {error ? (
         <div
@@ -2962,6 +3046,11 @@ export function OfferDetailClient({
                   <li key={b}>{b}</li>
                 ))}
               </ul>
+            </div>
+          ) : publishingEligibility === 'SAMPLE_ONLY' ? (
+            <div className="rounded-lg border border-amber-500/30 bg-amber-950/20 p-3 text-[11px] text-amber-200">
+              Readiness checks passed — marked <strong>Sample Only</strong> (dry-run / sample
+              review only until print spec is verified or admin-overridden).
             </div>
           ) : (
             <div className="rounded-lg border border-emerald-500/30 bg-emerald-950/20 p-3 text-[11px] text-emerald-200">

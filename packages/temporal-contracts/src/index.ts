@@ -22,6 +22,51 @@ export interface ColorwayContrastSpec {
   readonly accentHex: string;
   readonly accentZone: ContrastAccentZone;
 }
+export type PrintSpecProvenance =
+  | 'SUPPLIER_GUIDE'
+  | 'SAMPLE_VERIFIED'
+  | 'MANUFACTURER_SKU_INHERITED'
+  | 'DYNAMIC_DIMENSIONS'
+  | 'VISUAL_CALIBRATED'
+  | 'MANUAL_ESTIMATE'
+  | 'CATEGORY_FALLBACK';
+
+export type PrintAnchorMode = 'TOP_CENTER' | 'CENTER' | 'BOTTOM_CENTER' | 'FULL_WRAP';
+
+export type PrintExclusionZoneKind =
+  | 'COLLAR'
+  | 'POCKET'
+  | 'SEAM'
+  | 'HANDLE'
+  | 'CAMERA_CUTOUT'
+  | 'RIM'
+  | 'CUSTOM';
+
+export interface NormalizedPrintRegion {
+  readonly xNorm: number;
+  readonly yNorm: number;
+  readonly widthNorm: number;
+  readonly heightNorm: number;
+  readonly rotationDeg?: number | undefined;
+  readonly anchorMode: PrintAnchorMode;
+}
+
+export interface PrintExclusionZone {
+  readonly kind: PrintExclusionZoneKind;
+  readonly label?: string | null | undefined;
+  readonly xNorm: number;
+  readonly yNorm: number;
+  readonly widthNorm: number;
+  readonly heightNorm: number;
+}
+
+export interface PrintZoneVisualCalibration {
+  readonly referencePhotoId: string;
+  readonly region: NormalizedPrintRegion;
+  readonly exclusionZones?: readonly PrintExclusionZone[] | undefined;
+  readonly updatedAt: string;
+}
+
 export type MockupRenderJobStatus =
   | 'PENDING'
   | 'RUNNING'
@@ -80,6 +125,8 @@ export interface MockupRenderWorkflowInput {
   readonly widthInches?: number;
   readonly heightInches?: number;
   readonly useGuidedAi?: boolean;
+  readonly specProvenance?: PrintSpecProvenance;
+  readonly visualCalibration?: PrintZoneVisualCalibration | null;
   readonly requestedBy: string;
 }
 
@@ -131,6 +178,8 @@ export interface CreativeStudioActivities {
     widthInches?: number;
     heightInches?: number;
     useGuidedAi?: boolean;
+    specProvenance?: PrintSpecProvenance;
+    visualCalibration?: PrintZoneVisualCalibration | null;
   }): Promise<{ mockupAssetId: string }>;
 
   generateAiLifestyleScene(input: {
@@ -158,6 +207,8 @@ export interface CreativeStudioActivities {
     placementNotes?: string;
     widthInches?: number;
     heightInches?: number;
+    specProvenance?: PrintSpecProvenance;
+    visualCalibration?: PrintZoneVisualCalibration | null;
   }): Promise<{ mockupAssetId: string }>;
 
   recordMockupJobState(input: {
