@@ -2362,6 +2362,26 @@
           "items": { "$ref": "#/definitions/SupplierPrintZoneDto" }
         }
       }
+    },
+    "ResolveSupplierProductRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["productUid"],
+      "properties": {
+        "productUid": { "type": "string", "minLength": 1 },
+        "catalogUid": { "type": "string", "minLength": 1 }
+      }
+    },
+    "ResolveSupplierProductResponseDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["matchedProductUid", "catalogUid", "fallbackSingleVariant", "family"],
+      "properties": {
+        "matchedProductUid": { "type": "string", "minLength": 1 },
+        "catalogUid": { "type": "string", "minLength": 1 },
+        "fallbackSingleVariant": { "type": "boolean" },
+        "family": { "$ref": "#/definitions/CatalogFamilyVariantsResponseDto" }
+      }
     }
   }
 }

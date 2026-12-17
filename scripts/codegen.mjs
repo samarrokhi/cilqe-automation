@@ -134,6 +134,7 @@ const VALIDATOR_EXPORTS = [
   { file: 'domain-primitives.json', base: 'domain-primitives', def: 'HydrateCatalogFamiliesRequest' },
   { file: 'domain-primitives.json', base: 'domain-primitives', def: 'CatalogFamilyVariantsRequest' },
   { file: 'domain-primitives.json', base: 'domain-primitives', def: 'CatalogFamilyPrintZonesRequest' },
+  { file: 'domain-primitives.json', base: 'domain-primitives', def: 'ResolveSupplierProductRequest' },
   { file: 'domain-primitives.json', base: 'domain-primitives', def: 'CatalogVariantPricesRequest' },
   { file: 'domain-primitives.json', base: 'domain-primitives', def: 'ResolvePrintProfilesRequest' },
   { file: 'domain-primitives.json', base: 'domain-primitives', def: 'UpdateStudioBlankCalibrationRequest' },

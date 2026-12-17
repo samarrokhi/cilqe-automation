@@ -17,6 +17,8 @@ import type {
   HydratedCatalogFamilySummaryDto,
   ProviderCatalogDetailDto,
   ProviderCatalogSummaryDto,
+  ResolveSupplierProductRequest,
+  ResolveSupplierProductResponseDto,
 } from '@cilqe/generated-types';
 import { resolveProviderConfig, type ProviderMode } from '@cilqe/observability';
 import {
@@ -30,6 +32,7 @@ import {
   mapGelatoFamilyVariantsResponse,
   mapGelatoPricesResponse,
   mapGelatoPrintZonesFromCodes,
+  mapGelatoProductToVariantAndFamilyMeta,
   mapHydratedFamilySummary,
   materializeFamilyPreview,
   mergeGelatoProductsIntoFamilyIndex,
@@ -113,6 +116,10 @@ export class GelatoCatalogAdapter implements ProviderCatalogAdapter {
   private readonly variantPriceQuoteCache = new Map<
     string,
     CacheEntry<CatalogVariantPriceQuoteDto | null>
+  >();
+  private readonly resolvedProductCache = new Map<
+    string,
+    CacheEntry<ResolveSupplierProductResponseDto>
   >();
 
   public constructor(options: GelatoCatalogAdapterOptions = {}) {
@@ -690,6 +697,156 @@ export class GelatoCatalogAdapter implements ProviderCatalogAdapter {
     throw new ProviderAdapterError(
       'PROVIDER_FAMILY_NOT_FOUND',
       `Product family ${familyKey} in catalog ${catalogUid} could not be resolved.`,
+      false,
+      404,
+    );
+  }
+
+  public async resolveProductByUid(
+    request: ResolveSupplierProductRequest,
+  ): Promise<ResolveSupplierProductResponseDto> {
+    const uid = request.productUid.trim();
+    const explicitCatalog = request.catalogUid?.trim() || undefined;
+    const cacheKey = `${uid}::${explicitCatalog ?? ''}`;
+    const cached = this.getCached(this.resolvedProductCache, cacheKey);
+    if (cached) return cached;
+
+    const rawProduct =
+      this.mode === 'mock'
+        ? await this.findMockProductByUid(uid)
+        : await this.requestJson<GelatoRawProductPayload>(
+            'GET',
+            `https://product.gelatoapis.com/v3/products/${encodeURIComponent(uid)}`,
+            uid,
+          );
+
+    const mapped = mapGelatoProductToVariantAndFamilyMeta(rawProduct, explicitCatalog);
+    let resolvedCatalogUid = mapped.catalogUid;
+
+    if (resolvedCatalogUid === 'raw-catalog') {
+      const catalogs = await this.listCatalogs().catch(() => []);
+      const garmentCat = rawProduct.attributes?.GarmentCategory?.trim().toLowerCase() ?? '';
+      const uidLower = uid.toLowerCase();
+      const matchedCatalog = catalogs.find((c) => {
+        const cLower = c.catalogUid.toLowerCase();
+        return (
+          (garmentCat && (cLower === garmentCat || cLower === `${garmentCat}s`)) ||
+          uidLower.includes(cLower)
+        );
+      });
+      if (matchedCatalog) {
+        resolvedCatalogUid = matchedCatalog.catalogUid;
+      }
+    }
+
+    const remapped =
+      resolvedCatalogUid !== mapped.catalogUid
+        ? mapGelatoProductToVariantAndFamilyMeta(rawProduct, resolvedCatalogUid)
+        : mapped;
+
+    let family: CatalogFamilyVariantsResponseDto | null = null;
+    let fallbackSingleVariant = false;
+
+    if (resolvedCatalogUid !== 'raw-catalog') {
+      try {
+        const siblingFamily = await this.getFamilyVariants(resolvedCatalogUid, {
+          familyKey: remapped.externalFamilyKey,
+          familyAttributes: remapped.familyAttributes,
+        });
+        const hasMatched = siblingFamily.variants.some(
+          (v) => v.externalProductUid === remapped.variant.externalProductUid,
+        );
+        if (hasMatched) {
+          family = siblingFamily;
+        } else {
+          const combined = [...siblingFamily.variants, remapped.variant].sort((a, b) =>
+            a.title.localeCompare(b.title),
+          );
+          family = {
+            ...siblingFamily,
+            totalVariants: combined.length,
+            variants: combined,
+          };
+        }
+      } catch (err) {
+        if (err instanceof ProviderAdapterError && err.retryable) {
+          throw err;
+        }
+        family = null;
+      }
+    }
+
+    if (!family) {
+      fallbackSingleVariant = true;
+      family = mapGelatoFamilyVariantsResponse({
+        catalogUid: resolvedCatalogUid,
+        familyKey: remapped.externalFamilyKey,
+        familyAttributes: remapped.familyAttributes,
+        products: [rawProduct],
+      });
+    }
+
+    if (!family) {
+      throw new ProviderAdapterError(
+        'PROVIDER_PRODUCT_NOT_FOUND',
+        `Gelato product ${uid} could not be mapped to a catalog family.`,
+        false,
+        404,
+      );
+    }
+
+    const result: ResolveSupplierProductResponseDto = {
+      matchedProductUid: remapped.variant.externalProductUid,
+      catalogUid: family.catalogUid,
+      fallbackSingleVariant,
+      family,
+    };
+    this.setCached(this.resolvedProductCache, cacheKey, result);
+    return result;
+  }
+
+  private async findMockProductByUid(uid: string): Promise<GelatoRawProductPayload> {
+    let entries: string[] = [];
+    try {
+      entries = await fs.readdir(this.fixturesDir);
+    } catch {
+      entries = [];
+    }
+
+    const singleFiles = entries
+      .filter((name) => name.startsWith('gelato-product-') && name.endsWith('.json'))
+      .sort();
+    for (const file of singleFiles) {
+      try {
+        const parsed = JSON.parse(
+          await fs.readFile(path.join(this.fixturesDir, file), 'utf8'),
+        ) as GelatoRawProductPayload;
+        if (parsed.productUid?.trim() === uid) {
+          return parsed;
+        }
+      } catch {
+        // ignore malformed fixture
+      }
+    }
+
+    const searchFiles = entries
+      .filter((name) => name.startsWith('gelato-search-') && name.endsWith('.json'))
+      .sort();
+    for (const file of searchFiles) {
+      try {
+        const parsed = JSON.parse(
+          await fs.readFile(path.join(this.fixturesDir, file), 'utf8'),
+        ) as GelatoSearchProductsResponsePayload;
+        const match = (parsed.products ?? []).find((p) => p.productUid?.trim() === uid);
+        if (match) return match;
+      } catch {
+        // ignore malformed fixture
+      }
+    }
+
+    throw new ProviderAdapterError(
+      'PROVIDER_PRODUCT_NOT_FOUND',
+      `Gelato product ${uid} not found in mock fixtures.`,
       false,
       404,
     );

@@ -566,6 +566,8 @@ export function ProductTemplateWizardClient({
               externalFamilyKey={externalFamilyKey}
               familyName={familyName}
               category={category}
+              brand={brand}
+              printPlacementLabel={printPlacementLabel}
               fabricSummary={fabricSummary}
               variants={variants}
               onSelectFamily={handleSelectFamily}
@@ -658,14 +660,22 @@ export function ProductTemplateWizardClient({
             </button>
 
             {step < 5 ? (
-              <button
-                type="button"
-                data-testid="wizard-next-btn"
-                onClick={() => void goToStep(step + 1)}
-                className="rounded-lg bg-emerald-600 px-5 py-2 text-xs font-semibold text-white hover:bg-emerald-500"
-              >
-                Next: {STEPS[step]?.title} &rarr;
-              </button>
+              <div className="flex items-center gap-3">
+                {step === 1 && (!externalFamilyKey || variants.length === 0) ? (
+                  <span className="text-[11px] text-slate-400">
+                    Select a supplier product to continue
+                  </span>
+                ) : null}
+                <button
+                  type="button"
+                  data-testid="wizard-next-btn"
+                  disabled={step === 1 && (!externalFamilyKey || variants.length === 0)}
+                  onClick={() => void goToStep(step + 1)}
+                  className="rounded-lg bg-emerald-600 px-5 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+                >
+                  Next: {STEPS[step]?.title} &rarr;
+                </button>
+              </div>
             ) : null}
           </div>
         </div>

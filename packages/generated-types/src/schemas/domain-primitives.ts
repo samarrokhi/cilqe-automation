@@ -1222,3 +1222,15 @@ export interface CatalogFamilyPrintZonesResponseDto {
   familyKey: string;
   zones: SupplierPrintZoneDto[];
 }
+
+export interface ResolveSupplierProductRequest {
+  productUid: string;
+  catalogUid?: string;
+}
+
+export interface ResolveSupplierProductResponseDto {
+  matchedProductUid: string;
+  catalogUid: string;
+  fallbackSingleVariant: boolean;
+  family: CatalogFamilyVariantsResponseDto;
+}

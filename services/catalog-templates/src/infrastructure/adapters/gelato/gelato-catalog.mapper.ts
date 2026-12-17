@@ -246,7 +246,8 @@ function isPlaceholderNone(value?: string | null): boolean {
 export function formatPrintPlacementLabel(code?: string | null): string | null {
   if (isPlaceholderNone(code)) return null;
   const raw = code!.trim().toLowerCase();
-  const [basePart, ...modifiers] = raw.split('_');
+  const tokens = raw.split('_').filter(Boolean);
+  if (tokens.length === 0) return null;
 
   const baseMap: Record<string, string> = {
     '4-0': 'Front Print',
@@ -257,20 +258,41 @@ export function formatPrintPlacementLabel(code?: string | null): string | null {
     '1-0': 'Single-Side Print',
     '0-1': 'Single-Side Print',
     '4-0-0': 'Front Print',
+    fr: 'Front Print',
+    bk: 'Back Print',
   };
-  const modifierMap: Record<string, string> = {
-    inlbl: 'Inner Label',
-    outlbl: 'Outer Label',
-    slv: 'Sleeve',
+  const zoneTokenMap: Record<string, string> = {
+    chstc: 'Center Chest',
+    chstl: 'Left Chest',
+    chstr: 'Right Chest',
+    chstlg: 'Large Chest',
+    shslr: 'Right Sleeve',
+    shsll: 'Left Sleeve',
     lslv: 'Left Sleeve',
     rslv: 'Right Sleeve',
+    slv: 'Sleeve',
+    inlbl: 'Inner Label',
+    outlbl: 'Outer Label',
     pocket: 'Pocket',
     hood: 'Hood',
+    bk: 'Back',
+    fr: 'Front',
   };
 
-  const baseLabel = baseMap[basePart ?? ''] ?? humanizeToken(basePart ?? raw);
+  // Handle embroidery suffix combinations cleanly (e.g., chstc_emb -> "Center Chest Embroidery")
+  if (tokens.includes('emb')) {
+    const zoneParts = tokens
+      .filter((t) => t !== 'emb')
+      .map((t) => zoneTokenMap[t] ?? baseMap[t] ?? humanizeToken(t));
+    if (zoneParts.length === 0) return 'Embroidery';
+    return `${zoneParts.join(' + ')} Embroidery`;
+  }
+
+  const [basePart, ...modifiers] = tokens;
+  const baseLabel =
+    baseMap[basePart ?? ''] ?? zoneTokenMap[basePart ?? ''] ?? humanizeToken(basePart ?? raw);
   const modLabels = modifiers
-    .map((m) => modifierMap[m] ?? humanizeToken(m))
+    .map((m) => zoneTokenMap[m] ?? humanizeToken(m))
     .filter(Boolean);
 
   return modLabels.length > 0 ? `${baseLabel} + ${modLabels.join(' + ')}` : baseLabel;
@@ -483,16 +505,23 @@ export function inferCatalogUidFromProduct(
   attributes: Record<string, string>,
 ): string {
   const garmentCat = attributes.GarmentCategory?.trim().toLowerCase();
-  if (garmentCat === 't-shirt') return 't-shirts';
-  if (garmentCat === 'hoodie') return 'hoodies';
-  if (garmentCat === 'sweatshirt') return 'sweatshirts';
-  if (garmentCat === 'polo') return 'polos';
-  if (garmentCat === 'tank-top') return 'tank-tops';
+  if (garmentCat === 't-shirt' || garmentCat === 't-shirts') return 't-shirts';
+  if (garmentCat === 'hoodie' || garmentCat === 'hoodies') return 'hoodies';
+  if (garmentCat === 'sweatshirt' || garmentCat === 'sweatshirts') return 'sweatshirts';
+  if (garmentCat === 'polo' || garmentCat === 'polos') return 'polos';
+  if (garmentCat === 'tank-top' || garmentCat === 'tank-tops') return 'tank-tops';
+  if (garmentCat === 'long-sleeve' || garmentCat === 'long-sleeves') return 'long-sleeves';
   const lowerUid = productUid.toLowerCase();
-  if (lowerUid.startsWith('mug_product')) return 'mugs';
-  if (lowerUid.startsWith('posters_') || lowerUid.includes('paperformat')) return 'posters';
+  if (lowerUid.startsWith('mug_product') || /\bmug\b/.test(lowerUid)) return 'mugs';
+  if (lowerUid.startsWith('posters_') || lowerUid.includes('paperformat') || lowerUid.includes('poster')) {
+    return 'posters';
+  }
+  if (lowerUid.includes('canvas')) return 'canvas';
   if (lowerUid.includes('tote')) return 'tote-bags';
   if (lowerUid.includes('phone')) return 'phone-cases';
+  if (lowerUid.includes('calendar')) return 'calendars';
+  if (lowerUid.includes('sticker')) return 'stickers';
+  if (lowerUid.includes('card')) return 'cards';
   return 'raw-catalog';
 }
 
@@ -1020,14 +1049,25 @@ export function extractPlacementsFromGelatoCode(rawCode: string): PrintPlacement
     basePart === '4-4' ||
     basePart === '4-1' ||
     basePart === '1-4' ||
+    parts.includes('bk') ||
     /\bback\b/.test(normalized)
   ) {
     found.add('back');
   }
-  if (parts.includes('lslv') || parts.includes('slv') || /\bleft[\s_-]*sleeve\b/.test(normalized)) {
+  if (
+    parts.includes('lslv') ||
+    parts.includes('shsll') ||
+    parts.includes('slv') ||
+    /\bleft[\s_-]*sleeve\b/.test(normalized)
+  ) {
     found.add('sleeve_left');
   }
-  if (parts.includes('rslv') || parts.includes('slv') || /\bright[\s_-]*sleeve\b/.test(normalized)) {
+  if (
+    parts.includes('rslv') ||
+    parts.includes('shslr') ||
+    parts.includes('slv') ||
+    /\bright[\s_-]*sleeve\b/.test(normalized)
+  ) {
     found.add('sleeve_right');
   }
   if (parts.includes('inlbl') || /\binner[\s_-]*label\b/.test(normalized)) {

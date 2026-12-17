@@ -21,7 +21,21 @@ export function getCatalogBffCachePolicy(
   pathSegments: readonly string[],
 ): { ttlMs: number } | null {
   const upperMethod = method.toUpperCase();
-  if (pathSegments[0] !== 'providers' || pathSegments.length < 3 || pathSegments[2] !== 'catalogs') {
+  if (pathSegments[0] !== 'providers' || pathSegments.length < 3) {
+    return null;
+  }
+
+  // POST /providers/:provider/products/resolve
+  if (
+    upperMethod === 'POST' &&
+    pathSegments.length === 4 &&
+    pathSegments[2] === 'products' &&
+    pathSegments[3] === 'resolve'
+  ) {
+    return { ttlMs: CATALOG_QUERY_TTL_MS };
+  }
+
+  if (pathSegments[2] !== 'catalogs') {
     return null;
   }
 

@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
   title: Supplier Catalog Service API
-  version: 0.6.0
-  description: Live supplier catalog discovery, family-paginated search, family variant loading, print-zone discovery, and chunked per-SKU pricing.
+  version: 0.7.0
+  description: Live supplier catalog discovery, family-paginated search, family variant loading, direct product UID resolution, print-zone discovery, and chunked per-SKU pricing.
 paths:
   /health:
     get:
@@ -267,6 +267,53 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
         '404':
           description: Catalog or family not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/providers/{provider}/products/resolve:
+    post:
+      operationId: resolveProviderProduct
+      summary: Resolve a supplier product UID and expand its sibling product family live
+      parameters:
+        - name: provider
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ProviderId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolveSupplierProductRequest'
+      responses:
+        '200':
+          description: Resolved supplier product and its family variants
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResolveSupplierProductResponseDto'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Supplier product not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '503':
+          description: Upstream provider error
           content:
             application/json:
               schema:
@@ -852,3 +899,25 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/SupplierPrintZoneDto'
+    ResolveSupplierProductRequest:
+      type: object
+      additionalProperties: false
+      required: [productUid]
+      properties:
+        productUid:
+          type: string
+        catalogUid:
+          type: string
+    ResolveSupplierProductResponseDto:
+      type: object
+      additionalProperties: false
+      required: [matchedProductUid, catalogUid, fallbackSingleVariant, family]
+      properties:
+        matchedProductUid:
+          type: string
+        catalogUid:
+          type: string
+        fallbackSingleVariant:
+          type: boolean
+        family:
+          $ref: '#/components/schemas/CatalogFamilyVariantsResponseDto'

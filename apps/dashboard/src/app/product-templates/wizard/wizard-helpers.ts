@@ -15,6 +15,14 @@ import type {
   TextilePattern,
 } from '@cilqe/generated-types';
 import { resolveSwatchHex } from '@/components/ProductFamilyVisual';
+export {
+  classifySupplierIdInput,
+  groupPhysicalBlankFamilies,
+  isEmbroideryPrintCode,
+  type PhysicalBlankGroup,
+  type PhysicalBlankPrintOption,
+  type SupplierIdInputKind,
+} from '@/lib/supplier-picker-helpers';
 import {
   classifyTextileAppearanceClient,
   inferTextilePatternClient,

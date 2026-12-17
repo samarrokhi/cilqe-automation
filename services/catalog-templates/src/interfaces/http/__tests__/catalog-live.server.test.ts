@@ -4,6 +4,7 @@ import type {
   CatalogFamilyVariantsResponseDto,
   CatalogVariantPricesResponseDto,
   ProviderId,
+  ResolveSupplierProductResponseDto,
 } from '@cilqe/generated-types';
 import { describe, expect, it } from 'vitest';
 import type { ProviderCatalogAdapter } from '../../../domain/ports/provider-catalog.adapter.js';
@@ -165,5 +166,41 @@ describe('catalog-templates Live Discovery, Family Variants & Pricing HTTP API',
       expect(typeof zone.includedInSelectedFamily).toBe('boolean');
       expect(zone.label.length).toBeGreaterThan(0);
     }
+  });
+
+  it('resolves a supplier product UID into its sibling family and handles missing or invalid payloads', async () => {
+    const app = setupCatalogServer();
+    const viewer = await issueMockInternalJwt({ roles: ['viewer'], sub: 'viewer-resolve' });
+
+    const okRes = await app.inject({
+      method: 'POST',
+      url: '/v1/providers/gelato/products/resolve',
+      headers: { authorization: `Bearer ${viewer.token}` },
+      payload: {
+        productUid:
+          'apparel_product_gca_t-shirt_gsc_longsleeve-crew_gcu_unisex_gqa_organic_gsi_xxs_gco_black_gpr_4-0_stanley-stella_sttu200',
+      },
+    });
+    expect(okRes.statusCode).toBe(200);
+    const resolved = okRes.json() as ResolveSupplierProductResponseDto;
+    expect(resolved.catalogUid).toBe('t-shirts');
+    expect(resolved.fallbackSingleVariant).toBe(false);
+    expect(resolved.family.totalVariants).toBe(3);
+
+    const notFoundRes = await app.inject({
+      method: 'POST',
+      url: '/v1/providers/gelato/products/resolve',
+      headers: { authorization: `Bearer ${viewer.token}` },
+      payload: { productUid: 'missing-uid' },
+    });
+    expect(notFoundRes.statusCode).toBe(404);
+
+    const badRes = await app.inject({
+      method: 'POST',
+      url: '/v1/providers/gelato/products/resolve',
+      headers: { authorization: `Bearer ${viewer.token}` },
+      payload: { productUid: '' },
+    });
+    expect(badRes.statusCode).toBe(400);
   });
 });

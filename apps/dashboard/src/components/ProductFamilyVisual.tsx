@@ -11,6 +11,7 @@ export interface ProductFamilyVisualProps {
   readonly activeColorHex?: string | null;
   readonly activeColorName?: string | null;
   readonly printPlacementLabel?: string | null;
+  readonly compact?: boolean;
 }
 
 const COLOR_NAME_FALLBACKS: Record<string, string> = {
@@ -57,9 +58,11 @@ function getRelativeLuminance(hex: string): number {
 function CategorySilhouette({
   category,
   fillHex,
+  sizeClassName = 'h-28 w-36',
 }: {
   readonly category: BlankCategory;
   readonly fillHex: string;
+  readonly sizeClassName?: string;
 }) {
   const isLight = getRelativeLuminance(fillHex) > 0.55;
   const strokeColor = isLight ? '#475569' : '#CBD5E1';
@@ -69,7 +72,7 @@ function CategorySilhouette({
     return (
       <svg
         viewBox="0 0 160 120"
-        className="h-28 w-36 drop-shadow-md transition-colors duration-200"
+        className={`${sizeClassName} drop-shadow-md transition-colors duration-200`}
         aria-hidden="true"
       >
         <path
@@ -111,7 +114,7 @@ function CategorySilhouette({
     return (
       <svg
         viewBox="0 0 160 120"
-        className="h-28 w-36 drop-shadow-md transition-colors duration-200"
+        className={`${sizeClassName} drop-shadow-md transition-colors duration-200`}
         aria-hidden="true"
       >
         <path
@@ -166,7 +169,7 @@ function CategorySilhouette({
     return (
       <svg
         viewBox="0 0 160 120"
-        className="h-28 w-36 drop-shadow-md transition-colors duration-200"
+        className={`${sizeClassName} drop-shadow-md transition-colors duration-200`}
         aria-hidden="true"
       >
         <rect
@@ -198,7 +201,7 @@ function CategorySilhouette({
     return (
       <svg
         viewBox="0 0 160 120"
-        className="h-28 w-36 drop-shadow-md transition-colors duration-200"
+        className={`${sizeClassName} drop-shadow-md transition-colors duration-200`}
         aria-hidden="true"
       >
         <path
@@ -233,7 +236,7 @@ function CategorySilhouette({
     return (
       <svg
         viewBox="0 0 160 120"
-        className="h-28 w-36 drop-shadow-md transition-colors duration-200"
+        className={`${sizeClassName} drop-shadow-md transition-colors duration-200`}
         aria-hidden="true"
       >
         <path
@@ -268,7 +271,7 @@ function CategorySilhouette({
     return (
       <svg
         viewBox="0 0 160 120"
-        className="h-28 w-36 drop-shadow-md transition-colors duration-200"
+        className={`${sizeClassName} drop-shadow-md transition-colors duration-200`}
         aria-hidden="true"
       >
         <rect
@@ -310,7 +313,7 @@ function CategorySilhouette({
   return (
     <svg
       viewBox="0 0 160 120"
-      className="h-28 w-36 drop-shadow-md transition-colors duration-200"
+      className={`${sizeClassName} drop-shadow-md transition-colors duration-200`}
       aria-hidden="true"
     >
       <rect
@@ -347,6 +350,7 @@ export function ProductFamilyVisual({
   activeColorHex,
   activeColorName,
   printPlacementLabel,
+  compact = false,
 }: ProductFamilyVisualProps) {
   const effectiveHex =
     activeColorHex && /^#[0-9A-Fa-f]{6}$/.test(activeColorHex)
@@ -354,6 +358,26 @@ export function ProductFamilyVisual({
       : activeColorName
         ? resolveSwatchHex(activeColorName, null)
         : '#334155';
+
+  if (compact) {
+    return (
+      <div className="flex h-full w-full items-center justify-center bg-[radial-gradient(circle_at_center,_rgba(30,41,59,0.75)_0%,_rgba(2,6,23,0.96)_100%)] p-1.5">
+        {previewImageUrl ? (
+          <img
+            src={previewImageUrl}
+            alt={title}
+            className="h-full w-full object-contain"
+          />
+        ) : (
+          <CategorySilhouette
+            category={category}
+            fillHex={effectiveHex}
+            sizeClassName="h-10 w-10"
+          />
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="relative flex h-44 w-full flex-col items-center justify-center overflow-hidden border-b border-slate-800/80 bg-[radial-gradient(circle_at_center,_rgba(30,41,59,0.75)_0%,_rgba(2,6,23,0.96)_100%)] px-3 py-8">

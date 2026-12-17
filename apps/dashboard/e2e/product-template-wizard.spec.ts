@@ -125,18 +125,20 @@ test.describe('Cilqe Product Template 5-Step Wizard & Print-Spec Auto-Parsing E2
 
     const darkPhoto1 = buildSolidPng(600, 30, 41, 59);
     const darkPhoto2 = buildSolidPng(600, 51, 65, 85);
+    const initialFrontPhotos = await page.getByTestId('reference-photo-card').count();
     await page.getByTestId('reference-photo-file-input').setInputFiles([
       { name: 'front-model.png', mimeType: 'image/png', buffer: darkPhoto1 },
       { name: 'front-flatlay.png', mimeType: 'image/png', buffer: darkPhoto2 },
     ]);
-    await expect(page.getByTestId('reference-photo-card')).toHaveCount(2);
+    await expect(page.getByTestId('reference-photo-card')).toHaveCount(initialFrontPhotos + 2);
 
     // Switch to Back supplier tab & upload a back reference photo
     await page.getByTestId('placement-tab-back').click();
+    const initialBackPhotos = await page.getByTestId('reference-photo-card').count();
     await page.getByTestId('reference-photo-file-input').setInputFiles([
       { name: 'back-flatlay.png', mimeType: 'image/png', buffer: darkPhoto1 },
     ]);
-    await expect(page.getByTestId('reference-photo-card')).toHaveCount(1);
+    await expect(page.getByTestId('reference-photo-card')).toHaveCount(initialBackPhotos + 1);
 
     // Switch back to Front and upload two print guides (PDF + image)
     await page.getByTestId('placement-tab-default').click();
@@ -290,9 +292,55 @@ test.describe('Cilqe Product Template 5-Step Wizard & Print-Spec Auto-Parsing E2
     });
     await expect(page.getByText(/Uploaded artwork "e2e-patterned-art"/)).toBeVisible();
 
-    await page.getByTestId('mockup-color-chip-woodland-camo').click();
-    await page.getByTestId('mockup-color-chip-white-black').click();
+    await page.getByRole('button', { name: 'Select All Colors' }).click();
     await page.getByTestId('generate-guided-mockup-btn').click();
     await expect(page.getByTestId('guided-mockup-preview-img')).toHaveCount(2);
+  });
+
+  test('selects a blank by Supplier Product ID with auto-family expansion and legacy UUID guidance', async ({
+    page,
+  }) => {
+    await page.goto('/login');
+    await page.getByLabel('Email').fill('operator@cilqe.local');
+    await page.getByLabel('Password').fill('cilqe-operator-dev');
+    await page.getByRole('button', { name: 'Sign In' }).click();
+    await expect(page).toHaveURL(/\/$/);
+
+    await page.goto('/product-templates/new');
+    await expect(page.getByTestId('wizard-next-btn')).toBeDisabled();
+
+    await page.getByTestId('step1-mode-by-id').click();
+    await expect(page.getByTestId('step1-by-id-panel')).toBeVisible();
+
+    // Pasting a Gelato Store Template UUID shows inline ADR 0006 guidance
+    await page
+      .getByTestId('supplier-product-id-input')
+      .fill('c8f2b1a0-4e3d-4a9b-8c2e-1a2b3c4d5e6f');
+    await page.getByTestId('resolve-product-id-btn').click();
+    await expect(page.getByTestId('supplier-id-guidance')).toContainText('Template UUID');
+
+    // Pasting a Gelato productUid auto-selects the full sibling family
+    await page
+      .getByTestId('supplier-product-id-input')
+      .fill(
+        'apparel_product_gca_t-shirt_gsc_longsleeve-crew_gcu_unisex_gqa_organic_gsi_xxs_gco_black_gpr_4-0_stanley-stella_sttu200',
+      );
+    await page.getByTestId('resolve-product-id-btn').click();
+
+    await expect(page.getByTestId('selected-supplier-summary')).toBeVisible();
+    await expect(page.getByTestId('resolved-product-banner')).toContainText(
+      'Auto-selected full sibling family (3 active SKUs)',
+    );
+    await expect(page.getByTestId('wizard-next-btn')).toBeEnabled();
+
+    // Toggle to matched color only, then back to full family
+    await page.getByTestId('resolved-scope-color').click();
+    await expect(page.getByTestId('selected-supplier-summary')).toContainText(
+      '2 of 3 variant SKU(s) selected',
+    );
+    await page.getByTestId('resolved-scope-all').click();
+    await expect(page.getByTestId('selected-supplier-summary')).toContainText(
+      '3 of 3 variant SKU(s) selected',
+    );
   });
 });

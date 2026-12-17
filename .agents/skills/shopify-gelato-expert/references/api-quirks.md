@@ -12,6 +12,7 @@
   - `dimensions` values on `GET /v3/products/{productUid}` and `products:search` are string-typed (`{ value, measureUnit }`) and mix physical sizes with metadata (`Color HEX Code` vs `Colorhexcodetmpnew`, `Primary fabric type` vs `Primaryfabrictype`, `GSM` vs `Gsm`, `-1` sentinel when unknown).
   - **Cloudflare User-Agent Gate:** Cloudflare rejects bare scripted HTTP clients with `403 Error 1010 (browser_signature_banned)`. Always include a standard `User-Agent` header (e.g., `cilqe-automation/0.1`) on Gelato `fetch` calls.
   - **Raw Products vs. Store Templates Downstream:** `POST /v1/stores/{storeId}/products:create-from-template` requires a Gelato Template ID and cannot use raw `productUid`s directly; raw-originated products publish via Shopify Admin GraphQL and fulfill via `POST https://order.gelatoapis.com/v4/orders` using `productUid`.
+  - **Single-SKU UID Resolution & Embroidery/Sleeve `GarmentPrint` Codes:** `GET /v3/products/{productUid}` returns one color+size SKU, so family selection requires partitioning its `attributes` and expanding siblings via `products:search` (falling back to the single SKU if unindexed). `GarmentPrint` uses tokens like `chstc_emb` (Center Chest Embroidery), `chstl_emb` (Left Chest Embroidery), `chstr_emb` (Right Chest Embroidery), `chstlg_emb` (Large Chest Embroidery), `shslr` / `shsll` (Right / Left Short Sleeve), and `bk` (Back).
 - **Test/Sandbox Safety:** Never issue live print orders unless `PROVIDER_MODE=live` and `DRY_RUN_PUBLISH=false`.
 
 ## Shopify

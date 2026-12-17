@@ -120,6 +120,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/providers/{provider}/products/resolve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Resolve a supplier product UID and expand its sibling product family live */
+        post: operations["resolveProviderProduct"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/providers/{provider}/prices": {
         parameters: {
             query?: never;
@@ -348,6 +365,16 @@ export interface components {
             catalogUid: string;
             familyKey: string;
             zones: components["schemas"]["SupplierPrintZoneDto"][];
+        };
+        ResolveSupplierProductRequest: {
+            productUid: string;
+            catalogUid?: string;
+        };
+        ResolveSupplierProductResponseDto: {
+            matchedProductUid: string;
+            catalogUid: string;
+            fallbackSingleVariant: boolean;
+            family: components["schemas"]["CatalogFamilyVariantsResponseDto"];
         };
     };
     responses: never;
@@ -663,6 +690,68 @@ export interface operations {
             };
             /** @description Catalog or family not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    resolveProviderProduct: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: components["schemas"]["ProviderId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolveSupplierProductRequest"];
+            };
+        };
+        responses: {
+            /** @description Resolved supplier product and its family variants */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResolveSupplierProductResponseDto"];
+                };
+            };
+            /** @description Validation error */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Supplier product not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Upstream provider error */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

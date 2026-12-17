@@ -12,6 +12,8 @@ import type {
   ProviderCatalogDetailDto,
   ProviderCatalogSummaryDto,
   ProviderId,
+  ResolveSupplierProductRequest,
+  ResolveSupplierProductResponseDto,
 } from '@cilqe/generated-types';
 
 export class ProviderAdapterError extends Error {
@@ -55,6 +57,9 @@ export interface ProviderCatalogAdapter {
     catalogUid: string,
     request: CatalogFamilyPrintZonesRequest,
   ): Promise<CatalogFamilyPrintZonesResponseDto>;
+  resolveProductByUid(
+    request: ResolveSupplierProductRequest,
+  ): Promise<ResolveSupplierProductResponseDto>;
   fetchVariantPrices(
     request: CatalogVariantPricesRequest,
   ): Promise<CatalogVariantPricesResponseDto>;

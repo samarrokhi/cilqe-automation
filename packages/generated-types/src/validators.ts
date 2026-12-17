@@ -7,6 +7,7 @@ import type {
   HydrateCatalogFamiliesRequest,
   CatalogFamilyVariantsRequest,
   CatalogFamilyPrintZonesRequest,
+  ResolveSupplierProductRequest,
   CatalogVariantPricesRequest,
   ResolvePrintProfilesRequest,
   UpdateStudioBlankCalibrationRequest,
@@ -4970,6 +4971,49 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
           }
         }
       }
+    },
+    "ResolveSupplierProductRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "productUid"
+      ],
+      "properties": {
+        "productUid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "catalogUid": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "ResolveSupplierProductResponseDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "matchedProductUid",
+        "catalogUid",
+        "fallbackSingleVariant",
+        "family"
+      ],
+      "properties": {
+        "matchedProductUid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "catalogUid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fallbackSingleVariant": {
+          "type": "boolean"
+        },
+        "family": {
+          "$ref": "#/definitions/CatalogFamilyVariantsResponseDto"
+        }
+      }
     }
   }
 } as const;
@@ -5002,6 +5046,7 @@ export const validateCatalogSearchRequest = makeValidator<CatalogSearchRequest>(
 export const validateHydrateCatalogFamiliesRequest = makeValidator<HydrateCatalogFamiliesRequest>('domain-primitives.json', 'HydrateCatalogFamiliesRequest');
 export const validateCatalogFamilyVariantsRequest = makeValidator<CatalogFamilyVariantsRequest>('domain-primitives.json', 'CatalogFamilyVariantsRequest');
 export const validateCatalogFamilyPrintZonesRequest = makeValidator<CatalogFamilyPrintZonesRequest>('domain-primitives.json', 'CatalogFamilyPrintZonesRequest');
+export const validateResolveSupplierProductRequest = makeValidator<ResolveSupplierProductRequest>('domain-primitives.json', 'ResolveSupplierProductRequest');
 export const validateCatalogVariantPricesRequest = makeValidator<CatalogVariantPricesRequest>('domain-primitives.json', 'CatalogVariantPricesRequest');
 export const validateResolvePrintProfilesRequest = makeValidator<ResolvePrintProfilesRequest>('domain-primitives.json', 'ResolvePrintProfilesRequest');
 export const validateUpdateStudioBlankCalibrationRequest = makeValidator<UpdateStudioBlankCalibrationRequest>('domain-primitives.json', 'UpdateStudioBlankCalibrationRequest');
