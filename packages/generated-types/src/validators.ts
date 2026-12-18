@@ -1665,6 +1665,64 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
         }
       }
     },
+    "CatalogSearchGroupBy": {
+      "type": "string",
+      "enum": [
+        "print_config",
+        "physical_blank"
+      ]
+    },
+    "CatalogPrintTechnique": {
+      "type": "string",
+      "enum": [
+        "dtg",
+        "embroidery",
+        "all"
+      ]
+    },
+    "CatalogSearchSortBy": {
+      "type": "string",
+      "enum": [
+        "default",
+        "brand_asc",
+        "most_colors",
+        "most_variants"
+      ]
+    },
+    "CatalogPrintConfigOptionDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "familyKey",
+        "printCode",
+        "label",
+        "isEmbroidery",
+        "familyAttributes"
+      ],
+      "properties": {
+        "familyKey": {
+          "type": "string",
+          "minLength": 1
+        },
+        "printCode": {
+          "type": "string",
+          "minLength": 1
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1
+        },
+        "isEmbroidery": {
+          "type": "boolean"
+        },
+        "familyAttributes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
     "CatalogSearchRequest": {
       "type": "object",
       "additionalProperties": false,
@@ -1678,6 +1736,19 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
               "minLength": 1
             }
           }
+        },
+        "groupBy": {
+          "$ref": "#/definitions/CatalogSearchGroupBy"
+        },
+        "printTechnique": {
+          "$ref": "#/definitions/CatalogPrintTechnique"
+        },
+        "search": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "sortBy": {
+          "$ref": "#/definitions/CatalogSearchSortBy"
         },
         "limit": {
           "type": "integer",
@@ -2308,6 +2379,12 @@ const DOMAIN_PRIMITIVES_SCHEMA = {
           "type": "array",
           "items": {
             "$ref": "#/definitions/CatalogVariantDetailDto"
+          }
+        },
+        "availablePrintConfigs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/CatalogPrintConfigOptionDto"
           }
         }
       }

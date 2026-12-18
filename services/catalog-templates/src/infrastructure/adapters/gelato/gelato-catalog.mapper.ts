@@ -4,6 +4,7 @@ import type {
   CatalogColorOptionDto,
   CatalogFamilyBasePriceDto,
   CatalogFamilyVariantsResponseDto,
+  CatalogPrintConfigOptionDto,
   CatalogProductDimensionDto,
   CatalogSearchFamilyPreviewDto,
   CatalogSearchPreviewItemDto,
@@ -273,6 +274,7 @@ export function formatPrintPlacementLabel(code?: string | null): string | null {
     slv: 'Sleeve',
     inlbl: 'Inner Label',
     outlbl: 'Outer Label',
+    bcklbl: 'Back Label',
     pocket: 'Pocket',
     hood: 'Hood',
     bk: 'Back',
@@ -1073,7 +1075,11 @@ export function extractPlacementsFromGelatoCode(rawCode: string): PrintPlacement
   if (parts.includes('inlbl') || /\binner[\s_-]*label\b/.test(normalized)) {
     found.add('neck_inner');
   }
-  if (parts.includes('outlbl') || /\bouter[\s_-]*label\b/.test(normalized)) {
+  if (
+    parts.includes('outlbl') ||
+    parts.includes('bcklbl') ||
+    /\b(outer|back)[\s_-]*label\b/.test(normalized)
+  ) {
     found.add('neck_outer');
   }
   if (found.size === 0) {
@@ -1174,4 +1180,217 @@ export function mapGelatoPrintZonesFromCodes(input: {
   }
 
   return zones;
+}
+
+export function isEmbroideryGarmentPrint(
+  code?: string | null,
+  label?: string | null,
+): boolean {
+  const joined = `${code ?? ''} ${label ?? ''}`.toLowerCase();
+  return /\bemb\b|_emb|embroidery|chst[a-z]*\b/.test(joined);
+}
+
+export function rankPrintCode(code?: string | null): number {
+  const normalized = (code ?? '').trim().toLowerCase();
+  if (!normalized) return 5;
+  if (isEmbroideryGarmentPrint(normalized)) {
+    if (normalized === 'chstc_emb') return 10;
+    if (normalized === 'chstl_emb') return 11;
+    return 12;
+  }
+  if (normalized === '4-0' || normalized === '4-0-0' || normalized === '1-0') return 0;
+  if (normalized === '4-4' || normalized === '4-1' || normalized === '1-4') return 1;
+  if (normalized === '0-4' || normalized === '0-1') return 2;
+  if (!normalized.includes('_')) return 3;
+  return 4;
+}
+
+export function stripPrintAttributes(
+  familyAttributes: Record<string, string>,
+): Record<string, string> {
+  const base: Record<string, string> = {};
+  for (const key of Object.keys(familyAttributes).sort()) {
+    if (key === 'GarmentPrint' || key === 'ColorType') continue;
+    const val = familyAttributes[key];
+    if (val !== undefined && val !== '') {
+      base[key] = val;
+    }
+  }
+  return base;
+}
+
+export function buildPhysicalBlankKey(
+  catalogUid: string,
+  familyAttributes: Record<string, string>,
+): string {
+  const baseAttrs = stripPrintAttributes(familyAttributes);
+  return `${catalogUid}::${computeCanonicalSha256({ catalogUid, familyAttributes: baseAttrs }).slice(0, 12)}`;
+}
+
+export function buildPrintConfigOptions(
+  catalogUid: string,
+  basePhysicalAttributes: Record<string, string>,
+  printCodes: readonly string[],
+  printAttrKey: 'GarmentPrint' | 'ColorType' = 'GarmentPrint',
+): CatalogPrintConfigOptionDto[] {
+  const cleanBase = stripPrintAttributes(basePhysicalAttributes);
+  const uniqueCodes = new Set<string>();
+  for (const raw of printCodes) {
+    const trimmed = raw.trim();
+    if (trimmed && !isPlaceholderNone(trimmed)) {
+      uniqueCodes.add(trimmed);
+    }
+  }
+
+  const options: CatalogPrintConfigOptionDto[] = [];
+  for (const code of uniqueCodes) {
+    const nextAttrs = {
+      ...cleanBase,
+      [printAttrKey]: code,
+    };
+    const familyKey = buildExternalFamilyKey(catalogUid, nextAttrs);
+    const label = formatPrintPlacementLabel(code) ?? humanizeToken(code);
+    options.push({
+      familyKey,
+      printCode: code,
+      label,
+      isEmbroidery: isEmbroideryGarmentPrint(code, label),
+      familyAttributes: nextAttrs,
+    });
+  }
+
+  return options.sort((a, b) => {
+    const rankDiff = rankPrintCode(a.printCode) - rankPrintCode(b.printCode);
+    if (rankDiff !== 0) return rankDiff;
+    return a.label.localeCompare(b.label);
+  });
+}
+
+export function materializeHydratedPhysicalBlankPreviews(input: {
+  catalogUid: string;
+  products: readonly GelatoRawProductPayload[];
+  attributeHits?: Record<string, Record<string, number>>;
+  preferredPrintCode?: string;
+  exactFromHits?: boolean;
+}): CatalogSearchFamilyPreviewDto[] {
+  const orderedGroups: MutableFamilyGroup[] = [];
+  const groupsByKey = new Map<string, MutableFamilyGroup>();
+  mergeGelatoProductsIntoFamilyIndex(
+    input.catalogUid,
+    input.products,
+    orderedGroups,
+    groupsByKey,
+  );
+  if (orderedGroups.length === 0) return [];
+
+  const buckets = new Map<
+    string,
+    {
+      families: MutableFamilyGroup[];
+      colorOptionsMap: Map<string, CatalogColorOptionDto>;
+      sizes: Set<string>;
+      colorSwatches: Set<string>;
+      sampleProductUids: string[];
+      fabricSummary: string | null;
+    }
+  >();
+
+  for (const fam of orderedGroups) {
+    const physKey = buildPhysicalBlankKey(input.catalogUid, fam.familyAttributes);
+    let bucket = buckets.get(physKey);
+    if (!bucket) {
+      bucket = {
+        families: [],
+        colorOptionsMap: new Map(),
+        sizes: new Set(),
+        colorSwatches: new Set(),
+        sampleProductUids: [],
+        fabricSummary: fam.fabricSummary,
+      };
+      buckets.set(physKey, bucket);
+    }
+    bucket.families.push(fam);
+    for (const [, opt] of fam.colorOptionsMap.entries()) {
+      mergeColorOption(bucket.colorOptionsMap, opt.name, opt.hex);
+    }
+    for (const sz of fam.sizes) bucket.sizes.add(sz);
+    for (const hex of fam.colorSwatches) {
+      if (bucket.colorSwatches.size < 12) bucket.colorSwatches.add(hex);
+    }
+    for (const uid of fam.sampleProductUids) {
+      if (bucket.sampleProductUids.length < 5 && !bucket.sampleProductUids.includes(uid)) {
+        bucket.sampleProductUids.push(uid);
+      }
+    }
+    if (!bucket.fabricSummary && fam.fabricSummary) {
+      bucket.fabricSummary = fam.fabricSummary;
+    }
+  }
+
+  const hits = input.attributeHits ?? {};
+  const canApplyHits = Boolean(input.exactFromHits) && buckets.size === 1;
+  const preferredLower = input.preferredPrintCode?.trim().toLowerCase();
+
+  const previews: CatalogSearchFamilyPreviewDto[] = [];
+  for (const bucket of buckets.values()) {
+    const sorted = [...bucket.families].sort((a, b) => {
+      const codeA = (a.familyAttributes.GarmentPrint ?? a.familyAttributes.ColorType ?? '').trim();
+      const codeB = (b.familyAttributes.GarmentPrint ?? b.familyAttributes.ColorType ?? '').trim();
+      if (preferredLower) {
+        const aPref = codeA.toLowerCase() === preferredLower ? 0 : 1;
+        const bPref = codeB.toLowerCase() === preferredLower ? 0 : 1;
+        if (aPref !== bPref) return aPref - bPref;
+      }
+      const rankDiff = rankPrintCode(codeA) - rankPrintCode(codeB);
+      if (rankDiff !== 0) return rankDiff;
+      return b.variantCount - a.variantCount;
+    });
+
+    const primary = materializeFamilyPreview(sorted[0]!);
+    let variantCount = primary.variantCount;
+    let isExactSummary = Boolean(input.exactFromHits);
+
+    if (canApplyHits) {
+      const activatedHits = hits.ProductStatus?.activated;
+      if (typeof activatedHits === 'number' && activatedHits > 0) {
+        variantCount = activatedHits;
+      }
+      for (const colorKey of COLOR_ATTRIBUTE_KEYS) {
+        const hitMap = hits[colorKey];
+        if (!hitMap) continue;
+        for (const [rawVal, count] of Object.entries(hitMap)) {
+          if (count > 0 && !isPlaceholderNone(rawVal)) {
+            mergeColorOption(bucket.colorOptionsMap, humanizeToken(rawVal), null);
+          }
+        }
+      }
+      for (const sizeKey of SIZE_ATTRIBUTE_KEYS) {
+        const hitMap = hits[sizeKey];
+        if (!hitMap) continue;
+        for (const [rawVal, count] of Object.entries(hitMap)) {
+          if (count > 0) {
+            const formatted = extractSizeLabel({ [sizeKey]: rawVal });
+            if (formatted) bucket.sizes.add(formatted);
+          }
+        }
+      }
+      isExactSummary = true;
+    }
+
+    previews.push({
+      ...primary,
+      variantCount,
+      isExactSummary,
+      fabricSummary: bucket.fabricSummary ?? primary.fabricSummary,
+      colorOptions: [...bucket.colorOptionsMap.values()],
+      sizeOptions: sortSizes(bucket.sizes),
+      colorSwatches: [...bucket.colorSwatches],
+      sampleProductUids:
+        bucket.sampleProductUids.length > 0
+          ? bucket.sampleProductUids
+          : primary.sampleProductUids,
+    });
+  }
+
+  return previews;
 }

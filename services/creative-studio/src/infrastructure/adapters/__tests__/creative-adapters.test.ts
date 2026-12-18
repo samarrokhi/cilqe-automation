@@ -1040,4 +1040,214 @@ describe('creative-studio Imaging & Gemini Adapters', () => {
     expect(opaqueMeta.height).toBe(600);
     expect(opaqueMeta.hasAlpha).toBe(false);
   });
+
+  it('preserves face, hair, shorts, and studio wall on portrait on-model photos while recoloring only the garment without dark rim halos', async () => {
+    const W = 918;
+    const H = 1149;
+
+    const buildPortraitModelJpeg = async (withMidriffGap: boolean): Promise<Buffer> => {
+      const raw = Buffer.alloc(W * H * 3);
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          const i = (y * W + x) * 3;
+          let r = 232;
+          let g = 231;
+          let b = 226;
+
+          // Hair halo extending down to touch both shirt shoulders (closing loop around face/neck)
+          if (Math.hypot((x - 459) / 135, (y - 190) / 165) <= 1) {
+            r = 56;
+            g = 42;
+            b = 34;
+          }
+          // Face, neck, and optional exposed midriff skin
+          const inFaceOrNeck =
+            Math.hypot((x - 459) / 62, (y - 155) / 82) <= 1 ||
+            (x >= 425 && x <= 493 && y >= 225 && y <= 320);
+          const inMidriff = withMidriffGap && x >= 324 && x <= 594 && y >= 666 && y <= 692;
+          if (inFaceOrNeck || inMidriff) {
+            r = 214;
+            g = 166;
+            b = 132;
+          }
+          // Arms below sleeves
+          if (((x >= 260 && x <= 320) || (x >= 598 && x <= 658)) && y >= 490 && y <= 760) {
+            r = 214;
+            g = 166;
+            b = 132;
+          }
+          // Dark charcoal shorts below cropped shirt hem
+          const shortsTop = withMidriffGap ? 693 : 666;
+          if (x >= 322 && x <= 596 && y >= shortsTop && y <= 1120) {
+            r = 48;
+            g = 50;
+            b = 54;
+          }
+          // Black cropped t-shirt torso & sleeves
+          const inTorso = x >= 320 && x <= 598 && y >= 310 && y <= 665;
+          const inLeftSleeve = x >= 245 && x < 320 && y >= 325 && y <= 490;
+          const inRightSleeve = x > 598 && x <= 673 && y >= 325 && y <= 490;
+          if (inTorso || inLeftSleeve || inRightSleeve) {
+            const fold = Math.round(4 * Math.sin(y / 35));
+            const inSideSeamShadow =
+              y >= 490 && y <= 660 && ((x >= 320 && x <= 327) || (x >= 591 && x <= 598));
+            if (inSideSeamShadow) {
+              r = 14;
+              g = 15;
+              b = 16;
+            } else {
+              r = 30 + fold;
+              g = 32 + fold;
+              b = 34 + fold;
+            }
+          } else if (x === 244 && y >= 325 && y <= 490) {
+            // 1px optical antialiasing transition between wall (#E8E7E2) and black sleeve
+            r = 131;
+            g = 132;
+            b = 130;
+          }
+          // Overlapping dark curly hair locks hanging continuously down from upper hair onto shoulders
+          if (
+            Math.hypot((x - 350) / 18, (y - 318) / 30) <= 1 ||
+            Math.hypot((x - 568) / 18, (y - 318) / 30) <= 1
+          ) {
+            r = 42;
+            g = 30;
+            b = 24;
+          }
+
+          raw[i] = r;
+          raw[i + 1] = g;
+          raw[i + 2] = b;
+        }
+      }
+      return sharp(raw, { raw: { width: W, height: H, channels: 3 } })
+        .jpeg({ quality: 92 })
+        .toBuffer();
+    };
+
+    const { artPng } = await buildSampleBlankAndArt();
+    const adapter = new GeminiMockupAdapter({ mode: 'mock' });
+    const renderForPhoto = async (photoBytes: Buffer) =>
+      adapter.generateGuidedMockup({
+        category: 't-shirt',
+        view: 'front',
+        placement: 'default',
+        colorHex: '#D5D8DC',
+        colorName: 'Ash',
+        colorSlug: 'ash',
+        artworkBytes: artPng,
+        artworkMimeType: 'image/png',
+        referencePhotos: [
+          {
+            bytes: photoBytes,
+            mimeType: 'image/jpeg',
+            view: 'front',
+            label: 'Model Front',
+          },
+        ],
+        printGuides: [],
+        visualCalibration: {
+          referencePhotoId: 'ref-model',
+          region: {
+            xNorm: 0.4,
+            yNorm: 0.35,
+            widthNorm: 0.21,
+            heightNorm: 0.27,
+            anchorMode: 'TOP_CENTER',
+          },
+          updatedAt: '2026-12-17T00:00:00.000Z',
+        },
+      });
+
+    // Case A: cropped shirt with exposed midriff + antialiased sleeve transition
+    const midriffOut = await renderForPhoto(await buildPortraitModelJpeg(true));
+    expect(midriffOut.widthPx).toBe(2000);
+    expect(midriffOut.heightPx).toBe(2000);
+
+    const { data: outRaw } = await sharp(midriffOut.bytes)
+      .toColorspace('srgb')
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+
+    const fitScale = 2000 / H;
+    const fitW = Math.round(W * fitScale);
+    const offX = Math.floor((2000 - fitW) / 2);
+
+    const sampleAt = (buf: Buffer, cx: number, cy: number): [number, number, number] => {
+      const idx = (Math.round(cy) * 2000 + Math.round(cx)) * 3;
+      return [buf[idx]!, buf[idx + 1]!, buf[idx + 2]!];
+    };
+
+    // 1. Left pillarbox & wall remain untouched (#E8E7E2)
+    const [padR, padG, padB] = sampleAt(outRaw, 40, 1000);
+    expect(Math.abs(padR - 232)).toBeLessThan(20);
+    expect(Math.abs(padG - 231)).toBeLessThan(20);
+    expect(Math.abs(padB - 226)).toBeLessThan(20);
+
+    // 2. Face, neck, and exposed midriff keep warm skin tone
+    const [faceR, faceG, faceB] = sampleAt(outRaw, offX + 459 * fitScale, 155 * fitScale);
+    expect(faceR).toBeGreaterThan(175);
+    expect(faceR - faceB).toBeGreaterThan(40);
+    expect(faceG).toBeGreaterThan(faceB);
+    const [neckR, , neckB] = sampleAt(outRaw, offX + 459 * fitScale, 265 * fitScale);
+    expect(neckR).toBeGreaterThan(175);
+    expect(neckR - neckB).toBeGreaterThan(40);
+    const [midR, , midB] = sampleAt(outRaw, offX + 459 * fitScale, 678 * fitScale);
+    expect(midR).toBeGreaterThan(165);
+    expect(midR - midB).toBeGreaterThan(35);
+
+    // 3. Bottom hem (3px above cropped edge) is cleanly recolored to Ash (no black hem bar)
+    const [hemR, hemG, hemB] = sampleAt(outRaw, offX + 459 * fitScale, 662 * fitScale);
+    expect(hemR).toBeGreaterThan(150);
+    expect(hemG).toBeGreaterThan(150);
+    expect(hemB).toBeGreaterThan(150);
+
+    // 4. Sleeve-to-wall edge shows NO dark rim halo across the entire transition
+    for (let sx = 240; sx <= 255; sx++) {
+      const [er, eg, eb] = sampleAt(outRaw, offX + sx * fitScale, 400 * fitScale);
+      expect(Math.min(er, eg, eb)).toBeGreaterThan(145);
+    }
+
+    // 5. Shoulder-hair curls keep dark hair tone (zero light confetti speckles)
+    const [leftCurlR] = sampleAt(outRaw, offX + 350 * fitScale, 332 * fitScale);
+    const [rightCurlR] = sampleAt(outRaw, offX + 568 * fitScale, 332 * fitScale);
+    expect(leftCurlR).toBeLessThan(100);
+    expect(rightCurlR).toBeLessThan(100);
+
+    // 6. Continuous smooth inner side seam without shadow-notch bites (y=500..655)
+    for (let sy = 500; sy <= 655; sy += 15) {
+      const [sr, sg, sb] = sampleAt(outRaw, offX + 324 * fitScale, sy * fitScale);
+      expect(Math.min(sr, sg, sb)).toBeGreaterThan(145);
+    }
+
+    // 7. Clean crewneck collar corners next to neck
+    const [lCollarR, lCollarG, lCollarB] = sampleAt(outRaw, offX + 412 * fitScale, 316 * fitScale);
+    const [rCollarR, rCollarG, rCollarB] = sampleAt(outRaw, offX + 506 * fitScale, 316 * fitScale);
+    expect(Math.min(lCollarR, lCollarG, lCollarB)).toBeGreaterThan(145);
+    expect(Math.min(rCollarR, rCollarG, rCollarB)).toBeGreaterThan(145);
+
+    // 8. Shorts stay dark
+    const [shortsR, shortsG, shortsB] = sampleAt(outRaw, offX + 459 * fitScale, 800 * fitScale);
+    expect(shortsR).toBeLessThan(95);
+    expect(shortsG).toBeLessThan(95);
+    expect(shortsB).toBeLessThan(95);
+
+    // Case B: dark charcoal shorts touching cropped hem directly (no midriff gap) still stay dark
+    const touchingOut = await renderForPhoto(await buildPortraitModelJpeg(false));
+    const { data: touchingRaw } = await sharp(touchingOut.bytes)
+      .toColorspace('srgb')
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const [tShortsR, tShortsG, tShortsB] = sampleAt(
+      touchingRaw,
+      offX + 459 * fitScale,
+      800 * fitScale,
+    );
+    expect(tShortsR).toBeLessThan(95);
+    expect(tShortsG).toBeLessThan(95);
+    expect(tShortsB).toBeLessThan(95);
+  });
 });

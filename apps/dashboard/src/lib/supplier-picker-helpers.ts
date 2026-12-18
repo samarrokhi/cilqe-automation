@@ -1,5 +1,6 @@
 import type {
   BlankCategory,
+  CatalogPrintConfigOptionDto,
   CatalogSearchFamilyPreviewDto,
 } from '@cilqe/generated-types';
 
@@ -91,7 +92,7 @@ export interface PhysicalBlankGroup {
   readonly printOptions: readonly PhysicalBlankPrintOption[];
 }
 
-function formatBlankAttributeToken(raw?: string | null): string | null {
+export function formatBlankAttributeToken(raw?: string | null): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
   if (!trimmed || trimmed.toLowerCase() === 'none' || trimmed.toLowerCase() === 'null') {
@@ -115,10 +116,125 @@ function printOptionRank(opt: PhysicalBlankPrintOption): number {
   return 10;
 }
 
-function stripBrandPrefixFromTitle(title: string, brand: string | null): string {
+export function stripBrandPrefixFromTitle(title: string, brand: string | null): string {
   if (!brand) return title;
   const prefix = `${brand} · `;
   return title.startsWith(prefix) ? title.slice(prefix.length) : title;
+}
+
+export function extractPhysicalBlankKeyClient(
+  catalogUid: string,
+  familyAttributes: Readonly<Record<string, string>>,
+): string {
+  const baseEntries = Object.entries(familyAttributes)
+    .filter(([k]) => k !== 'GarmentPrint' && k !== 'ColorType')
+    .sort(([a], [b]) => a.localeCompare(b));
+  return `${catalogUid}::${JSON.stringify(baseEntries)}`;
+}
+
+export function formatSizeRangeClient(sizes: readonly string[]): string | null {
+  if (sizes.length === 0) return null;
+  const sorted = [...sizes].sort((a, b) => {
+    const ia = SIZE_ORDER.indexOf(a.replace(/[-_]+/g, ' ').trim().toUpperCase());
+    const ib = SIZE_ORDER.indexOf(b.replace(/[-_]+/g, ' ').trim().toUpperCase());
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+    return a.localeCompare(b, undefined, { numeric: true });
+  });
+  return sorted.length === 1 ? sorted[0]! : `${sorted[0]}–${sorted[sorted.length - 1]}`;
+}
+
+export function buildPaginationPages(
+  currentPage: number,
+  totalPages: number,
+): Array<number | 'ellipsis'> {
+  if (totalPages <= 1) return totalPages === 1 ? [1] : [];
+  if (totalPages <= 7) {
+    return Array.from({ length: totalPages }, (_, i) => i + 1);
+  }
+  const safePage = Math.max(1, Math.min(totalPages, currentPage));
+  const pages = new Set<number>([1, totalPages]);
+
+  if (safePage <= 3) {
+    pages.add(2);
+    pages.add(3);
+    pages.add(4);
+  } else if (safePage >= totalPages - 2) {
+    pages.add(totalPages - 1);
+    pages.add(totalPages - 2);
+    pages.add(totalPages - 3);
+  } else {
+    pages.add(safePage - 1);
+    pages.add(safePage);
+    pages.add(safePage + 1);
+  }
+
+  const sorted = [...pages].filter((p) => p >= 1 && p <= totalPages).sort((a, b) => a - b);
+  const out: Array<number | 'ellipsis'> = [];
+  for (let i = 0; i < sorted.length; i += 1) {
+    const p = sorted[i]!;
+    if (i > 0 && p - sorted[i - 1]! > 1) {
+      out.push('ellipsis');
+    }
+    out.push(p);
+  }
+  return out;
+}
+
+const PRIMARY_PRINT_CODE_ORDER = [
+  '4-0',
+  '4-0-0',
+  '1-0',
+  '4-4',
+  '4-1',
+  '1-4',
+  '0-4',
+  '0-1',
+  'chstc_emb',
+] as const;
+
+export function partitionPrintConfigs(
+  configs: readonly CatalogPrintConfigOptionDto[],
+  _activeFamilyKey?: string,
+): {
+  quickOptions: CatalogPrintConfigOptionDto[];
+  moreDtgOptions: CatalogPrintConfigOptionDto[];
+  moreEmbroideryOptions: CatalogPrintConfigOptionDto[];
+  moreOptions: CatalogPrintConfigOptionDto[];
+} {
+  if (configs.length <= 4) {
+    return {
+      quickOptions: [...configs],
+      moreDtgOptions: [],
+      moreEmbroideryOptions: [],
+      moreOptions: [],
+    };
+  }
+
+  const quickSet = new Set<string>();
+  for (const primaryCode of PRIMARY_PRINT_CODE_ORDER) {
+    const match = configs.find((c) => c.printCode.trim().toLowerCase() === primaryCode);
+    if (match && quickSet.size < 4) {
+      quickSet.add(match.familyKey);
+    }
+  }
+  for (const c of configs) {
+    if (quickSet.size >= 3) break;
+    quickSet.add(c.familyKey);
+  }
+
+  const quickOptions = configs.filter((c) => quickSet.has(c.familyKey));
+  const moreOptions = configs.filter((c) => !quickSet.has(c.familyKey));
+  const moreDtgOptions = moreOptions.filter((c) => !c.isEmbroidery);
+  const moreEmbroideryOptions = moreOptions.filter((c) => c.isEmbroidery);
+
+  return {
+    quickOptions,
+    moreDtgOptions,
+    moreEmbroideryOptions,
+    moreOptions,
+  };
 }
 
 /**

@@ -9,6 +9,8 @@ DEFINE SYSTEM Cilqe Automation AS cilqe-automation
             DEFINE LAYER Infrastructure Layer AS src/infrastructure
                 DEFINE COMPONENT Imaging ACL Adapter AS src/infrastructure/adapters/imaging
                 DEFINE COMPONENT Gemini ACL Adapter AS src/infrastructure/adapters/gemini
+                DEFINE COMPONENT OpenRouter ACL Adapter AS src/infrastructure/adapters/openrouter
+                DEFINE COMPONENT Vision Calibration ACL Adapter AS src/infrastructure/adapters/vision
                 DEFINE COMPONENT Storage ACL Adapter AS src/infrastructure/adapters/storage
                 DEFINE COMPONENT Creative Persistence AS src/infrastructure/persistence
             DEFINE LAYER Interfaces Layer AS src/interfaces
@@ -25,6 +27,8 @@ ASSERT(Interfaces Layer IS DEPENDENT ON Application Layer, Domain Layer)
 # Bounded context and ACL assertions
 ASSERT(Image processing via sharp is only CONTAINED within Imaging ACL Adapter, Gemini ACL Adapter)
 ASSERT(AI mockup generation via @google/genai is only CONTAINED within Gemini ACL Adapter)
+ASSERT(OpenRouter HTTP image relighting is only CONTAINED within OpenRouter ACL Adapter)
+ASSERT(External GPU vision calibration HTTP calls are only CONTAINED within Vision Calibration ACL Adapter)
 ASSERT(Object storage via @aws-sdk/client-s3 is only CONTAINED within Storage ACL Adapter)
 ASSERT(Temporal Interface IS DEPENDENT ON CilqeNS.Temporal Contracts Library)
 ASSERT(Creative Studio Service HAS NO DEPENDENCY ON other SERVICES)

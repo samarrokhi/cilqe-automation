@@ -3,7 +3,7 @@
 - **Status:** Approved
 - **Owner:** Creative / Merchandising / Platform
 - **Affected Bounded Contexts:** `creative-studio`, `merchandising`, `workflows`, `dashboard`
-- **Related ADRs:** [0009-guided-multimodal-ai-mockups](../../architecture/0009-guided-multimodal-ai-mockups.md), [0008-cilqe-product-template-wizard-and-print-spec-parsing](../../architecture/0008-cilqe-product-template-wizard-and-print-spec-parsing.md)
+- **Related ADRs:** [0009-guided-multimodal-ai-mockups](../../architecture/0009-guided-multimodal-ai-mockups.md), [0008-cilqe-product-template-wizard-and-print-spec-parsing](../../architecture/0008-cilqe-product-template-wizard-and-print-spec-parsing.md), [0013-openrouter-and-vision-apparel-pipeline](../../architecture/0013-openrouter-and-vision-apparel-pipeline.md)
 - **Auth Dependency:** [002-dashboard-auth](../002-dashboard-auth/spec.md) (`@cilqe/auth` JWT identity & RBAC)
 - **Beads Epic:** `cilqe-008`
 
@@ -50,8 +50,8 @@ All terms follow [glossary.md](../../domain/glossary.md) and invariants in [inva
 2. **Print Readiness (`INV-PRINT-01`):** Every declared `ProductTemplatePrintZone` must still declare positive `widthInches > 0`, `heightInches > 0`, and `minDpi >= 300`, plus at least one `referencePhotoIds` or `studioBlankBaseIds` entry before `CilqeProductTemplate` can transition to `ACTIVE`.
 3. **Content-Addressed Storage (`INV-CREATIVE-01`):** Reference photos are stored once under `reference-photos/${contentHash}.${ext}` using `putObjectIfAbsent`.
 4. **Provider Safety (`INV-SAFE-01`):**
-   - `PROVIDER_MODE=mock` performs deterministic local `sharp` compositing of the artwork onto the primary reference photo (proportional to `widthInches`/`heightInches`) and applies luminance-preserving foreground pixel recoloring when `colorHex` is supplied, with zero outbound API calls (`engine: 'GEMINI_MOCK'`).
-   - `PROVIDER_MODE=sandbox|live` requires `GEMINI_API_KEY` and calls `gemini-nano-banana-2.1` via `@google/genai` `ai.interactions.create` with reference photos, PDF/image print guides, placement notes, artwork, and (when `colorHex` is supplied) an attached `128x128` solid color swatch PNG + explicit `COLOR RECOLORING REQUIREMENT` prompt (`engine: 'GEMINI_MULTIMODAL'`).
+   - `CREATIVE_PROVIDER_MODE=mock` (or `PROVIDER_MODE=mock`) performs deterministic local `sharp` compositing of the artwork onto the primary reference photo (proportional to `widthInches`/`heightInches`) and applies luminance-preserving foreground pixel recoloring when `colorHex` is supplied, with zero outbound API calls (`engine: 'GEMINI_MOCK'`).
+   - `CREATIVE_PROVIDER_MODE=sandbox|live` uses `createAiMockupGenerator`: when `OPENROUTER_API_KEY` is configured (see Spec 012), `HybridAiMockupAdapter` + `OpenRouterRelightAdapter` routes all prompts (`STANDARD_2K`, `HERO_PRO`, blank synthesis, lifestyle scenes) to `google/gemini-3.1-flash-image` with native aspect-ratio preservation (`pickNearestAspectRatio`) and fold-aware DTG compositing; otherwise requires `GEMINI_API_KEY` and calls `@google/genai` `ai.interactions.create` (`engine: 'GEMINI_MULTIMODAL'`).
 5. **Idempotency (`INV-SAFE-02`):** `POST /v1/reference-photos` honors `Idempotency-Key` + SHA-256 `request_hash` (`201` created, `200` replay, `409` conflict).
 6. **RBAC (`INV-AUTH-01`):** `viewer` can `GET /v1/reference-photos*` and `GET /v1/print-specs*`; `operator`+ can upload/delete reference photos, parse print specs, run `POST /v1/mockups/guided-preview`, and submit mockup jobs.
 

@@ -70,7 +70,7 @@ import type { PrintSpecDocumentRepository } from '../../domain/ports/print-spec-
 import type { PrintSpecExtractorPort } from '../../domain/ports/print-spec-extractor.port.js';
 import type { ProductReferencePhotoRepository } from '../../domain/ports/product-reference-photo.repository.js';
 import type { StudioBlankBaseRepository } from '../../domain/ports/studio-blank-base.repository.js';
-import { GeminiMockupAdapter } from '../../infrastructure/adapters/gemini/gemini-mockup.adapter.js';
+import { createAiMockupGenerator } from '../../infrastructure/adapters/imaging/hybrid-ai-mockup.adapter.js';
 import { SharpBlankCalibratorAdapter } from '../../infrastructure/adapters/imaging/sharp-blank-calibrator.adapter.js';
 import { SharpCalibrationGridAdapter } from '../../infrastructure/adapters/imaging/sharp-calibration-grid.adapter.js';
 import { SharpImageProcessorAdapter } from '../../infrastructure/adapters/imaging/sharp-image-processor.adapter.js';
@@ -160,6 +160,7 @@ const VALID_PLACEMENTS = new Set<PrintPlacement>([
 export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance {
   const app = Fastify({ logger: false });
   const providerConfig = resolveProviderConfig();
+  const creativeProviderConfig = resolveProviderConfig(process.env, 'CREATIVE_PROVIDER_MODE');
 
   const artworkRepository =
     deps.artworkRepository ?? new InMemoryArtworkPackageRepository();
@@ -179,7 +180,7 @@ export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance
     deps.calibrationGridRenderer ?? new SharpCalibrationGridAdapter();
   const compositor = deps.compositor ?? new SharpMockupCompositorAdapter(objectStorage);
   const aiGenerator =
-    deps.aiGenerator ?? new GeminiMockupAdapter({ mode: providerConfig.mode });
+    deps.aiGenerator ?? createAiMockupGenerator({ mode: creativeProviderConfig.mode });
   const syntheticGuideRenderer = new SharpSyntheticGuideAdapter();
 
   const dispatcher =
@@ -234,7 +235,7 @@ export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance
     referencePhotoRepository,
     objectStorage,
     aiGenerator,
-    providerConfig.mode,
+    creativeProviderConfig.mode,
   );
   const generateGuidedPreview = new GenerateGuidedMockupPreviewUseCase(
     artworkRepository,
@@ -242,7 +243,7 @@ export function buildServer(deps: BuildCreativeServerDeps = {}): FastifyInstance
     printSpecRepository,
     objectStorage,
     aiGenerator,
-    providerConfig.mode,
+    creativeProviderConfig.mode,
     syntheticGuideRenderer,
   );
   const listStudioBases = new ListStudioBasesUseCase(studioBlankBaseRepository);

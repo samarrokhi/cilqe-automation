@@ -11,7 +11,7 @@ import type { ObjectStoragePort } from '../../domain/ports/object-storage.port.j
 import type { PrintSpecDocumentRepository } from '../../domain/ports/print-spec-document.repository.js';
 import type { ProductReferencePhotoRepository } from '../../domain/ports/product-reference-photo.repository.js';
 import type { StudioBlankBaseRepository } from '../../domain/ports/studio-blank-base.repository.js';
-import { GeminiMockupAdapter } from '../../infrastructure/adapters/gemini/gemini-mockup.adapter.js';
+import { createAiMockupGenerator } from '../../infrastructure/adapters/imaging/hybrid-ai-mockup.adapter.js';
 import { SharpMockupCompositorAdapter } from '../../infrastructure/adapters/imaging/sharp-mockup-compositor.adapter.js';
 import { InMemoryObjectStorageAdapter } from '../../infrastructure/adapters/storage/in-memory-object-storage.adapter.js';
 import { MinioObjectStorageAdapter } from '../../infrastructure/adapters/storage/minio-object-storage.adapter.js';
@@ -36,7 +36,7 @@ import { TemporalMockupDispatcher } from '../temporal/temporal-mockup.dispatcher
 import { buildServer } from './server.js';
 
 const logger = createLogger('creative-studio');
-const providerConfig = resolveProviderConfig();
+const creativeProviderConfig = resolveProviderConfig(process.env, 'CREATIVE_PROVIDER_MODE');
 const port = Number(process.env.PORT ?? 3004);
 const host = process.env.HOST ?? '0.0.0.0';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -99,7 +99,7 @@ async function start(): Promise<void> {
     : new InMemoryObjectStorageAdapter();
 
   const compositor = new SharpMockupCompositorAdapter(objectStorage);
-  const aiGenerator = new GeminiMockupAdapter({ mode: providerConfig.mode });
+  const aiGenerator = createAiMockupGenerator({ mode: creativeProviderConfig.mode });
 
   const dispatcher: MockupJobDispatcherPort = process.env.TEMPORAL_ADDRESS
     ? new TemporalMockupDispatcher({
@@ -134,7 +134,10 @@ async function start(): Promise<void> {
   });
 
   await app.listen({ port, host });
-  logger.info({ port, host, providerConfig }, 'creative-studio HTTP server listening');
+  logger.info(
+    { port, host, providerConfig: creativeProviderConfig },
+    'creative-studio HTTP server listening',
+  );
 }
 
 start().catch((err) => {

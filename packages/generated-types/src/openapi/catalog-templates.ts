@@ -188,10 +188,29 @@ export interface components {
             title: string;
             attributes: components["schemas"]["ProviderCatalogAttributeDto"][];
         };
+        /** @enum {string} */
+        CatalogSearchGroupBy: "print_config" | "physical_blank";
+        /** @enum {string} */
+        CatalogPrintTechnique: "dtg" | "embroidery" | "all";
+        /** @enum {string} */
+        CatalogSearchSortBy: "default" | "brand_asc" | "most_colors" | "most_variants";
+        CatalogPrintConfigOptionDto: {
+            familyKey: string;
+            printCode: string;
+            label: string;
+            isEmbroidery: boolean;
+            familyAttributes: {
+                [key: string]: string;
+            };
+        };
         CatalogSearchRequest: {
             attributeFilters?: {
                 [key: string]: string[];
             };
+            groupBy?: components["schemas"]["CatalogSearchGroupBy"];
+            printTechnique?: components["schemas"]["CatalogPrintTechnique"];
+            search?: string;
+            sortBy?: components["schemas"]["CatalogSearchSortBy"];
             limit?: number;
             offset?: number;
         };
@@ -322,6 +341,7 @@ export interface components {
             variantAxes: string[];
             totalVariants: number;
             variants: components["schemas"]["CatalogVariantDetailDto"][];
+            availablePrintConfigs?: components["schemas"]["CatalogPrintConfigOptionDto"][];
         };
         CatalogVariantPriceQuoteDto: {
             externalProductUid: string;

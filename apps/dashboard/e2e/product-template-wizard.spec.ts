@@ -78,8 +78,9 @@ test.describe('Cilqe Product Template 5-Step Wizard & Print-Spec Auto-Parsing E2
     await page.getByRole('link', { name: '+ New Product Template' }).click();
     await expect(page).toHaveURL(/\/product-templates\/new/);
 
-    // Step 1: Select supplier product family from embedded grid
+    // Step 1: Select supplier product family from compact physical-blank grid
     await expect(page.getByTestId('wizard-supplier-grid')).toBeVisible();
+    await expect(page.getByTestId('step1-results-count')).toContainText('Showing 1–2 of 2 blanks');
     const firstSupplierCard = page.getByTestId('wizard-supplier-card').first();
     await firstSupplierCard.click();
     await expect(page.getByTestId('step1-textile-buckets')).toBeVisible();

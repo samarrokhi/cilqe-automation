@@ -633,6 +633,7 @@ export function ProductTemplateWizardClient({
               brand={brand}
               printPlacementLabel={printPlacementLabel}
               fabricSummary={fabricSummary}
+              familyAttributes={familyAttributes}
               variants={variants}
               onSelectFamily={handleSelectFamily}
               onChangeVariants={setVariants}

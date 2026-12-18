@@ -433,6 +433,32 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ProviderCatalogAttributeDto'
+    CatalogSearchGroupBy:
+      type: string
+      enum: [print_config, physical_blank]
+    CatalogPrintTechnique:
+      type: string
+      enum: [dtg, embroidery, all]
+    CatalogSearchSortBy:
+      type: string
+      enum: [default, brand_asc, most_colors, most_variants]
+    CatalogPrintConfigOptionDto:
+      type: object
+      additionalProperties: false
+      required: [familyKey, printCode, label, isEmbroidery, familyAttributes]
+      properties:
+        familyKey:
+          type: string
+        printCode:
+          type: string
+        label:
+          type: string
+        isEmbroidery:
+          type: boolean
+        familyAttributes:
+          type: object
+          additionalProperties:
+            type: string
     CatalogSearchRequest:
       type: object
       additionalProperties: false
@@ -443,6 +469,14 @@ components:
             type: array
             items:
               type: string
+        groupBy:
+          $ref: '#/components/schemas/CatalogSearchGroupBy'
+        printTechnique:
+          $ref: '#/components/schemas/CatalogPrintTechnique'
+        search:
+          type: string
+        sortBy:
+          $ref: '#/components/schemas/CatalogSearchSortBy'
         limit:
           type: integer
         offset:
@@ -793,6 +827,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/CatalogVariantDetailDto'
+        availablePrintConfigs:
+          type: array
+          items:
+            $ref: '#/components/schemas/CatalogPrintConfigOptionDto'
     CatalogVariantPriceQuoteDto:
       type: object
       additionalProperties: false

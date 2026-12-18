@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
 import { getAnatomicalPlacementGuidance } from '@cilqe/domain-primitives';
 import type {
+  BlankCategory,
   ColorwayContrastSpecDto,
   GuidedOutputQuality,
   MockupScenePreset,
+  PrintZoneVisualCalibrationDto,
   TextilePattern,
 } from '@cilqe/generated-types';
 import { resolveProviderConfig, type ProviderMode } from '@cilqe/observability';
@@ -17,14 +19,17 @@ import type {
   SynthesizePatternedBlankPortInput,
 } from '../../../domain/ports/ai-mockup-generator.port.js';
 import type { RenderedImageResult } from '../../../domain/ports/mockup-compositor.port.js';
+import { pickNearestAspectRatio } from '../imaging/guided-dtg-compositor.js';
 import {
   type GuidedTextileMaps,
   RENDER_TARGET_SIZE_PX,
   STUDIO_BACKDROP_LINEAR_RGB,
+  STUDIO_BACKDROP_RGB,
   blendDtgInkPixelLinear,
   clampByte,
   computeGuidedTextileMaps,
   extractExteriorWhiteMask,
+  extractSeededGarmentMask,
   linearToSrgb,
   parseHexRgb,
   recolorCanvasLinear,
@@ -134,64 +139,216 @@ interface PreparedMockGarmentSurface {
   readonly targetLum: number;
 }
 
+function computeSceneEdgePadRgb(
+  fitPixels: Buffer,
+  fitW: number,
+  fitH: number,
+  offX: number,
+  offY: number,
+): readonly [number, number, number] {
+  const rs: number[] = [];
+  const gs: number[] = [];
+  const bs: number[] = [];
+  if (offX > 0) {
+    const stepY = Math.max(1, Math.floor(fitH / 40));
+    for (let y = 0; y < fitH; y += stepY) {
+      for (const x of [0, 2, fitW - 3, fitW - 1]) {
+        if (x < 0 || x >= fitW) continue;
+        const si = (y * fitW + x) * 4;
+        rs.push(fitPixels[si]!);
+        gs.push(fitPixels[si + 1]!);
+        bs.push(fitPixels[si + 2]!);
+      }
+    }
+  } else if (offY > 0) {
+    const stepX = Math.max(1, Math.floor(fitW / 40));
+    for (let x = 0; x < fitW; x += stepX) {
+      for (const y of [0, 2, fitH - 3, fitH - 1]) {
+        if (y < 0 || y >= fitH) continue;
+        const si = (y * fitW + x) * 4;
+        rs.push(fitPixels[si]!);
+        gs.push(fitPixels[si + 1]!);
+        bs.push(fitPixels[si + 2]!);
+      }
+    }
+  }
+  if (rs.length === 0) return STUDIO_BACKDROP_RGB;
+  rs.sort((a, b) => a - b);
+  gs.sort((a, b) => a - b);
+  bs.sort((a, b) => a - b);
+  const mid = Math.floor(rs.length / 2);
+  return [rs[mid]!, gs[mid]!, bs[mid]!];
+}
+
 async function prepareMockGarmentSurface(input: {
   readonly photoBytes: Uint8Array;
+  readonly category: BlankCategory;
   readonly skipRecolor: boolean;
   readonly colorHex?: string;
   readonly textilePattern?: TextilePattern;
   readonly patternSwatch?: GuidedPatternSwatchInput | null;
   readonly contrastSpec?: ColorwayContrastSpecDto;
+  readonly visualCalibration?: PrintZoneVisualCalibrationDto | null;
 }): Promise<PreparedMockGarmentSurface> {
   const canvasSize = RENDER_TARGET_SIZE_PX;
-  const rawResized = await sharp(Buffer.from(input.photoBytes))
+  const origMeta = await sharp(Buffer.from(input.photoBytes)).rotate().metadata();
+  const origW = Math.max(1, origMeta.width ?? canvasSize);
+  const origH = Math.max(1, origMeta.height ?? canvasSize);
+  const fitScale = Math.min(canvasSize / origW, canvasSize / origH);
+  const fitW = Math.max(1, Math.round(origW * fitScale));
+  const fitH = Math.max(1, Math.round(origH * fitScale));
+  const offX = Math.floor((canvasSize - fitW) / 2);
+  const offY = Math.floor((canvasSize - fitH) / 2);
+
+  const fitRaw = await sharp(Buffer.from(input.photoBytes))
+    .rotate()
     .toColorspace('srgb')
     .ensureAlpha()
-    .resize(canvasSize, canvasSize, {
-      fit: 'contain',
-      kernel: 'lanczos3',
-      background: { r: 246, g: 247, b: 249, alpha: 0 },
-    })
+    .resize(fitW, fitH, { fit: 'fill', kernel: 'lanczos3' })
     .raw()
     .toBuffer({ resolveWithObject: true });
 
-  const pixels = rawResized.data;
-  const totalPixels = canvasSize * canvasSize;
-  const lumBuf = new Uint8Array(totalPixels);
-  const outLinearRgb = new Float32Array(totalPixels * 3);
+  const fitPixels = fitRaw.data;
+  const fitTotal = fitW * fitH;
 
   let transparentBorders = 0;
   let whiteBorders = 0;
   let borderSamples = 0;
-  for (let x = 0; x < canvasSize; x += 40) {
-    for (const y of [4, canvasSize - 5]) {
-      const idx = (y * canvasSize + x) * 4;
-      const r = pixels[idx]!;
-      const g = pixels[idx + 1]!;
-      const b = pixels[idx + 2]!;
-      const a = pixels[idx + 3]!;
+  const xStep = Math.max(1, Math.floor(fitW / 32));
+  const yStep = Math.max(1, Math.floor(fitH / 32));
+  for (let x = 0; x < fitW; x += xStep) {
+    for (const y of [Math.min(2, fitH - 1), Math.max(0, fitH - 3)]) {
+      const idx = (y * fitW + x) * 4;
+      const a = fitPixels[idx + 3]!;
       borderSamples++;
       if (a < 200) transparentBorders++;
-      else if (r >= 235 && g >= 235 && b >= 235) whiteBorders++;
+      else if (fitPixels[idx]! >= 235 && fitPixels[idx + 1]! >= 235 && fitPixels[idx + 2]! >= 235) {
+        whiteBorders++;
+      }
     }
   }
-  const hasAlphaCutout = transparentBorders > borderSamples * 0.25;
+  for (let y = 0; y < fitH; y += yStep) {
+    for (const x of [Math.min(2, fitW - 1), Math.max(0, fitW - 3)]) {
+      const idx = (y * fitW + x) * 4;
+      const a = fitPixels[idx + 3]!;
+      borderSamples++;
+      if (a < 200) transparentBorders++;
+      else if (fitPixels[idx]! >= 235 && fitPixels[idx + 1]! >= 235 && fitPixels[idx + 2]! >= 235) {
+        whiteBorders++;
+      }
+    }
+  }
+
+  const hasAlphaCutout = Boolean(origMeta.hasAlpha) && transparentBorders > borderSamples * 0.25;
   const hasWhiteBackdrop = !hasAlphaCutout && whiteBorders > borderSamples * 0.6;
 
-  const maskAlpha: Uint8Array = hasWhiteBackdrop
-    ? extractExteriorWhiteMask(pixels, canvasSize, canvasSize, 4)
-    : new Uint8Array(totalPixels);
-
-  for (let p = 0; p < totalPixels; p++) {
-    const si = p * 4;
-    const r = pixels[si]!;
-    const g = pixels[si + 1]!;
-    const b = pixels[si + 2]!;
-    const a = pixels[si + 3]!;
-    lumBuf[p] = clampByte(0.299 * r + 0.587 * g + 0.114 * b);
-    if (!hasWhiteBackdrop) {
-      maskAlpha[p] = a;
+  const baseFgMask = hasWhiteBackdrop
+    ? extractExteriorWhiteMask(fitPixels, fitW, fitH, 4)
+    : new Uint8Array(fitTotal);
+  for (let p = 0; p < fitTotal; p++) {
+    const a = fitPixels[p * 4 + 3]!;
+    if (hasAlphaCutout) {
+      baseFgMask[p] = a;
+    } else if (!hasWhiteBackdrop) {
+      baseFgMask[p] = a;
     } else if (a < 255) {
-      maskAlpha[p] = Math.min(maskAlpha[p]!, a);
+      baseFgMask[p] = Math.min(baseFgMask[p]!, a);
+    }
+  }
+
+  const calRegion = input.visualCalibration?.region;
+  const seedRect = calRegion
+    ? {
+        x: (calRegion.xNorm + calRegion.widthNorm * 0.15) * fitW,
+        y: (calRegion.yNorm + calRegion.heightNorm * 0.15) * fitH,
+        w: Math.max(8, calRegion.widthNorm * 0.7 * fitW),
+        h: Math.max(8, calRegion.heightNorm * 0.7 * fitH),
+      }
+    : input.category === 't-shirt' || input.category === 'hoodie'
+      ? {
+          x: fitW * 0.38,
+          y: fitH * 0.34,
+          w: Math.max(8, fitW * 0.24),
+          h: Math.max(8, fitH * 0.22),
+        }
+      : {
+          x: fitW * 0.3,
+          y: fitH * 0.3,
+          w: Math.max(8, fitW * 0.4),
+          h: Math.max(8, fitH * 0.4),
+        };
+
+  const {
+    garmentMask: fitGarmentMask,
+    isScenePhoto,
+    decontaminatedBaseLinearRgb,
+  } = extractSeededGarmentMask({
+    rgbaBuf: fitPixels,
+    width: fitW,
+    height: fitH,
+    baseFgMask,
+    hasAlphaCutout,
+    hasWhiteBackdrop,
+    category: input.category,
+    seedRect,
+  });
+
+  const padRgb = isScenePhoto
+    ? computeSceneEdgePadRgb(fitPixels, fitW, fitH, offX, offY)
+    : STUDIO_BACKDROP_RGB;
+  const padLinR = srgbToLinear(padRgb[0]);
+  const padLinG = srgbToLinear(padRgb[1]);
+  const padLinB = srgbToLinear(padRgb[2]);
+  const padLum = clampByte(0.299 * padRgb[0] + 0.587 * padRgb[1] + 0.114 * padRgb[2]);
+
+  const totalPixels = canvasSize * canvasSize;
+  const lumBuf = new Uint8Array(totalPixels);
+  const maskAlpha = new Uint8Array(totalPixels);
+  const origLinearRgb = new Float32Array(totalPixels * 3);
+  const recolorBaseLinearRgb = decontaminatedBaseLinearRgb
+    ? new Float32Array(totalPixels * 3)
+    : origLinearRgb;
+  const outLinearRgb = new Float32Array(totalPixels * 3);
+
+  lumBuf.fill(padLum);
+  for (let p = 0; p < totalPixels; p++) {
+    const ri = p * 3;
+    origLinearRgb[ri] = padLinR;
+    origLinearRgb[ri + 1] = padLinG;
+    origLinearRgb[ri + 2] = padLinB;
+    if (decontaminatedBaseLinearRgb) {
+      recolorBaseLinearRgb[ri] = padLinR;
+      recolorBaseLinearRgb[ri + 1] = padLinG;
+      recolorBaseLinearRgb[ri + 2] = padLinB;
+    }
+  }
+
+  for (let fy = 0; fy < fitH; fy++) {
+    const cy = offY + fy;
+    if (cy < 0 || cy >= canvasSize) continue;
+    const srcRow = fy * fitW;
+    const dstRow = cy * canvasSize;
+    for (let fx = 0; fx < fitW; fx++) {
+      const cx = offX + fx;
+      if (cx < 0 || cx >= canvasSize) continue;
+      const fp = srcRow + fx;
+      const cp = dstRow + cx;
+      const si = fp * 4;
+      const fri = fp * 3;
+      const ri = cp * 3;
+      const r = fitPixels[si]!;
+      const g = fitPixels[si + 1]!;
+      const b = fitPixels[si + 2]!;
+      lumBuf[cp] = clampByte(0.299 * r + 0.587 * g + 0.114 * b);
+      maskAlpha[cp] = fitGarmentMask[fp]!;
+      origLinearRgb[ri] = srgbToLinear(r);
+      origLinearRgb[ri + 1] = srgbToLinear(g);
+      origLinearRgb[ri + 2] = srgbToLinear(b);
+      if (decontaminatedBaseLinearRgb) {
+        recolorBaseLinearRgb[ri] = decontaminatedBaseLinearRgb[fri]!;
+        recolorBaseLinearRgb[ri + 1] = decontaminatedBaseLinearRgb[fri + 1]!;
+        recolorBaseLinearRgb[ri + 2] = decontaminatedBaseLinearRgb[fri + 2]!;
+      }
     }
   }
 
@@ -199,8 +356,14 @@ async function prepareMockGarmentSurface(input: {
   const sourcePattern: TextilePattern = maps.detectedHeather ? 'HEATHER' : 'SOLID';
 
   const chestSamples: number[] = [];
-  for (let y = 500; y < 1300; y += 10) {
-    for (let x = 600; x < 1400; x += 10) {
+  const sampleX0 = Math.max(0, Math.floor(offX + seedRect.x));
+  const sampleX1 = Math.min(canvasSize, Math.ceil(offX + seedRect.x + seedRect.w));
+  const sampleY0 = Math.max(0, Math.floor(offY + seedRect.y));
+  const sampleY1 = Math.min(canvasSize, Math.ceil(offY + seedRect.y + seedRect.h));
+  const sampleStep = Math.max(2, Math.round((sampleX1 - sampleX0) / 40));
+
+  for (let y = sampleY0; y < sampleY1; y += sampleStep) {
+    for (let x = sampleX0; x < sampleX1; x += sampleStep) {
       const p = y * canvasSize + x;
       if (maskAlpha[p]! > 128) chestSamples.push(maps.smoothFoldBuf[p]!);
     }
@@ -212,7 +375,7 @@ async function prepareMockGarmentSurface(input: {
   }
   chestSamples.sort((a, b) => a - b);
   const medianChestLum =
-    chestSamples.length > 0 ? Math.max(32, chestSamples[Math.floor(chestSamples.length / 2)]!) : 140;
+    chestSamples.length > 0 ? Math.max(28, chestSamples[Math.floor(chestSamples.length / 2)]!) : 140;
 
   const hasValidHex = Boolean(input.colorHex && /^#[0-9A-Fa-f]{6}$/.test(input.colorHex));
   const targetHex = input.contrastSpec?.bodyHex ?? (hasValidHex ? input.colorHex! : '#FFFFFF');
@@ -242,6 +405,7 @@ async function prepareMockGarmentSurface(input: {
       swatchRgb: swatchRaw.data,
       swatchW: swatchRaw.info.width,
       swatchH: swatchRaw.info.height,
+      ...(isScenePhoto ? { baseCanvasLinearRgb: recolorBaseLinearRgb } : {}),
       outLinearRgb,
     });
   } else if (!input.skipRecolor && (hasValidHex || input.contrastSpec)) {
@@ -255,11 +419,13 @@ async function prepareMockGarmentSurface(input: {
       targetLum,
       targetPattern: targetPattern === 'PATTERNED' ? 'SOLID' : targetPattern,
       sourcePattern,
+      ...(isScenePhoto ? { baseCanvasLinearRgb: recolorBaseLinearRgb } : {}),
       outLinearRgb,
     });
+  } else if (isScenePhoto) {
+    outLinearRgb.set(origLinearRgb);
   } else {
     for (let p = 0; p < totalPixels; p++) {
-      const si = p * 4;
       const ri = p * 3;
       const alpha = maskAlpha[p]! / 255;
       if (alpha <= 0.002) {
@@ -269,9 +435,9 @@ async function prepareMockGarmentSurface(input: {
         continue;
       }
       const invAlpha = 1 - alpha;
-      outLinearRgb[ri] = bgLinR * invAlpha + srgbToLinear(pixels[si]!) * alpha;
-      outLinearRgb[ri + 1] = bgLinG * invAlpha + srgbToLinear(pixels[si + 1]!) * alpha;
-      outLinearRgb[ri + 2] = bgLinB * invAlpha + srgbToLinear(pixels[si + 2]!) * alpha;
+      outLinearRgb[ri] = bgLinR * invAlpha + origLinearRgb[ri]! * alpha;
+      outLinearRgb[ri + 1] = bgLinG * invAlpha + origLinearRgb[ri + 1]! * alpha;
+      outLinearRgb[ri + 2] = bgLinB * invAlpha + origLinearRgb[ri + 2]! * alpha;
     }
   }
 
@@ -350,12 +516,15 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
       });
     }
 
+    const refMeta = await sharp(Buffer.from(input.studioCompositeBytes)).rotate().metadata();
+    const aspectRatio = pickNearestAspectRatio(refMeta.width ?? 1, refMeta.height ?? 1);
+
     const interaction = await ai.interactions.create({
       model: resolveImageModel(input.outputQuality),
       response_modalities: ['image'],
       response_format: {
         type: 'image',
-        aspect_ratio: '1:1',
+        aspect_ratio: aspectRatio,
         image_size: '2K',
       },
       input: interactionInput,
@@ -369,18 +538,21 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
     }
 
     const rawBytes = Buffer.from(imageData, 'base64');
-    const normalizedWebp = await sharp(rawBytes)
-      .resize(RENDER_TARGET_SIZE_PX, RENDER_TARGET_SIZE_PX, { fit: 'cover', kernel: 'lanczos3' })
+    const normalizedObj = await sharp(rawBytes)
+      .resize(RENDER_TARGET_SIZE_PX, RENDER_TARGET_SIZE_PX, {
+        fit: 'inside',
+        kernel: 'lanczos3',
+      })
       .webp({ quality: 95, smartSubsample: true })
-      .toBuffer();
+      .toBuffer({ resolveWithObject: true });
 
-    const contentHash = createHash('sha256').update(normalizedWebp).digest('hex');
+    const contentHash = createHash('sha256').update(normalizedObj.data).digest('hex');
 
     return {
-      bytes: normalizedWebp,
+      bytes: normalizedObj.data,
       contentHash,
-      widthPx: RENDER_TARGET_SIZE_PX,
-      heightPx: RENDER_TARGET_SIZE_PX,
+      widthPx: normalizedObj.info.width,
+      heightPx: normalizedObj.info.height,
       mimeType: 'image/webp',
     };
   }
@@ -650,12 +822,18 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
       mime_type: input.artworkMimeType,
     });
 
+    const primaryRef = photos[0];
+    const refMeta = primaryRef
+      ? await sharp(Buffer.from(primaryRef.bytes)).rotate().metadata()
+      : null;
+    const aspectRatio = pickNearestAspectRatio(refMeta?.width ?? 1, refMeta?.height ?? 1);
+
     const interaction = await ai.interactions.create({
       model: resolveImageModel(input.outputQuality),
       response_modalities: ['image'],
       response_format: {
         type: 'image',
-        aspect_ratio: '1:1',
+        aspect_ratio: aspectRatio,
         image_size: '2K',
       },
       input: interactionInput,
@@ -669,18 +847,21 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
     }
 
     const rawBytes = Buffer.from(imageData, 'base64');
-    const normalizedWebp = await sharp(rawBytes)
-      .resize(RENDER_TARGET_SIZE_PX, RENDER_TARGET_SIZE_PX, { fit: 'cover', kernel: 'lanczos3' })
+    const normalizedObj = await sharp(rawBytes)
+      .resize(RENDER_TARGET_SIZE_PX, RENDER_TARGET_SIZE_PX, {
+        fit: 'inside',
+        kernel: 'lanczos3',
+      })
       .webp({ quality: 95, smartSubsample: true })
-      .toBuffer();
+      .toBuffer({ resolveWithObject: true });
 
-    const contentHash = createHash('sha256').update(normalizedWebp).digest('hex');
+    const contentHash = createHash('sha256').update(normalizedObj.data).digest('hex');
 
     return {
-      bytes: normalizedWebp,
+      bytes: normalizedObj.data,
       contentHash,
-      widthPx: RENDER_TARGET_SIZE_PX,
-      heightPx: RENDER_TARGET_SIZE_PX,
+      widthPx: normalizedObj.info.width,
+      heightPx: normalizedObj.info.height,
       mimeType: 'image/webp',
     };
   }
@@ -691,6 +872,7 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
     if (this.mode === 'mock') {
       const surface = await prepareMockGarmentSurface({
         photoBytes: input.basePhoto.bytes,
+        category: input.category,
         skipRecolor: false,
         ...(input.colorHex !== undefined ? { colorHex: input.colorHex } : {}),
         textilePattern: input.textilePattern,
@@ -789,12 +971,15 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
       });
     }
 
+    const refMeta = await sharp(Buffer.from(input.basePhoto.bytes)).rotate().metadata();
+    const aspectRatio = pickNearestAspectRatio(refMeta.width ?? 1, refMeta.height ?? 1);
+
     const interaction = await ai.interactions.create({
       model: resolveImageModel(input.outputQuality),
       response_modalities: ['image'],
       response_format: {
         type: 'image',
-        aspect_ratio: '1:1',
+        aspect_ratio: aspectRatio,
         image_size: '2K',
       },
       input: interactionInput,
@@ -808,18 +993,21 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
     }
 
     const rawBytes = Buffer.from(imageData, 'base64');
-    const normalizedWebp = await sharp(rawBytes)
-      .resize(RENDER_TARGET_SIZE_PX, RENDER_TARGET_SIZE_PX, { fit: 'cover', kernel: 'lanczos3' })
+    const normalizedObj = await sharp(rawBytes)
+      .resize(RENDER_TARGET_SIZE_PX, RENDER_TARGET_SIZE_PX, {
+        fit: 'inside',
+        kernel: 'lanczos3',
+      })
       .webp({ quality: 95, smartSubsample: true })
-      .toBuffer();
+      .toBuffer({ resolveWithObject: true });
 
-    const contentHash = createHash('sha256').update(normalizedWebp).digest('hex');
+    const contentHash = createHash('sha256').update(normalizedObj.data).digest('hex');
 
     return {
-      bytes: normalizedWebp,
+      bytes: normalizedObj.data,
       contentHash,
-      widthPx: RENDER_TARGET_SIZE_PX,
-      heightPx: RENDER_TARGET_SIZE_PX,
+      widthPx: normalizedObj.info.width,
+      heightPx: normalizedObj.info.height,
       mimeType: 'image/webp',
     };
   }
@@ -839,11 +1027,13 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
 
     const surface = await prepareMockGarmentSurface({
       photoBytes: primaryPhoto.bytes,
+      category: input.category,
       skipRecolor,
       ...(input.colorHex !== undefined ? { colorHex: input.colorHex } : {}),
       ...(input.textilePattern !== undefined ? { textilePattern: input.textilePattern } : {}),
       patternSwatch: input.patternSwatch ?? null,
       ...(input.contrastSpec !== undefined ? { contrastSpec: input.contrastSpec } : {}),
+      ...(input.visualCalibration ? { visualCalibration: input.visualCalibration } : {}),
     });
 
     const { canvasSize, maskAlpha, maps, medianChestLum, outLinearRgb, targetLum } = surface;
@@ -957,7 +1147,9 @@ export class GeminiMockupAdapter implements AiMockupGeneratorPort {
         if (gAlpha <= 0.002) continue;
 
         const ai = (ay * targetW + ax) * 4;
-        const artAlpha = (resizedArtworkRaw[ai + 3]! / 255) * gAlpha;
+        const edgeFade =
+          ax === 0 || ax === targetW - 1 || ay === 0 || ay === targetH - 1 ? 0.72 : 1;
+        const artAlpha = (resizedArtworkRaw[ai + 3]! / 255) * gAlpha * edgeFade;
         if (artAlpha <= 0.002) continue;
 
         const [inkR, inkG, inkB] = blendDtgInkPixelLinear({

@@ -12,7 +12,7 @@ import type { ObjectStoragePort } from '../../domain/ports/object-storage.port.j
 import type { PrintSpecDocumentRepository } from '../../domain/ports/print-spec-document.repository.js';
 import type { ProductReferencePhotoRepository } from '../../domain/ports/product-reference-photo.repository.js';
 import type { StudioBlankBaseRepository } from '../../domain/ports/studio-blank-base.repository.js';
-import { GeminiMockupAdapter } from '../../infrastructure/adapters/gemini/gemini-mockup.adapter.js';
+import { createAiMockupGenerator } from '../../infrastructure/adapters/imaging/hybrid-ai-mockup.adapter.js';
 import { SharpMockupCompositorAdapter } from '../../infrastructure/adapters/imaging/sharp-mockup-compositor.adapter.js';
 import { SharpSyntheticGuideAdapter } from '../../infrastructure/adapters/imaging/sharp-synthetic-guide.adapter.js';
 import { InMemoryObjectStorageAdapter } from '../../infrastructure/adapters/storage/in-memory-object-storage.adapter.js';
@@ -38,7 +38,7 @@ const logger = createLogger('creative-studio-worker');
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 async function run(): Promise<void> {
-  const providerConfig = resolveProviderConfig();
+  const providerConfig = resolveProviderConfig(process.env, 'CREATIVE_PROVIDER_MODE');
   let artworkRepository: ArtworkPackageRepository;
   let mockupRepository: MockupRepository;
   let studioBlankBaseRepository: StudioBlankBaseRepository;
@@ -103,7 +103,7 @@ async function run(): Promise<void> {
     printSpecRepository,
     objectStorage,
     compositor: new SharpMockupCompositorAdapter(objectStorage),
-    aiGenerator: new GeminiMockupAdapter({ mode: providerConfig.mode }),
+    aiGenerator: createAiMockupGenerator({ mode: providerConfig.mode }),
     syntheticGuideRenderer: new SharpSyntheticGuideAdapter(),
   });
 

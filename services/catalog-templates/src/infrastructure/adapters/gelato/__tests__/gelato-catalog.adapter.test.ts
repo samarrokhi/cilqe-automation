@@ -571,4 +571,312 @@ describe('GelatoCatalogMapper & GelatoCatalogAdapter', () => {
     expect(resolvedFallback.family.totalVariants).toBe(1);
     expect(resolvedFallback.family.variants[0]?.externalProductUid).toBe('unindexed-uid');
   });
+
+  it('maps bcklbl to Back Label and discovers all physical blanks with exact counts, search, sort, and print configs', async () => {
+    expect(formatPrintPlacementLabel('4-0_bcklbl')).toBe('Front Print + Back Label');
+    expect(extractPlacementsFromGelatoCode('4-0_bcklbl')).toEqual([
+      'default',
+      'neck_outer',
+    ]);
+
+    const rawCatalogProducts = [
+      // Unbranded Kids (2 print configs)
+      {
+        productUid: 'unbranded-kids-40-s',
+        attributes: {
+          ApparelManufacturer: 'none',
+          ApparelManufacturerSKU: 'none',
+          GarmentCategory: 't-shirt',
+          GarmentSubcategory: 'crewneck',
+          GarmentCut: 'kids',
+          GarmentQuality: 'classic',
+          GarmentPrint: '4-0',
+          GarmentColor: 'black',
+          GarmentSize: 's',
+          ProductStatus: 'activated',
+        },
+        dimensions: { Colorhexcodetmpnew: { value: '#111111', measureUnit: 'code' } },
+      },
+      {
+        productUid: 'unbranded-kids-44-s',
+        attributes: {
+          ApparelManufacturer: 'none',
+          ApparelManufacturerSKU: 'none',
+          GarmentCategory: 't-shirt',
+          GarmentSubcategory: 'crewneck',
+          GarmentCut: 'kids',
+          GarmentQuality: 'classic',
+          GarmentPrint: '4-4',
+          GarmentColor: 'black',
+          GarmentSize: 's',
+          ProductStatus: 'activated',
+        },
+      },
+      // Unbranded Unisex (only 4-0)
+      {
+        productUid: 'unbranded-unisex-40-m',
+        attributes: {
+          ApparelManufacturer: 'none',
+          ApparelManufacturerSKU: 'none',
+          GarmentCategory: 't-shirt',
+          GarmentSubcategory: 'crewneck',
+          GarmentCut: 'unisex',
+          GarmentQuality: 'classic',
+          GarmentPrint: '4-0',
+          GarmentColor: 'white',
+          GarmentSize: 'm',
+          ProductStatus: 'activated',
+        },
+        dimensions: { Colorhexcodetmpnew: { value: '#FFFFFF', measureUnit: 'code' } },
+      },
+      // Gildan 64000 Unisex (2 colors, 4-0 + 4-4 + chstc_emb)
+      {
+        productUid: 'gildan-64000-40-black-s',
+        attributes: {
+          ApparelManufacturer: 'gildan',
+          ApparelManufacturerSKU: '64000',
+          GarmentCategory: 't-shirt',
+          GarmentSubcategory: 'crewneck',
+          GarmentCut: 'unisex',
+          GarmentQuality: 'classic',
+          GarmentPrint: '4-0',
+          GarmentColor: 'black',
+          GarmentSize: 's',
+          ProductStatus: 'activated',
+        },
+        dimensions: { Colorhexcodetmpnew: { value: '#1F2429', measureUnit: 'code' } },
+      },
+      {
+        productUid: 'gildan-64000-40-navy-m',
+        attributes: {
+          ApparelManufacturer: 'gildan',
+          ApparelManufacturerSKU: '64000',
+          GarmentCategory: 't-shirt',
+          GarmentSubcategory: 'crewneck',
+          GarmentCut: 'unisex',
+          GarmentQuality: 'classic',
+          GarmentPrint: '4-0',
+          GarmentColor: 'navy',
+          GarmentSize: 'm',
+          ProductStatus: 'activated',
+        },
+        dimensions: { Colorhexcodetmpnew: { value: '#1D2D44', measureUnit: 'code' } },
+      },
+      {
+        productUid: 'gildan-64000-44-black-s',
+        attributes: {
+          ApparelManufacturer: 'gildan',
+          ApparelManufacturerSKU: '64000',
+          GarmentCategory: 't-shirt',
+          GarmentSubcategory: 'crewneck',
+          GarmentCut: 'unisex',
+          GarmentQuality: 'classic',
+          GarmentPrint: '4-4',
+          GarmentColor: 'black',
+          GarmentSize: 's',
+          ProductStatus: 'activated',
+        },
+      },
+      {
+        productUid: 'gildan-64000-emb-black-s',
+        attributes: {
+          ApparelManufacturer: 'gildan',
+          ApparelManufacturerSKU: '64000',
+          GarmentCategory: 't-shirt',
+          GarmentSubcategory: 'crewneck',
+          GarmentCut: 'unisex',
+          GarmentQuality: 'classic',
+          GarmentPrint: 'chstc_emb',
+          GarmentColor: 'black',
+          GarmentSize: 's',
+          ProductStatus: 'activated',
+        },
+      },
+      // Bella+Canvas 3001 Unisex (3 colors, 4-0)
+      {
+        productUid: 'bella-3001-40-black-s',
+        attributes: {
+          ApparelManufacturer: 'bella-canvas',
+          ApparelManufacturerSKU: '3001',
+          GarmentCategory: 't-shirt',
+          GarmentSubcategory: 'crewneck',
+          GarmentCut: 'unisex',
+          GarmentQuality: 'premium',
+          GarmentPrint: '4-0',
+          GarmentColor: 'black',
+          GarmentSize: 's',
+          ProductStatus: 'activated',
+        },
+      },
+      {
+        productUid: 'bella-3001-40-white-m',
+        attributes: {
+          ApparelManufacturer: 'bella-canvas',
+          ApparelManufacturerSKU: '3001',
+          GarmentCategory: 't-shirt',
+          GarmentSubcategory: 'crewneck',
+          GarmentCut: 'unisex',
+          GarmentQuality: 'premium',
+          GarmentPrint: '4-0',
+          GarmentColor: 'white',
+          GarmentSize: 'm',
+          ProductStatus: 'activated',
+        },
+      },
+      {
+        productUid: 'bella-3001-40-red-l',
+        attributes: {
+          ApparelManufacturer: 'bella-canvas',
+          ApparelManufacturerSKU: '3001',
+          GarmentCategory: 't-shirt',
+          GarmentSubcategory: 'crewneck',
+          GarmentCut: 'unisex',
+          GarmentQuality: 'premium',
+          GarmentPrint: '4-0',
+          GarmentColor: 'red',
+          GarmentSize: 'l',
+          ProductStatus: 'activated',
+        },
+      },
+    ];
+
+    const buildHits = (rows: typeof rawCatalogProducts) => {
+      const attributeHits: Record<string, Record<string, number>> = {
+        ProductStatus: { activated: rows.length },
+      };
+      for (const row of rows) {
+        for (const [k, v] of Object.entries(row.attributes)) {
+          if (k === 'ProductStatus') continue;
+          attributeHits[k] ??= {};
+          attributeHits[k]![v] = (attributeHits[k]![v] ?? 0) + 1;
+        }
+      }
+      return attributeHits;
+    };
+
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
+      const urlStr = String(url);
+      if (urlStr.endsWith('/v3/catalogs/t-shirts')) {
+        return new Response(
+          JSON.stringify({
+            catalogUid: 't-shirts',
+            title: 'T-shirts',
+            productAttributes: [
+              {
+                productAttributeUid: 'GarmentPrint',
+                title: 'GarmentPrint',
+                values: [
+                  { productAttributeValueUid: '4-0', title: 'Front Print' },
+                  { productAttributeValueUid: '4-4', title: 'Front & Back' },
+                  { productAttributeValueUid: 'chstc_emb', title: 'Center Chest Embroidery' },
+                ],
+              },
+            ],
+          }),
+          { status: 200 },
+        );
+      }
+      if (urlStr.includes('/v3/catalogs/t-shirts/products:search')) {
+        const reqBody = JSON.parse(String(init?.body ?? '{}')) as {
+          attributeFilters?: Record<string, string[]>;
+          limit?: number;
+          offset?: number;
+        };
+        const filters = reqBody.attributeFilters ?? {};
+        const matching = rawCatalogProducts.filter((p) =>
+          Object.entries(filters).every(([k, allowed]) => {
+            const val = p.attributes[k as keyof typeof p.attributes];
+            return Boolean(val && allowed.includes(val));
+          }),
+        );
+        const off = reqBody.offset ?? 0;
+        const lim = reqBody.limit ?? 100;
+        return new Response(
+          JSON.stringify({
+            products: matching.slice(off, off + lim),
+            hits: { attributeHits: buildHits(matching) },
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response('not found', { status: 404 });
+    });
+
+    const adapter = new GelatoCatalogAdapter({
+      mode: 'sandbox',
+      apiKey: 'test-key',
+      fetchFn: fetchMock,
+    });
+
+    // Discovers ALL 4 physical DTG blanks (Bella 3001, Gildan 64000, Unbranded Kids, Unbranded Unisex)
+    const dtgPage1 = await adapter.searchCatalogProducts('t-shirts', {
+      groupBy: 'physical_blank',
+      printTechnique: 'dtg',
+      limit: 2,
+      offset: 0,
+    });
+    expect(dtgPage1.totalFamilies).toBe(4);
+    expect(dtgPage1.hasMore).toBe(true);
+    expect(dtgPage1.families).toHaveLength(2);
+    // Default sort puts branded blanks first alphabetically
+    expect(dtgPage1.families.map((f) => f.brand)).toEqual([
+      'Bella Canvas 3001',
+      'Gildan 64000',
+    ]);
+    expect(dtgPage1.families[0]?.isExactSummary).toBe(true);
+    expect(dtgPage1.families[0]?.variantCount).toBe(3);
+    expect(dtgPage1.families[0]?.colorOptions).toHaveLength(3);
+
+    const dtgPage2 = await adapter.searchCatalogProducts('t-shirts', {
+      groupBy: 'physical_blank',
+      printTechnique: 'dtg',
+      limit: 2,
+      offset: 2,
+    });
+    expect(dtgPage2.hasMore).toBe(false);
+    expect(dtgPage2.families).toHaveLength(2);
+    expect(dtgPage2.families.every((f) => f.brand === null)).toBe(true);
+
+    // Search + sortBy work across full physical-blank index
+    const searched = await adapter.searchCatalogProducts('t-shirts', {
+      groupBy: 'physical_blank',
+      printTechnique: 'dtg',
+      search: '64000',
+    });
+    expect(searched.totalFamilies).toBe(1);
+    expect(searched.families[0]?.brand).toBe('Gildan 64000');
+
+    const sortedByColors = await adapter.searchCatalogProducts('t-shirts', {
+      groupBy: 'physical_blank',
+      printTechnique: 'dtg',
+      sortBy: 'most_colors',
+    });
+    expect(sortedByColors.families[0]?.brand).toBe('Bella Canvas 3001');
+    expect(sortedByColors.families[1]?.brand).toBe('Gildan 64000');
+
+    // Embroidery technique discovers only blanks with embroidery print codes
+    const embSearch = await adapter.searchCatalogProducts('t-shirts', {
+      groupBy: 'physical_blank',
+      printTechnique: 'embroidery',
+    });
+    expect(embSearch.totalFamilies).toBe(1);
+    expect(embSearch.families[0]?.brand).toBe('Gildan 64000');
+
+    // getFamilyVariants returns availablePrintConfigs sorted with Front Print -> Front & Back -> Embroidery
+    const gildanPreview = dtgPage1.families[1]!;
+    const variantsResp = await adapter.getFamilyVariants('t-shirts', {
+      familyKey: gildanPreview.familyKey,
+      familyAttributes: gildanPreview.familyAttributes,
+    });
+    expect(variantsResp.availablePrintConfigs?.map((c) => c.printCode)).toEqual([
+      '4-0',
+      '4-4',
+      'chstc_emb',
+    ]);
+    expect(variantsResp.availablePrintConfigs?.map((c) => c.label)).toEqual([
+      'Front Print',
+      'Front & Back',
+      'Center Chest Embroidery',
+    ]);
+  });
 });

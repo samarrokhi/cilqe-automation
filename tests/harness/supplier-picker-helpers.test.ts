@@ -1,9 +1,14 @@
-import type { CatalogSearchFamilyPreviewDto } from '@cilqe/generated-types';
+import type {
+  CatalogPrintConfigOptionDto,
+  CatalogSearchFamilyPreviewDto,
+} from '@cilqe/generated-types';
 import { describe, expect, it } from 'vitest';
 import {
+  buildPaginationPages,
   classifySupplierIdInput,
   groupPhysicalBlankFamilies,
   isEmbroideryPrintCode,
+  partitionPrintConfigs,
 } from '../../apps/dashboard/src/lib/supplier-picker-helpers.js';
 
 function makeFamily(
@@ -101,5 +106,33 @@ describe('Step 1 Supplier Picker Helpers', () => {
     expect(group.colorSwatches).toEqual(['#FFFFFF', '#1F2429']);
     expect(group.printOptions.map((o) => o.printCode)).toEqual(['4-0', '4-4', 'chstc_emb']);
     expect(group.primaryFamily.familyKey).toBe('fam-4-0');
+  });
+
+  it('builds clean numbered pagination windows with ellipsis', () => {
+    expect(buildPaginationPages(1, 1)).toEqual([1]);
+    expect(buildPaginationPages(2, 5)).toEqual([1, 2, 3, 4, 5]);
+    expect(buildPaginationPages(1, 10)).toEqual([1, 2, 3, 4, 'ellipsis', 10]);
+    expect(buildPaginationPages(5, 10)).toEqual([1, 'ellipsis', 4, 5, 6, 'ellipsis', 10]);
+    expect(buildPaginationPages(9, 10)).toEqual([1, 'ellipsis', 7, 8, 9, 10]);
+  });
+
+  it('partitions print configs into quick buttons and grouped More placements', () => {
+    const configs: CatalogPrintConfigOptionDto[] = [
+      { familyKey: 'k1', printCode: '4-0', label: 'Front Print', isEmbroidery: false, familyAttributes: {} },
+      { familyKey: 'k2', printCode: '4-4', label: 'Front & Back', isEmbroidery: false, familyAttributes: {} },
+      { familyKey: 'k3', printCode: '0-4', label: 'Back Print', isEmbroidery: false, familyAttributes: {} },
+      { familyKey: 'k4', printCode: '4-0_lslv', label: 'Front Print + Left Sleeve', isEmbroidery: false, familyAttributes: {} },
+      { familyKey: 'k5', printCode: 'chstc_emb', label: 'Center Chest Embroidery', isEmbroidery: true, familyAttributes: {} },
+      { familyKey: 'k6', printCode: 'chstl_emb', label: 'Left Chest Embroidery', isEmbroidery: true, familyAttributes: {} },
+    ];
+    const partitioned = partitionPrintConfigs(configs, 'k1');
+    expect(partitioned.quickOptions.map((o) => o.printCode)).toEqual([
+      '4-0',
+      '4-4',
+      '0-4',
+      'chstc_emb',
+    ]);
+    expect(partitioned.moreDtgOptions.map((o) => o.printCode)).toEqual(['4-0_lslv']);
+    expect(partitioned.moreEmbroideryOptions.map((o) => o.printCode)).toEqual(['chstl_emb']);
   });
 });

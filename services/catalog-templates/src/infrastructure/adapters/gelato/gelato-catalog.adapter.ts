@@ -7,8 +7,12 @@ import type {
   CatalogFamilyPrintZonesResponseDto,
   CatalogFamilyVariantsRequest,
   CatalogFamilyVariantsResponseDto,
+  CatalogPrintConfigOptionDto,
+  CatalogPrintTechnique,
+  CatalogSearchFamilyPreviewDto,
   CatalogSearchRequest,
   CatalogSearchResponseDto,
+  CatalogSearchSortBy,
   CatalogVariantPriceQuoteDto,
   CatalogVariantPricesRequest,
   CatalogVariantPricesResponseDto,
@@ -26,7 +30,10 @@ import {
   type ProviderCatalogAdapter,
 } from '../../../domain/ports/provider-catalog.adapter.js';
 import {
+  buildPhysicalBlankKey,
+  buildPrintConfigOptions,
   computeFilteredTotalEstimated,
+  isEmbroideryGarmentPrint,
   mapGelatoCatalogDetailResponse,
   mapGelatoCatalogsResponse,
   mapGelatoFamilyVariantsResponse,
@@ -35,7 +42,9 @@ import {
   mapGelatoProductToVariantAndFamilyMeta,
   mapHydratedFamilySummary,
   materializeFamilyPreview,
+  materializeHydratedPhysicalBlankPreviews,
   mergeGelatoProductsIntoFamilyIndex,
+  stripPrintAttributes,
   type GelatoCatalogDetailPayload,
   type GelatoCatalogListEnvelope,
   type GelatoProductPriceEntryPayload,
@@ -55,11 +64,35 @@ const HYDRATE_CONCURRENCY = 4;
 const UPSTREAM_SKU_BATCH_SIZE = 100;
 const MAX_SCAN_WAVES_PER_PAGE = 8;
 const PARALLEL_BATCH_WAVE_SIZE = 4;
+const DISCOVERY_CONCURRENCY = 5;
 const MAX_FAMILY_VARIANT_SKUS = 1000;
+const APPAREL_SPLIT_AXES = [
+  'GarmentCut',
+  'GarmentSubcategory',
+  'GarmentQuality',
+] as const;
+const LINE_SPLIT_AXES = [
+  'MugMaterial',
+  'PaperType',
+  'CoatingType',
+  'PhoneCaseType',
+] as const;
+const PREFERRED_EMBROIDERY_CODES = [
+  'chstc_emb',
+  'chstl_emb',
+  'chstr_emb',
+  'chstlg_emb',
+] as const;
 
 interface CacheEntry<T> {
   readonly expiresAt: number;
   readonly value: T;
+}
+
+interface PhysicalBlankIndexState {
+  readonly blanks: CatalogSearchFamilyPreviewDto[];
+  readonly totalSkusEstimated: number;
+  readonly attributeHits: Record<string, Record<string, number>>;
 }
 
 interface FamilyIndexState {
@@ -103,6 +136,14 @@ export class GelatoCatalogAdapter implements ProviderCatalogAdapter {
   private readonly familyIndexCache = new Map<
     string,
     CacheEntry<FamilyIndexState>
+  >();
+  private readonly physicalBlankIndexCache = new Map<
+    string,
+    CacheEntry<PhysicalBlankIndexState>
+  >();
+  private readonly siblingPrintCodesCache = new Map<
+    string,
+    CacheEntry<CatalogPrintConfigOptionDto[]>
   >();
   private readonly familyIndexLocks = new Map<string, Promise<void>>();
   private readonly familySummaryCache = new Map<
@@ -205,6 +246,9 @@ export class GelatoCatalogAdapter implements ProviderCatalogAdapter {
     catalogUid: string,
     query: CatalogSearchRequest,
   ): Promise<CatalogSearchResponseDto> {
+    if (query.groupBy === 'physical_blank') {
+      return this.searchPhysicalBlanks(catalogUid, query);
+    }
     const trimmed = catalogUid.trim();
     const attributeFilters: Record<string, string[]> = {
       ...(query.attributeFilters ?? {}),
@@ -364,6 +408,581 @@ export class GelatoCatalogAdapter implements ProviderCatalogAdapter {
       this.familyIndexLocks.delete(key);
       release();
     }
+  }
+
+  private async runBoundedPool<T, R>(
+    items: readonly T[],
+    concurrency: number,
+    worker: (item: T) => Promise<R>,
+  ): Promise<R[]> {
+    if (items.length === 0) return [];
+    const results: R[] = new Array(items.length);
+    let cursor = 0;
+    const workerCount = Math.min(Math.max(1, concurrency), items.length);
+    const run = async () => {
+      while (cursor < items.length) {
+        const idx = cursor;
+        cursor += 1;
+        results[idx] = await worker(items[idx]!);
+      }
+    };
+    await Promise.all(Array.from({ length: workerCount }, () => run()));
+    return results;
+  }
+
+  private async searchPhysicalBlanks(
+    catalogUid: string,
+    query: CatalogSearchRequest,
+  ): Promise<CatalogSearchResponseDto> {
+    const trimmed = catalogUid.trim();
+    const attributeFilters: Record<string, string[]> = {};
+    for (const [k, vals] of Object.entries(query.attributeFilters ?? {})) {
+      if (vals && vals.length > 0) attributeFilters[k] = vals;
+    }
+    if (!attributeFilters.ProductStatus) {
+      attributeFilters.ProductStatus = ['activated'];
+    }
+
+    const printTechnique: CatalogPrintTechnique = query.printTechnique ?? 'all';
+    const sortBy: CatalogSearchSortBy = query.sortBy ?? 'default';
+    const limit = Math.min(100, Math.max(1, query.limit ?? 12));
+    const offset = Math.max(0, query.offset ?? 0);
+
+    const sortedFilters = Object.keys(attributeFilters)
+      .sort()
+      .map((k) => [k, [...(attributeFilters[k] ?? [])].sort()]);
+    const indexKey = JSON.stringify([
+      'physical_blank',
+      trimmed,
+      sortedFilters,
+      printTechnique,
+    ]);
+
+    const index = await this.withIndexLock(indexKey, async () => {
+      const cached = this.getCached(this.physicalBlankIndexCache, indexKey);
+      if (cached) return cached;
+      const built = await this.buildPhysicalBlankIndex(
+        trimmed,
+        attributeFilters,
+        printTechnique,
+      );
+      this.setCached(this.physicalBlankIndexCache, indexKey, built, CACHE_TTL_MS);
+      return built;
+    });
+
+    const filtered = this.filterAndSortPhysicalBlanks(
+      index.blanks,
+      query.search,
+      sortBy,
+    );
+    const pageFamilies = filtered.slice(offset, offset + limit);
+
+    return {
+      catalogUid: trimmed,
+      totalEstimated: index.totalSkusEstimated,
+      totalFamilies: filtered.length,
+      limit,
+      offset,
+      hasMore: offset + pageFamilies.length < filtered.length,
+      families: pageFamilies,
+      items: [],
+      attributeHits: index.attributeHits,
+    };
+  }
+
+  private async buildPhysicalBlankIndex(
+    catalogUid: string,
+    attributeFilters: Record<string, string[]>,
+    printTechnique: CatalogPrintTechnique,
+  ): Promise<PhysicalBlankIndexState> {
+    if (this.mode === 'mock') {
+      const { payload } = await this.loadMockSearchPayload(
+        catalogUid,
+        attributeFilters,
+        10_000,
+        0,
+      );
+      const products = (payload.products ?? []).filter((p) => {
+        if (printTechnique === 'all') return true;
+        const code = p.attributes?.GarmentPrint;
+        if (!code) return printTechnique === 'dtg';
+        return printTechnique === 'embroidery'
+          ? isEmbroideryGarmentPrint(code)
+          : !isEmbroideryGarmentPrint(code);
+      });
+      const blanks = materializeHydratedPhysicalBlankPreviews({
+        catalogUid,
+        products,
+        exactFromHits: true,
+      });
+      return {
+        blanks,
+        totalSkusEstimated: products.length,
+        attributeHits: payload.hits?.attributeHits ?? {},
+      };
+    }
+
+    const probeFilters: Record<string, string[]> = { ...attributeFilters };
+    let techniquePrintCodes: string[] | undefined;
+
+    if (!probeFilters.GarmentPrint && printTechnique !== 'all') {
+      const detail = await this.getCatalog(catalogUid).catch(() => null);
+      const printAttr = detail?.attributes.find(
+        (a) => a.attributeUid === 'GarmentPrint',
+      );
+      if (printAttr && printAttr.values.length > 0) {
+        const matching = printAttr.values
+          .filter((v) =>
+            printTechnique === 'embroidery'
+              ? isEmbroideryGarmentPrint(v.valueUid, v.title)
+              : !isEmbroideryGarmentPrint(v.valueUid, v.title),
+          )
+          .map((v) => v.valueUid);
+        if (matching.length === 0) {
+          return { blanks: [], totalSkusEstimated: 0, attributeHits: {} };
+        }
+        techniquePrintCodes = matching;
+        if (matching.length < printAttr.values.length) {
+          probeFilters.GarmentPrint = matching;
+        }
+      }
+    }
+
+    const probe = await this.requestJson<GelatoSearchProductsResponsePayload>(
+      'POST',
+      `https://product.gelatoapis.com/v3/catalogs/${encodeURIComponent(catalogUid)}/products:search`,
+      catalogUid,
+      {
+        attributeFilters: probeFilters,
+        limit: UPSTREAM_SKU_BATCH_SIZE,
+        offset: 0,
+      },
+    );
+
+    const probeProducts = probe.products ?? [];
+    const probeHits = probe.hits?.attributeHits ?? {};
+    const totalSkusEstimated = computeFilteredTotalEstimated(
+      probeProducts.length,
+      probeHits,
+      probeFilters,
+    );
+
+    if (probeProducts.length === 0) {
+      return { blanks: [], totalSkusEstimated: 0, attributeHits: probeHits };
+    }
+
+    let preferredPrintCodes: string[] | undefined;
+    if (!attributeFilters.GarmentPrint) {
+      const hitPrintKeys = Object.entries(probeHits.GarmentPrint ?? {})
+        .filter(([, count]) => count > 0)
+        .map(([code]) => code);
+      if (printTechnique === 'embroidery') {
+        const firstEmb = PREFERRED_EMBROIDERY_CODES.find((c) =>
+          hitPrintKeys.includes(c),
+        );
+        preferredPrintCodes = firstEmb ? [firstEmb] : techniquePrintCodes;
+      } else if (hitPrintKeys.includes('4-0')) {
+        preferredPrintCodes = ['4-0'];
+      }
+    }
+
+    const activeSkus = Object.entries(probeHits.ApparelManufacturerSKU ?? {})
+      .filter(([sku, count]) => sku.trim().length > 0 && count > 0)
+      .map(([sku]) => sku);
+
+    const discovered: CatalogSearchFamilyPreviewDto[] = [];
+
+    if (activeSkus.length > 0) {
+      const perSku = await this.runBoundedPool(
+        activeSkus,
+        DISCOVERY_CONCURRENCY,
+        async (sku) => {
+          const skuFilters: Record<string, string[]> = {
+            ...probeFilters,
+            ApparelManufacturerSKU: [sku],
+          };
+          if (sku.toLowerCase() === 'none') {
+            return this.discoverUnbrandedSkuBlanks(
+              catalogUid,
+              skuFilters,
+              preferredPrintCodes,
+            );
+          }
+          return this.discoverApparelBucket(
+            catalogUid,
+            skuFilters,
+            preferredPrintCodes,
+            0,
+          );
+        },
+      );
+      for (const list of perSku) discovered.push(...list);
+    } else {
+      const splitAxis = LINE_SPLIT_AXES.find((axis) => {
+        if (probeFilters[axis]) return false;
+        const vals = Object.entries(probeHits[axis] ?? {}).filter(
+          ([v, c]) => v.trim().length > 0 && c > 0,
+        );
+        return vals.length > 1;
+      });
+
+      if (splitAxis && totalSkusEstimated > UPSTREAM_SKU_BATCH_SIZE) {
+        const axisValues = Object.entries(probeHits[splitAxis] ?? {})
+          .filter(([v, c]) => v.trim().length > 0 && c > 0)
+          .map(([v]) => v);
+        const perBucket = await this.runBoundedPool(
+          axisValues,
+          DISCOVERY_CONCURRENCY,
+          (val) =>
+            this.scanCatalogBucket(
+              catalogUid,
+              { ...probeFilters, [splitAxis]: [val] },
+              3,
+            ),
+        );
+        for (const list of perBucket) discovered.push(...list);
+      } else {
+        const scanned = await this.scanCatalogBucket(
+          catalogUid,
+          probeFilters,
+          MAX_SCAN_WAVES_PER_PAGE,
+          probe,
+        );
+        discovered.push(...scanned);
+      }
+    }
+
+    const deduped = new Map<string, CatalogSearchFamilyPreviewDto>();
+    for (const blank of discovered) {
+      const physKey = buildPhysicalBlankKey(catalogUid, blank.familyAttributes);
+      const existing = deduped.get(physKey);
+      if (
+        !existing ||
+        (blank.isExactSummary && !existing.isExactSummary) ||
+        blank.variantCount > existing.variantCount
+      ) {
+        deduped.set(physKey, blank);
+      }
+    }
+
+    return {
+      blanks: [...deduped.values()],
+      totalSkusEstimated,
+      attributeHits: probeHits,
+    };
+  }
+
+  private async discoverUnbrandedSkuBlanks(
+    catalogUid: string,
+    skuFilters: Record<string, string[]>,
+    preferredPrintCodes?: string[],
+  ): Promise<CatalogSearchFamilyPreviewDto[]> {
+    const probe = await this.requestJson<GelatoSearchProductsResponsePayload>(
+      'POST',
+      `https://product.gelatoapis.com/v3/catalogs/${encodeURIComponent(catalogUid)}/products:search`,
+      catalogUid,
+      { attributeFilters: skuFilters, limit: 1, offset: 0 },
+    ).catch(() => null);
+
+    const cutValues = Object.entries(probe?.hits?.attributeHits?.GarmentCut ?? {})
+      .filter(([v, count]) => v.trim().length > 0 && count > 0)
+      .map(([v]) => v);
+
+    if (cutValues.length <= 1) {
+      return this.discoverApparelBucket(
+        catalogUid,
+        skuFilters,
+        preferredPrintCodes,
+        0,
+      );
+    }
+
+    const perCut = await this.runBoundedPool(
+      cutValues,
+      DISCOVERY_CONCURRENCY,
+      (cut) =>
+        this.discoverApparelBucket(
+          catalogUid,
+          { ...skuFilters, GarmentCut: [cut] },
+          preferredPrintCodes,
+          1,
+        ),
+    );
+    return perCut.flat();
+  }
+
+  private async discoverApparelBucket(
+    catalogUid: string,
+    bucketFilters: Record<string, string[]>,
+    preferredPrintCodes: string[] | undefined,
+    depth: number,
+  ): Promise<CatalogSearchFamilyPreviewDto[]> {
+    let payload: GelatoSearchProductsResponsePayload | null = null;
+    if (preferredPrintCodes && preferredPrintCodes.length > 0 && !bucketFilters.GarmentPrint) {
+      payload = await this.requestJson<GelatoSearchProductsResponsePayload>(
+        'POST',
+        `https://product.gelatoapis.com/v3/catalogs/${encodeURIComponent(catalogUid)}/products:search`,
+        catalogUid,
+        {
+          attributeFilters: { ...bucketFilters, GarmentPrint: preferredPrintCodes },
+          limit: UPSTREAM_SKU_BATCH_SIZE,
+          offset: 0,
+        },
+      ).catch(() => null);
+    }
+
+    if (!payload || (payload.products ?? []).length === 0) {
+      payload = await this.requestJson<GelatoSearchProductsResponsePayload>(
+        'POST',
+        `https://product.gelatoapis.com/v3/catalogs/${encodeURIComponent(catalogUid)}/products:search`,
+        catalogUid,
+        {
+          attributeFilters: bucketFilters,
+          limit: UPSTREAM_SKU_BATCH_SIZE,
+          offset: 0,
+        },
+      ).catch(() => null);
+    }
+
+    const products = payload?.products ?? [];
+    if (products.length === 0) return [];
+
+    const hits = payload?.hits?.attributeHits ?? {};
+
+    if (depth < 3) {
+      for (const axis of APPAREL_SPLIT_AXES) {
+        if (bucketFilters[axis]) continue;
+        const activeVals = Object.entries(hits[axis] ?? {})
+          .filter(([v, count]) => v.trim().length > 0 && count > 0)
+          .map(([v]) => v);
+        if (activeVals.length > 1) {
+          const splitResults = await this.runBoundedPool(
+            activeVals,
+            DISCOVERY_CONCURRENCY,
+            (val) =>
+              this.discoverApparelBucket(
+                catalogUid,
+                { ...bucketFilters, [axis]: [val] },
+                preferredPrintCodes,
+                depth + 1,
+              ),
+          );
+          return splitResults.flat();
+        }
+      }
+    }
+
+    return materializeHydratedPhysicalBlankPreviews({
+      catalogUid,
+      products,
+      attributeHits: hits,
+      ...(preferredPrintCodes?.[0]
+        ? { preferredPrintCode: preferredPrintCodes[0] }
+        : {}),
+      exactFromHits: true,
+    });
+  }
+
+  private async scanCatalogBucket(
+    catalogUid: string,
+    filters: Record<string, string[]>,
+    maxWaves: number,
+    initialPayload?: GelatoSearchProductsResponsePayload,
+  ): Promise<CatalogSearchFamilyPreviewDto[]> {
+    const collected: GelatoRawProductPayload[] = [];
+    let hits: Record<string, Record<string, number>> =
+      initialPayload?.hits?.attributeHits ?? {};
+    let nextOffset = 0;
+    let exhausted = false;
+
+    if (initialPayload) {
+      const initialProducts = initialPayload.products ?? [];
+      collected.push(...initialProducts);
+      nextOffset = initialProducts.length;
+      const est = computeFilteredTotalEstimated(
+        initialProducts.length,
+        hits,
+        filters,
+      );
+      if (
+        initialProducts.length < UPSTREAM_SKU_BATCH_SIZE ||
+        (est > 0 && nextOffset >= est)
+      ) {
+        exhausted = true;
+      }
+    }
+
+    let wave = 0;
+    while (!exhausted && wave < maxWaves) {
+      const offsets = Array.from(
+        { length: PARALLEL_BATCH_WAVE_SIZE },
+        (_, idx) => nextOffset + idx * UPSTREAM_SKU_BATCH_SIZE,
+      );
+      const payloads = await Promise.all(
+        offsets.map((skuOffset) =>
+          this.requestJson<GelatoSearchProductsResponsePayload>(
+            'POST',
+            `https://product.gelatoapis.com/v3/catalogs/${encodeURIComponent(catalogUid)}/products:search`,
+            catalogUid,
+            {
+              attributeFilters: filters,
+              limit: UPSTREAM_SKU_BATCH_SIZE,
+              offset: skuOffset,
+            },
+          ),
+        ),
+      );
+
+      for (let i = 0; i < payloads.length; i += 1) {
+        const p = payloads[i]!;
+        const batch = p.products ?? [];
+        if (p.hits?.attributeHits && Object.keys(p.hits.attributeHits).length > 0) {
+          hits = p.hits.attributeHits;
+        }
+        collected.push(...batch);
+        nextOffset = offsets[i]! + batch.length;
+        const est = computeFilteredTotalEstimated(nextOffset, hits, filters);
+        if (
+          batch.length < UPSTREAM_SKU_BATCH_SIZE ||
+          (est > 0 && nextOffset >= est)
+        ) {
+          exhausted = true;
+          break;
+        }
+      }
+      wave += 1;
+    }
+
+    return materializeHydratedPhysicalBlankPreviews({
+      catalogUid,
+      products: collected,
+      attributeHits: hits,
+      exactFromHits: exhausted,
+    });
+  }
+
+  private filterAndSortPhysicalBlanks(
+    blanks: readonly CatalogSearchFamilyPreviewDto[],
+    rawSearch: string | undefined,
+    sortBy: CatalogSearchSortBy,
+  ): CatalogSearchFamilyPreviewDto[] {
+    const tokens = (rawSearch ?? '')
+      .trim()
+      .toLowerCase()
+      .split(/\s+/)
+      .filter(Boolean);
+
+    const filtered =
+      tokens.length === 0
+        ? [...blanks]
+        : blanks.filter((b) => {
+            const haystack = [
+              b.brand ?? '',
+              b.familyAttributes.ApparelManufacturerSKU ?? '',
+              b.familyTitle,
+              b.familyAttributes.GarmentCut ?? '',
+              b.familyAttributes.GarmentQuality ?? '',
+              b.familyAttributes.GarmentSubcategory ?? '',
+              b.fabricSummary ?? '',
+            ]
+              .join(' ')
+              .toLowerCase();
+            return tokens.every((t) => haystack.includes(t));
+          });
+
+    return filtered.sort((a, b) => {
+      if (sortBy === 'brand_asc') {
+        const labelA = (a.brand ?? a.familyTitle).toLowerCase();
+        const labelB = (b.brand ?? b.familyTitle).toLowerCase();
+        return labelA.localeCompare(labelB) || a.familyTitle.localeCompare(b.familyTitle);
+      }
+      if (sortBy === 'most_colors') {
+        const cA = Math.max(a.colorOptions.length, a.colorSwatches.length);
+        const cB = Math.max(b.colorOptions.length, b.colorSwatches.length);
+        return (
+          cB - cA ||
+          b.variantCount - a.variantCount ||
+          a.familyTitle.localeCompare(b.familyTitle)
+        );
+      }
+      if (sortBy === 'most_variants') {
+        return (
+          b.variantCount - a.variantCount ||
+          a.familyTitle.localeCompare(b.familyTitle)
+        );
+      }
+      // 'default': branded blanks alphabetically first, unbranded blanks after
+      const aBranded = a.brand ? 0 : 1;
+      const bBranded = b.brand ? 0 : 1;
+      if (aBranded !== bBranded) return aBranded - bBranded;
+      return a.familyTitle.localeCompare(b.familyTitle);
+    });
+  }
+
+  private async discoverSiblingPrintConfigs(
+    catalogUid: string,
+    familyAttributes: Record<string, string>,
+  ): Promise<CatalogPrintConfigOptionDto[] | undefined> {
+    const printAttrKey = familyAttributes.GarmentPrint
+      ? 'GarmentPrint'
+      : familyAttributes.ColorType
+        ? 'ColorType'
+        : null;
+    if (!printAttrKey) return undefined;
+
+    const basePhysical = stripPrintAttributes(familyAttributes);
+    const cacheKey = `${catalogUid}::${buildPhysicalBlankKey(catalogUid, familyAttributes)}::${printAttrKey}`;
+    const cached = this.getCached(this.siblingPrintCodesCache, cacheKey);
+    if (cached) return cached;
+
+    const siblingFilters: Record<string, string[]> = { ProductStatus: ['activated'] };
+    for (const [k, v] of Object.entries(basePhysical)) {
+      if (v && v.trim().length > 0) siblingFilters[k] = [v];
+    }
+
+    const discoveredCodes = new Set<string>();
+    if (familyAttributes[printAttrKey]) {
+      discoveredCodes.add(familyAttributes[printAttrKey]!);
+    }
+
+    if (this.mode === 'mock') {
+      const { payload } = await this.loadMockSearchPayload(
+        catalogUid,
+        siblingFilters,
+        100,
+        0,
+      );
+      for (const p of payload.products ?? []) {
+        const val = p.attributes?.[printAttrKey];
+        if (val?.trim()) discoveredCodes.add(val.trim());
+      }
+    } else {
+      const payload = await this.requestJson<GelatoSearchProductsResponsePayload>(
+        'POST',
+        `https://product.gelatoapis.com/v3/catalogs/${encodeURIComponent(catalogUid)}/products:search`,
+        catalogUid,
+        { attributeFilters: siblingFilters, limit: 1, offset: 0 },
+      ).catch(() => null);
+      const hitMap = payload?.hits?.attributeHits?.[printAttrKey];
+      if (hitMap) {
+        for (const [code, count] of Object.entries(hitMap)) {
+          if (count > 0 && code.trim()) discoveredCodes.add(code.trim());
+        }
+      }
+      for (const p of payload?.products ?? []) {
+        const val = p.attributes?.[printAttrKey];
+        if (val?.trim()) discoveredCodes.add(val.trim());
+      }
+    }
+
+    const options = buildPrintConfigOptions(
+      catalogUid,
+      basePhysical,
+      [...discoveredCodes],
+      printAttrKey,
+    );
+    this.setCached(this.siblingPrintCodesCache, cacheKey, options, CACHE_TTL_MS);
+    return options;
   }
 
   public async hydrateFamilyPreviews(
@@ -577,8 +1196,16 @@ export class GelatoCatalogAdapter implements ProviderCatalogAdapter {
       );
     }
 
-    this.setCached(this.familyVariantsCache, cacheKey, mapped);
-    return mapped;
+    const availablePrintConfigs = await this.discoverSiblingPrintConfigs(
+      trimmedCatalog,
+      mapped.familyAttributes,
+    );
+    const enriched: CatalogFamilyVariantsResponseDto = availablePrintConfigs
+      ? { ...mapped, availablePrintConfigs }
+      : mapped;
+
+    this.setCached(this.familyVariantsCache, cacheKey, enriched);
+    return enriched;
   }
 
   public async getFamilyPrintZones(

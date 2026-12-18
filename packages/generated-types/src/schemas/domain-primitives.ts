@@ -387,10 +387,30 @@ export interface ProviderCatalogDetailDto {
   attributes: ProviderCatalogAttributeDto[];
 }
 
+export type CatalogSearchGroupBy = "print_config" | "physical_blank";
+
+export type CatalogPrintTechnique = "dtg" | "embroidery" | "all";
+
+export type CatalogSearchSortBy = "default" | "brand_asc" | "most_colors" | "most_variants";
+
+export interface CatalogPrintConfigOptionDto {
+  familyKey: string;
+  printCode: string;
+  label: string;
+  isEmbroidery: boolean;
+  familyAttributes: {
+    [k: string]: string;
+  };
+}
+
 export interface CatalogSearchRequest {
   attributeFilters?: {
     [k: string]: string[];
   };
+  groupBy?: CatalogSearchGroupBy;
+  printTechnique?: CatalogPrintTechnique;
+  search?: string;
+  sortBy?: CatalogSearchSortBy;
   limit?: number;
   offset?: number;
 }
@@ -538,6 +558,7 @@ export interface CatalogFamilyVariantsResponseDto {
   variantAxes: string[];
   totalVariants: number;
   variants: CatalogVariantDetailDto[];
+  availablePrintConfigs?: CatalogPrintConfigOptionDto[];
 }
 
 export interface CatalogVariantPriceQuoteDto {

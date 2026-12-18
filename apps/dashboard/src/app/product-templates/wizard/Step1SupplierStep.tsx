@@ -3,8 +3,11 @@
 import type {
   BlankCategory,
   CatalogFamilyVariantsResponseDto,
+  CatalogPrintConfigOptionDto,
+  CatalogPrintTechnique,
   CatalogSearchFamilyPreviewDto,
   CatalogSearchResponseDto,
+  CatalogSearchSortBy,
   CatalogVariantPriceQuoteDto,
   CatalogVariantPricesResponseDto,
   ProviderCatalogDetailDto,
@@ -13,19 +16,22 @@ import type {
   ResolveSupplierProductResponseDto,
   TemplateVariantSnapshotDto,
 } from '@cilqe/generated-types';
-import { useEffect, useMemo, useState } from 'react';
-import { ProductFamilyVisual } from '@/components/ProductFamilyVisual';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ProductFamilyVisual, resolveSwatchHex } from '@/components/ProductFamilyVisual';
 import {
+  buildPaginationPages,
   classifySupplierIdInput,
   deriveAssetChecklistSlots,
   extractDistinctColors,
   extractDistinctSizes,
+  extractPhysicalBlankKeyClient,
   extractVariantColor,
   extractVariantSize,
-  groupPhysicalBlankFamilies,
-  isEmbroideryPrintCode,
+  formatBlankAttributeToken,
+  formatSizeRangeClient,
+  partitionPrintConfigs,
+  stripBrandPrefixFromTitle,
   toTemplateVariantSnapshot,
-  type PhysicalBlankGroup,
 } from './wizard-helpers';
 
 export interface SelectedSupplierFamilyPayload {
@@ -52,13 +58,14 @@ export interface Step1SupplierStepProps {
   readonly brand: string | null;
   readonly printPlacementLabel: string | null;
   readonly fabricSummary: string | null;
+  readonly familyAttributes?: Record<string, string>;
   readonly variants: readonly TemplateVariantSnapshotDto[];
   readonly onSelectFamily: (payload: SelectedSupplierFamilyPayload) => void;
   readonly onChangeVariants: (variants: TemplateVariantSnapshotDto[]) => void;
 }
 
 type PickerMode = 'browse' | 'by-id';
-type PrintTechniqueFilter = 'dtg' | 'embroidery' | 'all';
+type PageSizeOption = 12 | 24;
 
 interface ResolvedProductContext {
   readonly matchedProductUid: string;
@@ -69,67 +76,39 @@ interface ResolvedProductContext {
   readonly scope: 'all' | 'matched-color';
 }
 
-interface QuickPreset {
-  readonly id: string;
-  readonly label: string;
-  readonly catalogUid: string;
-  readonly technique: PrintTechniqueFilter;
-  readonly attributeFilters: Record<string, string[]>;
-}
+const POPULAR_CATEGORY_PILLS = [
+  { uid: 't-shirts', label: 'T-shirts' },
+  { uid: 'hoodies', label: 'Hoodies' },
+  { uid: 'sweatshirts', label: 'Sweatshirts' },
+  { uid: 'mugs', label: 'Mugs' },
+  { uid: 'posters', label: 'Posters' },
+  { uid: 'tote-bags', label: 'Tote Bags' },
+] as const;
 
-const QUICK_PRESETS: readonly QuickPreset[] = [
-  {
-    id: 'dtg-tees-front',
-    label: 'DTG Tees (Front)',
-    catalogUid: 't-shirts',
-    technique: 'dtg',
-    attributeFilters: { GarmentPrint: ['4-0'], ProductStatus: ['activated'] },
-  },
-  {
-    id: 'dtg-tees-front-back',
-    label: 'DTG Tees (Front & Back)',
-    catalogUid: 't-shirts',
-    technique: 'dtg',
-    attributeFilters: { GarmentPrint: ['4-4'], ProductStatus: ['activated'] },
-  },
-  {
-    id: 'organic-tees',
-    label: 'Organic Tees',
-    catalogUid: 't-shirts',
-    technique: 'dtg',
-    attributeFilters: { GarmentQuality: ['organic'], ProductStatus: ['activated'] },
-  },
-  {
-    id: 'hoodies',
-    label: 'Hoodies',
-    catalogUid: 'hoodies',
-    technique: 'dtg',
-    attributeFilters: { ProductStatus: ['activated'] },
-  },
-  {
-    id: 'mugs',
-    label: 'Mugs',
-    catalogUid: 'mugs',
-    technique: 'all',
-    attributeFilters: { ProductStatus: ['activated'] },
-  },
-  {
-    id: 'posters',
-    label: 'Posters',
-    catalogUid: 'posters',
-    technique: 'all',
-    attributeFilters: { ProductStatus: ['activated'] },
-  },
-];
+const APPAREL_DTG_CATALOGS = new Set([
+  't-shirts',
+  'hoodies',
+  'sweatshirts',
+  'polos',
+  'tank-tops',
+  'long-sleeves',
+]);
 
 const FACET_PRIORITY = [
   { uid: 'ApparelManufacturer', label: 'Brand' },
   { uid: 'GarmentCut', label: 'Fit / Cut' },
   { uid: 'GarmentQuality', label: 'Quality' },
-  { uid: 'GarmentPrint', label: 'Print Area' },
+  { uid: 'GarmentSubcategory', label: 'Style' },
   { uid: 'MugMaterial', label: 'Material' },
   { uid: 'PaperType', label: 'Paper' },
 ] as const;
+
+const SORT_OPTIONS: ReadonlyArray<{ id: CatalogSearchSortBy; label: string }> = [
+  { id: 'default', label: 'Recommended (Branded First)' },
+  { id: 'brand_asc', label: 'Brand (A–Z)' },
+  { id: 'most_colors', label: 'Most Colors' },
+  { id: 'most_variants', label: 'Most SKUs' },
+];
 
 const MARKET_PRESETS = [
   { id: 'DE-EUR', label: 'DE · EUR', country: 'DE', currency: 'EUR' },
@@ -160,10 +139,13 @@ export function Step1SupplierStep({
   brand,
   printPlacementLabel,
   fabricSummary,
+  familyAttributes,
   variants,
   onSelectFamily,
   onChangeVariants,
 }: Step1SupplierStepProps) {
+  const catalogSectionRef = useRef<HTMLElement | null>(null);
+
   const [pickerMode, setPickerMode] = useState<PickerMode>('browse');
   const [pickerOpen, setPickerOpen] = useState<boolean>(() => !externalFamilyKey);
 
@@ -173,13 +155,18 @@ export function Step1SupplierStep({
   const [attributeFilters, setAttributeFilters] = useState<Record<string, string[]>>({
     ProductStatus: ['activated'],
   });
-  const [printTechnique, setPrintTechnique] = useState<PrintTechniqueFilter>('dtg');
-  const [activePresetId, setActivePresetId] = useState<string | null>(null);
+  const [printTechnique, setPrintTechnique] = useState<CatalogPrintTechnique>(() =>
+    APPAREL_DTG_CATALOGS.has(catalogUid || 't-shirts') ? 'dtg' : 'all',
+  );
+  const [sortBy, setSortBy] = useState<CatalogSearchSortBy>('default');
   const [searchText, setSearchText] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
 
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSizeOption>(12);
   const [families, setFamilies] = useState<CatalogSearchFamilyPreviewDto[]>([]);
+  const [totalFamilies, setTotalFamilies] = useState<number | null>(null);
   const [hasMore, setHasMore] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [searchRevision, setSearchRevision] = useState(0);
   const [loadingCatalogs, setLoadingCatalogs] = useState(false);
   const [loadingFamilyUid, setLoadingFamilyUid] = useState<string | null>(null);
@@ -193,10 +180,14 @@ export function Step1SupplierStep({
   );
   const [resolvedContext, setResolvedContext] = useState<ResolvedProductContext | null>(null);
 
-  // Variant curation & live cost preview state
+  // Variant curation, print placement switching & live cost preview state
   const [allLoadedVariants, setAllLoadedVariants] = useState<TemplateVariantSnapshotDto[]>(
     () => [...variants],
   );
+  const [availablePrintConfigs, setAvailablePrintConfigs] = useState<
+    CatalogPrintConfigOptionDto[]
+  >([]);
+  const [switchingPrintKey, setSwitchingPrintKey] = useState<string | null>(null);
   const [marketId, setMarketId] = useState<string>('DE-EUR');
   const [previewQuotes, setPreviewQuotes] = useState<CatalogVariantPriceQuoteDto[]>([]);
   const [loadingPrices, setLoadingPrices] = useState(false);
@@ -207,6 +198,20 @@ export function Step1SupplierStep({
     [marketId],
   );
 
+  // Debounce search input without causing extra effect loops
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch((prev) => {
+        const next = searchText.trim();
+        if (prev !== next) {
+          setPage(1);
+        }
+        return next;
+      });
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [searchText]);
+
   // Sync full variant pool when resuming an existing template draft
   useEffect(() => {
     setAllLoadedVariants((prev) => {
@@ -214,6 +219,53 @@ export function Step1SupplierStep({
       return [...variants];
     });
   }, [variants]);
+
+  // Lazily hydrate availablePrintConfigs & full variant pool when resuming an existing draft
+  useEffect(() => {
+    if (!externalFamilyKey || !familyAttributes || Object.keys(familyAttributes).length === 0) {
+      return;
+    }
+    if (availablePrintConfigs.length > 0) return;
+
+    let active = true;
+    async function hydrateExistingFamily() {
+      const res = await fetch(
+        `/api/catalog/providers/${provider}/catalogs/${encodeURIComponent(catalogUid)}/family-variants`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            familyKey: externalFamilyKey,
+            familyAttributes,
+          }),
+        },
+      ).catch(() => null);
+      if (!active || !res?.ok) return;
+      const detail = (await res.json().catch(() => null)) as CatalogFamilyVariantsResponseDto | null;
+      if (!active || !detail) return;
+      if (detail.availablePrintConfigs && detail.availablePrintConfigs.length > 0) {
+        setAvailablePrintConfigs(detail.availablePrintConfigs);
+      }
+      const activeOnly = detail.variants.filter((v) => v.status === 'ACTIVE');
+      const pool = (activeOnly.length > 0 ? activeOnly : detail.variants).map(
+        toTemplateVariantSnapshot,
+      );
+      if (pool.length > variants.length) {
+        setAllLoadedVariants(pool);
+      }
+    }
+    void hydrateExistingFamily();
+    return () => {
+      active = false;
+    };
+  }, [
+    provider,
+    catalogUid,
+    externalFamilyKey,
+    familyAttributes,
+    availablePrintConfigs.length,
+    variants.length,
+  ]);
 
   // Load provider catalog list
   useEffect(() => {
@@ -267,43 +319,30 @@ export function Step1SupplierStep({
     [catalogDetail],
   );
 
-  // Build effective server-side attribute filters combining explicit facets + printTechnique
-  const effectiveServerFilters = useMemo(() => {
-    const next: Record<string, string[]> = { ProductStatus: ['activated'] };
+  const serverFiltersKey = useMemo(() => {
+    const cleaned: Record<string, string[]> = { ProductStatus: ['activated'] };
     for (const [k, vals] of Object.entries(attributeFilters)) {
-      if (vals.length > 0) next[k] = vals;
+      if (vals.length > 0) cleaned[k] = vals;
     }
+    return JSON.stringify(cleaned);
+  }, [attributeFilters]);
 
-    if (!next.GarmentPrint && catalogDetail && printTechnique !== 'all') {
-      const printAttr = catalogDetail.attributes.find((a) => a.attributeUid === 'GarmentPrint');
-      if (printAttr && printAttr.values.length > 0) {
-        const matching = printAttr.values
-          .filter((v) =>
-            printTechnique === 'embroidery'
-              ? isEmbroideryPrintCode(v.valueUid, v.title)
-              : !isEmbroideryPrintCode(v.valueUid, v.title),
-          )
-          .map((v) => v.valueUid);
-        if (matching.length > 0 && matching.length < printAttr.values.length) {
-          next.GarmentPrint = matching;
-        }
-      }
-    }
+  const browseInputKind = useMemo(() => classifySupplierIdInput(searchText), [searchText]);
 
-    return next;
-  }, [attributeFilters, catalogDetail, printTechnique]);
-
-  const effectiveFiltersKey = useMemo(
-    () => JSON.stringify(effectiveServerFilters),
-    [effectiveServerFilters],
-  );
-
-  // Fetch catalog families whenever catalog or server filters change
+  // Fetch full-catalog physical blanks for the current page
   useEffect(() => {
     if (!activeCatalogUid) return;
     const controller = new AbortController();
-    const parsedFilters = JSON.parse(effectiveFiltersKey) as Record<string, string[]>;
-    async function searchFamilies() {
+    const parsedFilters = JSON.parse(serverFiltersKey) as Record<string, string[]>;
+    const offset = (page - 1) * pageSize;
+    const effectiveSearch =
+      browseInputKind === 'GELATO_PRODUCT_UID' ||
+      browseInputKind === 'GELATO_TEMPLATE_UUID' ||
+      browseInputKind === 'GELATO_URL'
+        ? undefined
+        : debouncedSearch || undefined;
+
+    async function searchPhysicalBlanks() {
       setLoadingCatalogs(true);
       setError(null);
       try {
@@ -318,8 +357,12 @@ export function Step1SupplierStep({
             signal: controller.signal,
             body: JSON.stringify({
               attributeFilters: parsedFilters,
-              limit: 24,
-              offset: 0,
+              groupBy: 'physical_blank',
+              printTechnique,
+              ...(effectiveSearch ? { search: effectiveSearch } : {}),
+              sortBy,
+              limit: pageSize,
+              offset,
             }),
           },
         );
@@ -329,16 +372,19 @@ export function Step1SupplierStep({
           | { message?: string };
         if (!res.ok) {
           setFamilies([]);
+          setTotalFamilies(0);
           setHasMore(false);
           setError(('message' in raw && raw.message) || 'Unable to load supplier catalog products.');
           return;
         }
         const body = raw as CatalogSearchResponseDto;
         setFamilies(body.families);
+        setTotalFamilies(body.totalFamilies ?? body.families.length);
         setHasMore(Boolean(body.hasMore));
       } catch {
         if (!controller.signal.aborted) {
           setFamilies([]);
+          setTotalFamilies(0);
           setHasMore(false);
           setError('Unable to load supplier catalog products.');
         }
@@ -346,90 +392,32 @@ export function Step1SupplierStep({
         if (!controller.signal.aborted) setLoadingCatalogs(false);
       }
     }
-    void searchFamilies();
+    void searchPhysicalBlanks();
     return () => {
       controller.abort();
     };
-  }, [provider, activeCatalogUid, effectiveFiltersKey, searchRevision]);
+  }, [
+    provider,
+    activeCatalogUid,
+    serverFiltersKey,
+    printTechnique,
+    debouncedSearch,
+    browseInputKind,
+    sortBy,
+    page,
+    pageSize,
+    searchRevision,
+  ]);
 
-  async function handleLoadMoreFamilies() {
-    if (!activeCatalogUid || loadingMore || !hasMore) return;
-    setLoadingMore(true);
-    setError(null);
-    try {
-      const res = await fetch(
-        `/api/catalog/providers/${provider}/catalogs/${encodeURIComponent(activeCatalogUid)}/search`,
-        {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            ...(searchRevision > 0 ? { 'x-cilqe-refresh': '1' } : {}),
-          },
-          body: JSON.stringify({
-            attributeFilters: effectiveServerFilters,
-            limit: 24,
-            offset: families.length,
-          }),
-        },
-      );
-      const raw = (await res.json().catch(() => ({}))) as
-        | CatalogSearchResponseDto
-        | { message?: string };
-      if (!res.ok) {
-        setError(('message' in raw && raw.message) || 'Unable to load more supplier products.');
-        return;
-      }
-      const body = raw as CatalogSearchResponseDto;
-      setFamilies((prev) => {
-        const seen = new Set(prev.map((f) => f.familyKey));
-        return [...prev, ...body.families.filter((f) => !seen.has(f.familyKey))];
-      });
-      setHasMore(Boolean(body.hasMore));
-    } finally {
-      setLoadingMore(false);
+  const categoryPills = useMemo(() => {
+    if (catalogs.length === 0) {
+      return POPULAR_CATEGORY_PILLS.slice(0, 4);
     }
-  }
-
-  const browseInputKind = useMemo(() => classifySupplierIdInput(searchText), [searchText]);
-
-  const matchedCatalogSkuValue = useMemo(() => {
-    const q = searchText.trim().toLowerCase();
-    if (!q || !catalogDetail) return null;
-    const skuAttr = catalogDetail.attributes.find(
-      (a) => a.attributeUid === 'ApparelManufacturerSKU',
+    const available = POPULAR_CATEGORY_PILLS.filter((p) =>
+      catalogs.some((c) => c.catalogUid === p.uid),
     );
-    if (!skuAttr) return null;
-    const found = skuAttr.values.find(
-      (v) => v.valueUid.toLowerCase() === q || v.title.toLowerCase() === q,
-    );
-    return found?.valueUid ?? null;
-  }, [searchText, catalogDetail]);
-
-  const visibleGroups = useMemo(() => {
-    const grouped = groupPhysicalBlankFamilies(families);
-    const techniqueFiltered = grouped
-      .map((group) => {
-        if (printTechnique === 'all' || !hasGarmentPrintFacet) return group;
-        const filteredOpts = group.printOptions.filter((opt) =>
-          printTechnique === 'embroidery' ? opt.isEmbroidery : !opt.isEmbroidery,
-        );
-        if (filteredOpts.length === 0) return null;
-        return {
-          ...group,
-          primaryFamily: filteredOpts[0]!.family,
-          printOptions: filteredOpts,
-        } satisfies PhysicalBlankGroup;
-      })
-      .filter((g): g is PhysicalBlankGroup => g !== null);
-
-    const q = searchText.trim().toLowerCase();
-    if (!q) return techniqueFiltered;
-    return techniqueFiltered.filter((g) => {
-      const optionLabels = g.printOptions.map((o) => `${o.label} ${o.printCode ?? ''}`).join(' ');
-      const haystack = `${g.title} ${g.brandLabel ?? ''} ${g.skuLabel ?? ''} ${g.cutLabel ?? ''} ${g.qualityLabel ?? ''} ${g.fabricSummary ?? ''} ${optionLabels}`.toLowerCase();
-      return haystack.includes(q);
-    });
-  }, [families, printTechnique, hasGarmentPrintFacet, searchText]);
+    return available.length > 0 ? available : catalogs.slice(0, 6).map((c) => ({ uid: c.catalogUid, label: c.title }));
+  }, [catalogs]);
 
   const availableFacetControls = useMemo(() => {
     if (!catalogDetail) return [];
@@ -447,26 +435,129 @@ export function Step1SupplierStep({
     return controls.slice(0, 4);
   }, [catalogDetail]);
 
+  const activeFilterChips = useMemo(() => {
+    const chips: Array<{ key: string; label: string; onClear: () => void }> = [];
+    for (const facet of availableFacetControls) {
+      const valUid = attributeFilters[facet.uid]?.[0];
+      if (!valUid) continue;
+      const valTitle = facet.values.find((v) => v.valueUid === valUid)?.title ?? valUid;
+      chips.push({
+        key: `facet-${facet.uid}`,
+        label: `${facet.label}: ${valTitle}`,
+        onClear: () => {
+          setPage(1);
+          setAttributeFilters((prev) => {
+            const next = { ...prev };
+            delete next[facet.uid];
+            return next;
+          });
+        },
+      });
+    }
+    if (attributeFilters.ApparelManufacturerSKU?.[0]) {
+      const sku = attributeFilters.ApparelManufacturerSKU[0]!;
+      chips.push({
+        key: 'facet-sku',
+        label: `SKU: ${sku.toUpperCase()}`,
+        onClear: () => {
+          setPage(1);
+          setAttributeFilters((prev) => {
+            const next = { ...prev };
+            delete next.ApparelManufacturerSKU;
+            return next;
+          });
+        },
+      });
+    }
+    if (debouncedSearch) {
+      chips.push({
+        key: 'search',
+        label: `Search: "${debouncedSearch}"`,
+        onClear: () => {
+          setSearchText('');
+          setDebouncedSearch('');
+          setPage(1);
+        },
+      });
+    }
+    if (hasGarmentPrintFacet && printTechnique === 'embroidery') {
+      chips.push({
+        key: 'technique',
+        label: 'Technique: Embroidery',
+        onClear: () => {
+          setPrintTechnique('dtg');
+          setPage(1);
+        },
+      });
+    }
+    return chips;
+  }, [availableFacetControls, attributeFilters, debouncedSearch, hasGarmentPrintFacet, printTechnique]);
+
+  const selectedPhysicalBlankKey = useMemo(() => {
+    if (!externalFamilyKey || !familyAttributes) return null;
+    return extractPhysicalBlankKeyClient(catalogUid, familyAttributes);
+  }, [externalFamilyKey, catalogUid, familyAttributes]);
+
+  const totalPages = useMemo(() => {
+    if (totalFamilies !== null) {
+      return Math.max(1, Math.ceil(totalFamilies / pageSize));
+    }
+    return page + (hasMore ? 1 : 0);
+  }, [totalFamilies, pageSize, page, hasMore]);
+
+  const paginationPages = useMemo(
+    () => buildPaginationPages(page, totalPages),
+    [page, totalPages],
+  );
+
+  const rangeStart = families.length === 0 ? 0 : (page - 1) * pageSize + 1;
+  const rangeEnd = families.length === 0 ? 0 : rangeStart + families.length - 1;
+
+  function scrollToCatalogTop() {
+    catalogSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
   function applyLoadedFamilyDetail(
     detail: CatalogFamilyVariantsResponseDto,
-    matchedUid?: string,
-    fallbackSingleVariant = false,
+    options?: {
+      matchedUid?: string;
+      fallbackSingleVariant?: boolean;
+      preserveColors?: Set<string>;
+      preserveSizes?: Set<string>;
+      keepPickerOpen?: boolean;
+    },
   ) {
     const activeOnly = detail.variants.filter((v) => v.status === 'ACTIVE');
     const sourceList = activeOnly.length > 0 ? activeOnly : detail.variants;
-    const snapshots = sourceList.map(toTemplateVariantSnapshot);
-    setAllLoadedVariants(snapshots);
+    const allSnapshots = sourceList.map(toTemplateVariantSnapshot);
+    setAllLoadedVariants(allSnapshots);
+    setAvailablePrintConfigs(detail.availablePrintConfigs ?? []);
     setPreviewQuotes([]);
 
-    if (matchedUid) {
+    let selectedSnapshots = allSnapshots;
+    if (options?.preserveColors && options?.preserveSizes) {
+      const filtered = allSnapshots.filter(
+        (v) =>
+          (options.preserveColors!.size === 0 ||
+            options.preserveColors!.has(extractVariantColor(v).toLowerCase())) &&
+          (options.preserveSizes!.size === 0 ||
+            options.preserveSizes!.has(extractVariantSize(v).toLowerCase())),
+      );
+      if (filtered.length > 0) {
+        selectedSnapshots = filtered;
+      }
+    }
+
+    if (options?.matchedUid) {
       const matchedVariant =
-        snapshots.find((v) => v.externalProductUid === matchedUid) ?? snapshots[0];
+        selectedSnapshots.find((v) => v.externalProductUid === options.matchedUid) ??
+        selectedSnapshots[0];
       setResolvedContext({
-        matchedProductUid: matchedUid,
+        matchedProductUid: options.matchedUid,
         matchedColor: matchedVariant ? extractVariantColor(matchedVariant) : 'Default',
         matchedSize: matchedVariant ? extractVariantSize(matchedVariant) : 'One Size',
-        fallbackSingleVariant,
-        totalFamilyVariants: snapshots.length,
+        fallbackSingleVariant: Boolean(options.fallbackSingleVariant),
+        totalFamilyVariants: allSnapshots.length,
         scope: 'all',
       });
     } else {
@@ -484,10 +575,12 @@ export function Step1SupplierStep({
       fabricSummary: detail.fabricSummary,
       familyAttributes: detail.familyAttributes,
       variantAxes: detail.variantAxes,
-      variants: snapshots,
+      variants: selectedSnapshots,
       loadedDetail: detail,
     });
-    setPickerOpen(false);
+    if (!options?.keepPickerOpen) {
+      setPickerOpen(false);
+    }
   }
 
   async function handleChooseFamily(fam: CatalogSearchFamilyPreviewDto) {
@@ -520,6 +613,49 @@ export function Step1SupplierStep({
     }
   }
 
+  async function handleSwitchPrintConfig(opt: CatalogPrintConfigOptionDto) {
+    if (opt.familyKey === externalFamilyKey || switchingPrintKey) return;
+    setSwitchingPrintKey(opt.familyKey);
+    setError(null);
+
+    const hasSubsetCuration = variants.length > 0 && variants.length < poolForSelection.length;
+    const preserveColors = hasSubsetCuration
+      ? new Set(selectedColors.map((c) => c.name.toLowerCase()))
+      : undefined;
+    const preserveSizes = hasSubsetCuration
+      ? new Set(selectedSizes.map((s) => s.toLowerCase()))
+      : undefined;
+
+    try {
+      const res = await fetch(
+        `/api/catalog/providers/${provider}/catalogs/${encodeURIComponent(catalogUid)}/family-variants`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            familyKey: opt.familyKey,
+            familyAttributes: opt.familyAttributes,
+          }),
+        },
+      );
+      const body = (await res.json().catch(() => ({}))) as
+        | CatalogFamilyVariantsResponseDto
+        | { message?: string };
+      if (!res.ok) {
+        setError(('message' in body && body.message) || 'Failed to switch print placement.');
+        return;
+      }
+
+      applyLoadedFamilyDetail(body as CatalogFamilyVariantsResponseDto, {
+        ...(preserveColors ? { preserveColors } : {}),
+        ...(preserveSizes ? { preserveSizes } : {}),
+        keepPickerOpen: pickerOpen,
+      });
+    } finally {
+      setSwitchingPrintKey(null);
+    }
+  }
+
   async function resolveExactProductUid(rawUid: string) {
     const trimmed = rawUid.trim();
     if (!trimmed) return;
@@ -548,11 +684,10 @@ export function Step1SupplierStep({
       }
       const resolved = body as ResolveSupplierProductResponseDto;
       setActiveCatalogUid(resolved.catalogUid);
-      applyLoadedFamilyDetail(
-        resolved.family,
-        resolved.matchedProductUid,
-        resolved.fallbackSingleVariant,
-      );
+      applyLoadedFamilyDetail(resolved.family, {
+        matchedUid: resolved.matchedProductUid,
+        fallbackSingleVariant: resolved.fallbackSingleVariant,
+      });
     } finally {
       setResolvingProductId(false);
     }
@@ -585,6 +720,8 @@ export function Step1SupplierStep({
               ProductStatus: ['activated'],
               ApparelManufacturerSKU: [skuFilterVal],
             },
+            groupBy: 'physical_blank',
+            printTechnique: 'all',
             limit: 24,
             offset: 0,
           }),
@@ -659,34 +796,26 @@ export function Step1SupplierStep({
   }
 
   function handleSelectCatalog(nextCatalogUid: string) {
-    setActivePresetId(null);
+    if (nextCatalogUid === activeCatalogUid) return;
     setActiveCatalogUid(nextCatalogUid);
     setAttributeFilters({ ProductStatus: ['activated'] });
-    setPrintTechnique(
-      ['t-shirts', 'hoodies', 'sweatshirts', 'polos', 'tank-tops', 'long-sleeves'].includes(
-        nextCatalogUid,
-      )
-        ? 'dtg'
-        : 'all',
-    );
-  }
-
-  function handleApplyPreset(preset: QuickPreset) {
-    setActivePresetId(preset.id);
-    setActiveCatalogUid(preset.catalogUid);
-    setPrintTechnique(preset.technique);
-    setAttributeFilters({ ...preset.attributeFilters });
+    setPrintTechnique(APPAREL_DTG_CATALOGS.has(nextCatalogUid) ? 'dtg' : 'all');
+    setSearchText('');
+    setDebouncedSearch('');
+    setPage(1);
   }
 
   function handleResetFilters() {
-    setActivePresetId(null);
     setSearchText('');
+    setDebouncedSearch('');
     setAttributeFilters({ ProductStatus: ['activated'] });
     setPrintTechnique(hasGarmentPrintFacet ? 'dtg' : 'all');
+    setSortBy('default');
+    setPage(1);
   }
 
   function handleFacetChange(attributeUid: string, valueUid: string) {
-    setActivePresetId(null);
+    setPage(1);
     setAttributeFilters((prev) => {
       const next = { ...prev };
       if (!valueUid) {
@@ -696,6 +825,12 @@ export function Step1SupplierStep({
       }
       return next;
     });
+  }
+
+  function handlePageChange(nextPage: number) {
+    if (nextPage < 1 || nextPage > totalPages || nextPage === page) return;
+    setPage(nextPage);
+    scrollToCatalogTop();
   }
 
   async function handlePreviewBaseCosts() {
@@ -742,6 +877,11 @@ export function Step1SupplierStep({
   const checklistSlots = useMemo(
     () => deriveAssetChecklistSlots(category, variants, 'front', fabricSummary),
     [category, variants, fabricSummary],
+  );
+
+  const printConfigGroups = useMemo(
+    () => partitionPrintConfigs(availablePrintConfigs, externalFamilyKey),
+    [availablePrintConfigs, externalFamilyKey],
   );
 
   const priceSummary = useMemo(() => {
@@ -797,47 +937,54 @@ export function Step1SupplierStep({
     if (next.length > 0) onChangeVariants(next);
   }
 
-  function renderBlankGroupCard(group: PhysicalBlankGroup) {
-    const selectedOption = group.printOptions.find((o) => o.familyKey === externalFamilyKey);
-    const targetFamily = selectedOption?.family ?? group.primaryFamily;
-    const isSelected = Boolean(selectedOption);
-    const isBusy = group.printOptions.some((o) => o.familyKey === loadingFamilyUid);
+  function renderBlankCard(fam: CatalogSearchFamilyPreviewDto) {
+    const attrs = fam.familyAttributes ?? {};
+    const physKey = extractPhysicalBlankKeyClient(fam.catalogUid, attrs);
+    const isSelected =
+      Boolean(externalFamilyKey) &&
+      (fam.familyKey === externalFamilyKey ||
+        (selectedPhysicalBlankKey !== null && physKey === selectedPhysicalBlankKey));
+    const isBusy = loadingFamilyUid === fam.familyKey;
     const isDisabled = Boolean(loadingFamilyUid);
 
+    const cutLabel = formatBlankAttributeToken(attrs.GarmentCut);
+    const qualityLabel = formatBlankAttributeToken(attrs.GarmentQuality);
+    const sizeRangeLabel = formatSizeRangeClient(fam.sizeOptions);
+    const cardTitle = stripBrandPrefixFromTitle(fam.familyTitle, fam.brand);
+
+    const swatches =
+      fam.colorOptions.length > 0
+        ? fam.colorOptions.map((c) => ({
+            name: c.name,
+            hex: resolveSwatchHex(c.name, c.hex),
+          }))
+        : fam.colorSwatches.map((hex, i) => ({ name: `Color ${i + 1}`, hex }));
+
     return (
-      <div
-        key={group.groupKey}
-        role="button"
-        tabIndex={isDisabled ? -1 : 0}
-        aria-disabled={isDisabled}
+      <button
+        key={fam.familyKey}
+        type="button"
+        disabled={isDisabled}
         data-testid="wizard-supplier-card"
-        onClick={() => {
-          if (!isDisabled) void handleChooseFamily(targetFamily);
-        }}
-        onKeyDown={(e) => {
-          if ((e.key === 'Enter' || e.key === ' ') && !isDisabled) {
-            e.preventDefault();
-            void handleChooseFamily(targetFamily);
-          }
-        }}
-        className={`flex flex-col justify-between gap-2.5 rounded-xl border p-3.5 text-left transition ${
+        onClick={() => void handleChooseFamily(fam)}
+        className={`flex flex-col justify-between gap-3 rounded-xl border p-4 text-left transition ${
           isDisabled ? 'cursor-wait opacity-70' : 'cursor-pointer'
         } ${
           isSelected
             ? 'border-emerald-500 bg-emerald-950/30 ring-1 ring-emerald-500/40'
-            : 'border-slate-800 bg-slate-950/70 hover:border-slate-600'
+            : 'border-slate-800 bg-slate-950/75 hover:border-slate-600 hover:bg-slate-950'
         }`}
       >
         <div className="flex items-start gap-3">
           <div className="h-12 w-12 shrink-0 overflow-hidden rounded-lg border border-slate-800 bg-slate-900">
             <ProductFamilyVisual
               compact
-              category={group.inferredCategory}
+              category={fam.inferredCategory}
               provider={provider}
-              catalogUid={group.catalogUid}
-              title={group.title}
-              previewImageUrl={targetFamily.previewImageUrl}
-              activeColorHex={group.colorSwatches[0] ?? null}
+              catalogUid={fam.catalogUid}
+              title={cardTitle}
+              previewImageUrl={fam.previewImageUrl}
+              activeColorHex={swatches[0]?.hex ?? null}
             />
           </div>
 
@@ -845,22 +992,16 @@ export function Step1SupplierStep({
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[10px] font-semibold uppercase tracking-wider text-emerald-400">
-                  {group.brandLabel
-                    ? group.skuLabel
-                      ? `${group.brandLabel} ${group.skuLabel}`
-                      : group.brandLabel
-                    : group.isUnbranded
-                      ? 'Unbranded Blank'
-                      : group.inferredCategory}
+                  {fam.brand ?? 'Unbranded Blank'}
                 </span>
-                {group.cutLabel ? (
+                {cutLabel ? (
                   <span className="rounded bg-slate-800/90 px-1.5 py-0.5 text-[10px] text-slate-300">
-                    {group.cutLabel}
+                    {cutLabel}
                   </span>
                 ) : null}
-                {group.qualityLabel ? (
+                {qualityLabel ? (
                   <span className="rounded bg-slate-800/90 px-1.5 py-0.5 text-[10px] text-slate-300">
-                    {group.qualityLabel}
+                    {qualityLabel}
                   </span>
                 ) : null}
               </div>
@@ -873,66 +1014,50 @@ export function Step1SupplierStep({
             </div>
 
             <p className="mt-1 line-clamp-2 text-xs font-semibold leading-snug text-white">
-              {isBusy ? 'Loading variants...' : group.title}
+              {isBusy ? 'Loading variants...' : cardTitle}
             </p>
 
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-slate-400">
-              <span>{targetFamily.variantCount} SKU(s)</span>
-              {group.sizeRangeLabel ? <span>&middot; {group.sizeRangeLabel}</span> : null}
-              {group.fabricSummary ? (
-                <span className="truncate">&middot; {group.fabricSummary}</span>
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-400">
+              <span>{fam.variantCount} SKUs</span>
+              {sizeRangeLabel ? <span>&middot; {sizeRangeLabel}</span> : null}
+              {fam.fabricSummary ? (
+                <span className="truncate">&middot; {fam.fabricSummary}</span>
               ) : null}
             </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-800/80 pt-2">
-          <div className="flex flex-wrap items-center gap-1">
-            {group.printOptions.map((opt) => {
-              const isOptSelected = opt.familyKey === externalFamilyKey;
-              const isActiveOption = isOptSelected || (!isSelected && opt === group.printOptions[0]);
-              return (
-                <button
-                  key={opt.familyKey}
-                  type="button"
-                  disabled={isDisabled}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    void handleChooseFamily(opt.family);
-                  }}
-                  title={`${opt.label} (${opt.variantCount} variants)`}
-                  className={`rounded-md border px-2 py-0.5 text-[10px] font-medium transition ${
-                    isOptSelected
-                      ? 'border-emerald-500 bg-emerald-600/30 text-emerald-200'
-                      : isActiveOption
-                        ? 'border-slate-700 bg-slate-800 text-slate-200 hover:border-emerald-500/60'
-                        : 'border-slate-800 bg-slate-900/70 text-slate-400 hover:border-slate-600 hover:text-slate-200'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
+        <div className="flex items-center justify-between gap-2 border-t border-slate-800/80 pt-2.5">
+          <div className="flex min-w-0 items-center gap-2">
+            {swatches.length > 0 ? (
+              <div className="flex items-center -space-x-1">
+                {swatches.slice(0, 8).map((sw) => (
+                  <span
+                    key={`${sw.name}-${sw.hex}`}
+                    title={sw.name}
+                    className="h-3.5 w-3.5 rounded-full border border-slate-900 ring-1 ring-slate-600/70"
+                    style={{ backgroundColor: sw.hex }}
+                  />
+                ))}
+                {swatches.length > 8 ? (
+                  <span className="pl-2 text-[10px] text-slate-400">+{swatches.length - 8}</span>
+                ) : null}
+              </div>
+            ) : null}
+            <span className="text-[11px] text-slate-400">
+              {swatches.length} {swatches.length === 1 ? 'color' : 'colors'}
+            </span>
           </div>
 
-          {group.colorSwatches.length > 0 ? (
-            <div className="flex items-center -space-x-1">
-              {group.colorSwatches.slice(0, 6).map((hex) => (
-                <span
-                  key={hex}
-                  className="h-3.5 w-3.5 rounded-full border border-slate-900 ring-1 ring-slate-600/70"
-                  style={{ backgroundColor: hex }}
-                />
-              ))}
-              {group.colorSwatches.length > 6 ? (
-                <span className="pl-2 text-[10px] text-slate-400">
-                  +{group.colorSwatches.length - 6}
-                </span>
-              ) : null}
-            </div>
-          ) : null}
+          <span
+            className={`shrink-0 text-[11px] font-medium ${
+              isSelected ? 'text-emerald-300' : 'text-slate-300'
+            }`}
+          >
+            {isBusy ? 'Loading...' : isSelected ? '✓ Selected' : 'Select →'}
+          </span>
         </div>
-      </div>
+      </button>
     );
   }
 
@@ -1006,13 +1131,15 @@ export function Step1SupplierStep({
 
       {/* Dual-Mode Supplier Picker */}
       {pickerOpen || !externalFamilyKey ? (
-        <section className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/60 p-5">
+        <section
+          ref={catalogSectionRef}
+          className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/60 p-5"
+        >
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-base font-semibold text-white">1. Choose a Supplier Product</h2>
               <p className="text-xs text-slate-400">
-                Browse deduplicated Gelato Catalog v3 blanks or jump straight to a product by
-                supplier product ID or style SKU.
+                Browse all active Gelato blanks or jump directly by product UID or manufacturer SKU.
               </p>
             </div>
 
@@ -1143,51 +1270,43 @@ export function Step1SupplierStep({
                     Matching blanks for SKU in {activeCatalogUid}:
                   </p>
                   <div className="grid gap-3 sm:grid-cols-2">
-                    {groupPhysicalBlankFamilies(skuSearchResults).map(renderBlankGroupCard)}
+                    {skuSearchResults.map(renderBlankCard)}
                   </div>
                 </div>
               ) : null}
             </div>
           ) : (
             <div className="space-y-4">
-              {/* Quick Presets */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              {/* Category Quick Bar + Full Catalog Dropdown */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-[11px] font-medium text-slate-400">Quick Presets:</span>
-                  {QUICK_PRESETS.map((preset) => (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() => handleApplyPreset(preset)}
-                      className={`rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
-                        activePresetId === preset.id
-                          ? 'border-emerald-400 bg-emerald-600 text-white'
-                          : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-emerald-500/60 hover:text-white'
-                      }`}
-                    >
-                      {preset.label}
-                    </button>
-                  ))}
+                  {categoryPills.map((pill) => {
+                    const active = activeCatalogUid === pill.uid;
+                    return (
+                      <button
+                        key={pill.uid}
+                        type="button"
+                        onClick={() => handleSelectCatalog(pill.uid)}
+                        className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
+                          active
+                            ? 'border-emerald-500 bg-emerald-600 text-white'
+                            : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-emerald-500/60 hover:text-white'
+                        }`}
+                      >
+                        {pill.label}
+                      </button>
+                    );
+                  })}
                 </div>
-                <button
-                  type="button"
-                  onClick={handleResetFilters}
-                  className="rounded-md border border-slate-700 px-2.5 py-1 text-[11px] text-slate-300 hover:bg-slate-800"
-                >
-                  Reset Filters
-                </button>
-              </div>
 
-              {/* Primary Search + Catalog + Technique Strip */}
-              <div className="grid gap-3 md:grid-cols-12">
-                <div className="md:col-span-3">
-                  <label className="block text-[11px] font-medium text-slate-400">
-                    Catalog
+                <div className="flex items-center gap-2">
+                  <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
+                    <span>Catalog:</span>
                     <select
                       aria-label="Supplier Catalog"
                       value={activeCatalogUid}
                       onChange={(e) => handleSelectCatalog(e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white"
+                      className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-white"
                     >
                       {catalogs.length === 0 ? (
                         <option value={activeCatalogUid}>{activeCatalogUid}</option>
@@ -1201,15 +1320,19 @@ export function Step1SupplierStep({
                     </select>
                   </label>
                 </div>
+              </div>
 
-                <div className="md:col-span-5">
+              {/* Row 1: Full-Catalog Search + Print Technique Toggle */}
+              <div className="grid gap-3 md:grid-cols-12">
+                <div className={hasGarmentPrintFacet ? 'md:col-span-8' : 'md:col-span-12'}>
                   <label className="block text-[11px] font-medium text-slate-400">
-                    Search Blank, Brand, SKU, or Paste Product ID
+                    Search Blanks Across Full Catalog (or paste Gelato productUid)
                     <input
                       type="search"
+                      data-testid="step1-catalog-search"
                       value={searchText}
                       onChange={(e) => setSearchText(e.target.value)}
-                      placeholder="e.g. Gildan 5000B, STTU200, crewneck..."
+                      placeholder="e.g. Gildan 64000, Bella+Canvas 3001, organic, heavyweight..."
                       className="mt-1 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder:text-slate-500"
                     />
                   </label>
@@ -1232,7 +1355,7 @@ export function Step1SupplierStep({
                           key={opt.id}
                           type="button"
                           onClick={() => {
-                            setActivePresetId(null);
+                            setPage(1);
                             setPrintTechnique(opt.id);
                           }}
                           className={`rounded-md px-2 py-1.5 font-medium transition ${
@@ -1262,76 +1385,144 @@ export function Step1SupplierStep({
                     {resolvingProductId ? 'Resolving...' : 'Resolve Product ID →'}
                   </button>
                 </div>
-              ) : matchedCatalogSkuValue && !attributeFilters.ApparelManufacturerSKU?.includes(matchedCatalogSkuValue) ? (
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-700/60 bg-sky-950/30 px-3 py-2 text-xs text-sky-200">
-                  <span>
-                    Found style SKU <strong>{matchedCatalogSkuValue.toUpperCase()}</strong> in{' '}
-                    {activeCatalogUid}. Filter catalog server-side?
-                  </span>
+              ) : browseInputKind === 'GELATO_TEMPLATE_UUID' || browseInputKind === 'GELATO_URL' ? (
+                <div className="rounded-lg border border-amber-700/60 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
+                  {browseInputKind === 'GELATO_TEMPLATE_UUID'
+                    ? 'That looks like a Gelato Store Template UUID. Cilqe sources from Gelato Catalog v3 — search by brand/model (e.g. 64000, 3001, STTU200) or paste a catalog productUid.'
+                    : 'Gelato web URLs do not contain the catalog productUid. Search by brand or model code (e.g. 64000, 3001, STTU200).'}
+                </div>
+              ) : null}
+
+              {/* Row 2: Facet Filters + Sort */}
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+                {availableFacetControls.map((facet) => (
+                  <label key={facet.uid} className="block text-[11px] text-slate-400">
+                    {facet.label}
+                    <select
+                      aria-label={facet.label}
+                      value={attributeFilters[facet.uid]?.[0] ?? ''}
+                      onChange={(e) => handleFacetChange(facet.uid, e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                    >
+                      <option value="">All {facet.label}</option>
+                      {facet.values.map((val) => (
+                        <option key={val.valueUid} value={val.valueUid}>
+                          {val.title}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ))}
+
+                <label className="block text-[11px] text-slate-400">
+                  Sort By
+                  <select
+                    aria-label="Sort Blanks"
+                    data-testid="step1-sort-select"
+                    value={sortBy}
+                    onChange={(e) => {
+                      setPage(1);
+                      setSortBy(e.target.value as CatalogSearchSortBy);
+                    }}
+                    className="mt-1 w-full rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                  >
+                    {SORT_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+
+              {/* Active Filter Chips */}
+              {activeFilterChips.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {activeFilterChips.map((chip) => (
+                    <button
+                      key={chip.key}
+                      type="button"
+                      onClick={chip.onClear}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-950 px-2.5 py-0.5 text-[11px] text-slate-200 hover:border-slate-500"
+                    >
+                      <span>{chip.label}</span>
+                      <span className="text-slate-400">&times;</span>
+                    </button>
+                  ))}
                   <button
                     type="button"
-                    onClick={() => handleFacetChange('ApparelManufacturerSKU', matchedCatalogSkuValue)}
-                    className="rounded-md bg-sky-600 px-3 py-1 text-[11px] font-semibold text-white hover:bg-sky-500"
+                    onClick={handleResetFilters}
+                    className="px-2 py-0.5 text-[11px] text-emerald-400 hover:underline"
                   >
-                    Filter by SKU {matchedCatalogSkuValue.toUpperCase()}
+                    Clear all
                   </button>
                 </div>
               ) : null}
 
-              {/* Dynamic Server-Side Attribute Facets */}
-              {availableFacetControls.length > 0 ? (
-                <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-                  {availableFacetControls.map((facet) => (
-                    <label key={facet.uid} className="block text-[11px] text-slate-400">
-                      {facet.label}
-                      <select
-                        aria-label={facet.label}
-                        value={attributeFilters[facet.uid]?.[0] ?? ''}
-                        onChange={(e) => handleFacetChange(facet.uid, e.target.value)}
-                        className="mt-1 w-full rounded-lg border border-slate-800 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+              {/* Results Header Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                <span data-testid="step1-results-count">
+                  {loadingCatalogs ? (
+                    'Discovering active blanks...'
+                  ) : families.length === 0 ? (
+                    'Showing 0 blanks'
+                  ) : (
+                    <>
+                      Showing{' '}
+                      <strong className="text-slate-200">
+                        {rangeStart}–{rangeEnd}
+                      </strong>{' '}
+                      of <strong className="text-slate-200">{totalFamilies ?? families.length}</strong>{' '}
+                      blanks
+                    </>
+                  )}
+                </span>
+
+                <div className="flex items-center gap-3">
+                  <div className="inline-flex items-center gap-1">
+                    <span>Per page:</span>
+                    {([12, 24] as const).map((sz) => (
+                      <button
+                        key={sz}
+                        type="button"
+                        onClick={() => {
+                          if (pageSize !== sz) {
+                            setPageSize(sz);
+                            setPage(1);
+                          }
+                        }}
+                        className={`rounded px-1.5 py-0.5 font-medium transition ${
+                          pageSize === sz
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-slate-800 text-slate-300 hover:text-white'
+                        }`}
                       >
-                        <option value="">All {facet.label}</option>
-                        {facet.values.map((val) => (
-                          <option key={val.valueUid} value={val.valueUid}>
-                            {val.title}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  ))}
+                        {sz}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={loadingCatalogs}
+                    onClick={() => setSearchRevision((r) => r + 1)}
+                    className="text-slate-400 hover:text-slate-200 disabled:opacity-50"
+                  >
+                    Refresh
+                  </button>
                 </div>
-              ) : null}
+              </div>
 
-              {/* Result Summary */}
-              {!loadingCatalogs ? (
-                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
-                  <span>
-                    Showing <strong className="text-slate-200">{visibleGroups.length}</strong>{' '}
-                    unique blank(s) grouped from {families.length} supplier print config(s)
-                  </span>
-                  {printTechnique === 'dtg' && hasGarmentPrintFacet ? (
-                    <button
-                      type="button"
-                      onClick={() => setPrintTechnique('all')}
-                      className="text-emerald-400 hover:underline"
-                    >
-                      Include embroidery blanks
-                    </button>
-                  ) : null}
-                </div>
-              ) : null}
-
-              {/* Deduplicated Physical-Blank Grid */}
+              {/* Compact Physical-Blank Grid */}
               {loadingCatalogs ? (
                 <div className="grid gap-3 sm:grid-cols-2">
-                  {[1, 2, 3, 4].map((n) => (
+                  {[1, 2, 3, 4, 5, 6].map((n) => (
                     <div
                       key={n}
-                      className="h-28 animate-pulse rounded-xl border border-slate-800 bg-slate-950/60"
+                      className="h-32 animate-pulse rounded-xl border border-slate-800 bg-slate-950/60"
                     />
                   ))}
                 </div>
-              ) : visibleGroups.length === 0 ? (
+              ) : families.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-800 bg-slate-950/40 p-6 text-center text-xs text-slate-400">
                   <p>No supplier blanks matched your active filters.</p>
                   <button
@@ -1347,21 +1538,67 @@ export function Step1SupplierStep({
                   data-testid="wizard-supplier-grid"
                   className="grid gap-3 sm:grid-cols-2"
                 >
-                  {visibleGroups.map(renderBlankGroupCard)}
+                  {families.map(renderBlankCard)}
                 </div>
               )}
 
-              {hasMore && !loadingCatalogs ? (
-                <div className="flex justify-center pt-1">
-                  <button
-                    type="button"
-                    disabled={loadingMore}
-                    onClick={() => void handleLoadMoreFamilies()}
-                    className="rounded-lg border border-slate-700 bg-slate-800 px-4 py-1.5 text-xs font-medium text-slate-200 hover:border-emerald-500/60 disabled:opacity-50"
-                  >
-                    {loadingMore ? 'Loading more blanks...' : 'Load More Blanks'}
-                  </button>
-                </div>
+              {/* Numbered Pagination Bar */}
+              {!loadingCatalogs && (totalPages > 1 || hasMore || page > 1) ? (
+                <nav
+                  aria-label="Supplier catalog pagination"
+                  data-testid="step1-pagination"
+                  className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-800/80 pt-3"
+                >
+                  <span data-testid="step1-page-summary" className="text-xs text-slate-400">
+                    Page <strong className="text-slate-200">{page}</strong> of{' '}
+                    <strong className="text-slate-200">{totalPages}</strong>
+                  </span>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      data-testid="step1-page-prev"
+                      disabled={page <= 1}
+                      onClick={() => handlePageChange(page - 1)}
+                      className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs font-medium text-slate-200 hover:border-emerald-500/60 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      &larr; Previous
+                    </button>
+
+                    {paginationPages.map((entry, idx) =>
+                      entry === 'ellipsis' ? (
+                        <span key={`ellipsis-${idx}`} className="px-1.5 text-xs text-slate-500">
+                          &hellip;
+                        </span>
+                      ) : (
+                        <button
+                          key={entry}
+                          type="button"
+                          data-testid={`step1-page-btn-${entry}`}
+                          aria-current={entry === page ? 'page' : undefined}
+                          onClick={() => handlePageChange(entry)}
+                          className={`min-w-[28px] rounded-lg border px-2 py-1 text-xs font-medium transition ${
+                            entry === page
+                              ? 'border-emerald-500 bg-emerald-600 text-white'
+                              : 'border-slate-800 bg-slate-950 text-slate-300 hover:border-slate-600 hover:text-white'
+                          }`}
+                        >
+                          {entry}
+                        </button>
+                      ),
+                    )}
+
+                    <button
+                      type="button"
+                      data-testid="step1-page-next"
+                      disabled={page >= totalPages && !hasMore}
+                      onClick={() => handlePageChange(page + 1)}
+                      className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs font-medium text-slate-200 hover:border-emerald-500/60 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      Next &rarr;
+                    </button>
+                  </div>
+                </nav>
               ) : null}
             </div>
           )}
@@ -1420,13 +1657,13 @@ export function Step1SupplierStep({
         </div>
       ) : null}
 
-      {/* Variant & Colorway Curation */}
+      {/* Variant & Print Placement Curation */}
       {externalFamilyKey ? (
         <section className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/60 p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 className="text-sm font-semibold text-white">
-                Curate Colors &amp; Sizes — {familyName}
+                Curate Print Placement, Colors &amp; Sizes — {familyName}
               </h3>
               <p className="text-xs text-slate-400">
                 {variants.length} of {poolForSelection.length} variant SKU(s) active on this Cilqe
@@ -1472,6 +1709,87 @@ export function Step1SupplierStep({
                   : ''}
               </strong>{' '}
               (not stored on template).
+            </div>
+          ) : null}
+
+          {/* Post-Selection Print Placement Picker */}
+          {availablePrintConfigs.length > 1 ? (
+            <div data-testid="step1-print-config-picker" className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-300">
+                  Print Placement ({availablePrintConfigs.length} supported by supplier)
+                </span>
+                {switchingPrintKey ? (
+                  <span className="text-[11px] text-emerald-300">Switching placement...</span>
+                ) : null}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {printConfigGroups.quickOptions.map((opt) => {
+                  const isActive = opt.familyKey === externalFamilyKey;
+                  return (
+                    <button
+                      key={opt.familyKey}
+                      type="button"
+                      disabled={Boolean(switchingPrintKey)}
+                      onClick={() => void handleSwitchPrintConfig(opt)}
+                      className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                        isActive
+                          ? 'border-emerald-500 bg-emerald-600/30 text-emerald-200'
+                          : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-emerald-500/60 hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+
+                {printConfigGroups.moreOptions.length > 0 ? (
+                  <select
+                    aria-label="More print placements"
+                    data-testid="step1-more-placements-select"
+                    disabled={Boolean(switchingPrintKey)}
+                    value={
+                      printConfigGroups.moreOptions.some((o) => o.familyKey === externalFamilyKey)
+                        ? externalFamilyKey
+                        : ''
+                    }
+                    onChange={(e) => {
+                      const chosen = printConfigGroups.moreOptions.find(
+                        (o) => o.familyKey === e.target.value,
+                      );
+                      if (chosen) void handleSwitchPrintConfig(chosen);
+                    }}
+                    className={`rounded-lg border px-3 py-1.5 text-xs transition ${
+                      printConfigGroups.moreOptions.some((o) => o.familyKey === externalFamilyKey)
+                        ? 'border-emerald-500 bg-emerald-950/50 text-emerald-200'
+                        : 'border-slate-700 bg-slate-950 text-slate-300'
+                    }`}
+                  >
+                    <option value="">
+                      More placements ({printConfigGroups.moreOptions.length})...
+                    </option>
+                    {printConfigGroups.moreDtgOptions.length > 0 ? (
+                      <optgroup label="Multi-Zone DTG">
+                        {printConfigGroups.moreDtgOptions.map((opt) => (
+                          <option key={opt.familyKey} value={opt.familyKey}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ) : null}
+                    {printConfigGroups.moreEmbroideryOptions.length > 0 ? (
+                      <optgroup label="Embroidery">
+                        {printConfigGroups.moreEmbroideryOptions.map((opt) => (
+                          <option key={opt.familyKey} value={opt.familyKey}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ) : null}
+                  </select>
+                ) : null}
+              </div>
             </div>
           ) : null}
 
