@@ -115,6 +115,127 @@ describe('OpenRouter, Vision Calibration & Hybrid DTG Pipeline (ADR-0013)', () =
     });
     expect(res2.modelUsed).toBe('google/gemini-3.1-flash-image');
     expect(mockFetch.mock.calls[2]?.[0]).toContain('/api/v1/chat/completions');
+
+    // Multi-reference additionalReferences + promptOverride forwarding
+    mockFetch.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          data: [{ b64_json: outPng.toString('base64') }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+    await liveAdapter.relightGarmentBlank({
+      photoBytes: dummyPhoto,
+      photoMimeType: 'image/jpeg',
+      additionalReferences: [
+        { bytes: dummyPhoto, mimeType: 'image/jpeg', label: 'Synthetic calibration guide' },
+        { bytes: outPng, mimeType: 'image/png', label: 'Artwork to print' },
+      ],
+      category: 't-shirt',
+      colorHex: '#D5D8DC',
+      colorName: 'Ash',
+      aspectRatio: '4:5',
+      promptOverride: 'CUSTOM MULTI-REF PROMPT',
+    });
+    const multiBody = JSON.parse(String(mockFetch.mock.calls[3]?.[1]?.body));
+    expect(multiBody.prompt).toBe('CUSTOM MULTI-REF PROMPT');
+    expect(multiBody.input_references).toHaveLength(3);
+  });
+
+  it('routes guided artwork placement through OpenRouter by default with multi-ref guides, native 4:5 output, and caching', async () => {
+    const W = 80;
+    const H = 100;
+    const photoJpg = await sharp({
+      create: { width: W, height: H, channels: 3, background: { r: 24, g: 24, b: 26 } },
+    })
+      .jpeg()
+      .toBuffer();
+    const guidePng = await sharp({
+      create: { width: W, height: H, channels: 3, background: { r: 0, g: 200, b: 220 } },
+    })
+      .png()
+      .toBuffer();
+    const artworkPng = await sharp({
+      create: { width: 40, height: 50, channels: 4, background: { r: 240, g: 120, b: 40, alpha: 1 } },
+    })
+      .png()
+      .toBuffer();
+    const returnedPng = await sharp({
+      create: { width: W, height: H, channels: 3, background: { r: 210, g: 212, b: 215 } },
+    })
+      .png()
+      .toBuffer();
+
+    const relightCalls = vi.fn<GarmentRelightPort['relightGarmentBlank']>(async () => ({
+      bytes: returnedPng,
+      mimeType: 'image/png',
+      widthPx: W,
+      heightPx: H,
+      modelUsed: 'google/gemini-3.1-flash-image',
+    }));
+    const visionCalls = vi.fn<GarmentCalibrationVisionPort['calibrateGarmentPhoto']>(
+      async () => null,
+    );
+    const unusedFallback: AiMockupGeneratorPort = {
+      generateLifestyleScene: vi.fn(),
+      generateGuidedMockup: vi.fn(),
+      synthesizePatternedBlank: vi.fn(),
+    };
+
+    const hybridOpenRouter = new HybridAiMockupAdapter({
+      mode: 'live',
+      relightPort: { relightGarmentBlank: relightCalls },
+      visionPort: { calibrateGarmentPhoto: visionCalls },
+      fallbackGenerator: unusedFallback,
+    });
+
+    const input = {
+      category: 't-shirt' as const,
+      view: 'front',
+      placement: 'default' as const,
+      artworkBytes: artworkPng,
+      artworkMimeType: 'image/png' as const,
+      referencePhotos: [
+        { bytes: photoJpg, mimeType: 'image/jpeg' as const, view: 'front', label: 'Model Front' },
+      ],
+      printGuides: [
+        {
+          bytes: guidePng,
+          mimeType: 'image/png',
+          previewPngBytes: guidePng,
+          filename: 'synthetic-visual-guide.png',
+          summary: 'Front chest 12x16 in',
+          isSynthetic: true,
+        },
+      ],
+      colorHex: '#D5D8DC',
+      colorName: 'Ash',
+      outputQuality: 'STANDARD_2K' as const,
+    };
+
+    const first = await hybridOpenRouter.generateGuidedMockup(input);
+    const second = await hybridOpenRouter.generateGuidedMockup(input);
+
+    expect(first.widthPx).toBe(1600);
+    expect(first.heightPx).toBe(2000);
+    expect(second.contentHash).toBe(first.contentHash);
+    expect(relightCalls).toHaveBeenCalledTimes(1);
+
+    const callArg = relightCalls.mock.calls[0]?.[0];
+    expect(callArg?.additionalReferences).toHaveLength(2);
+    expect(callArg?.promptOverride).toContain('cyan dashed printable rectangle');
+    expect(callArg?.promptOverride).toContain('OPAQUE RECTANGULAR PRINT REQUIREMENT');
+    expect(callArg?.promptOverride).toContain('DO NOT remove');
+
+    const transparentArtPng = await sharp({
+      create: { width: 40, height: 50, channels: 4, background: { r: 240, g: 120, b: 40, alpha: 0 } },
+    })
+      .png()
+      .toBuffer();
+    await hybridOpenRouter.generateGuidedMockup({ ...input, artworkBytes: transparentArtPng });
+    const transparentCallArg = relightCalls.mock.calls[1]?.[0];
+    expect(transparentCallArg?.promptOverride).toContain('TRANSPARENT-BACKGROUND PRINT REQUIREMENT');
   });
 
   it('HttpVisionCalibrationAdapter returns null in mock/unconfigured mode and decodes calibrated PNG layers when configured', async () => {
@@ -267,6 +388,7 @@ describe('OpenRouter, Vision Calibration & Hybrid DTG Pipeline (ADR-0013)', () =
       mode: 'live',
       relightPort: { relightGarmentBlank: relightCalls },
       visionPort: { calibrateGarmentPhoto: visionCalls },
+      artworkPlacementMode: 'deterministic',
       fallbackGenerator: unusedFallback,
     });
 

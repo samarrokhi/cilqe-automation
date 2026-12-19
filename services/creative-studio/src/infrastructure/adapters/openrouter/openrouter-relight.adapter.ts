@@ -81,6 +81,9 @@ function describeFinish(pattern?: TextilePattern): string {
 }
 
 export function buildRelightBlankPrompt(input: RelightGarmentBlankInput): string {
+  if (input.promptOverride?.trim()) {
+    return input.promptOverride.trim();
+  }
   if (input.customPrompt?.trim().startsWith('Lifestyle scene:')) {
     return input.customPrompt.trim();
   }
@@ -190,7 +193,16 @@ export class OpenRouterRelightAdapter implements GarmentRelightPort {
 
     const model = this.pickModel(input.outputQuality);
     const prompt = buildRelightBlankPrompt(input);
-    const sourceDataUrl = `data:${input.photoMimeType};base64,${Buffer.from(input.photoBytes).toString('base64')}`;
+    const toDataUrl = (bytes: Uint8Array, mime: 'image/png' | 'image/jpeg' | 'image/webp'): string =>
+      `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`;
+
+    const inputReferences = [
+      { type: 'image_url' as const, image_url: { url: toDataUrl(input.photoBytes, input.photoMimeType) } },
+      ...(input.additionalReferences ?? []).map((ref) => ({
+        type: 'image_url' as const,
+        image_url: { url: toDataUrl(ref.bytes, ref.mimeType) },
+      })),
+    ];
 
     const headers: Record<string, string> = {
       Authorization: `Bearer ${this.apiKey}`,
@@ -207,7 +219,7 @@ export class OpenRouterRelightAdapter implements GarmentRelightPort {
         prompt,
         aspect_ratio: input.aspectRatio,
         output_format: 'png',
-        input_references: [{ type: 'image_url', image_url: { url: sourceDataUrl } }],
+        input_references: inputReferences,
       }),
     });
 
@@ -227,7 +239,7 @@ export class OpenRouterRelightAdapter implements GarmentRelightPort {
             {
               role: 'user',
               content: [
-                { type: 'image_url', image_url: { url: sourceDataUrl } },
+                ...inputReferences,
                 { type: 'text', text: prompt },
               ],
             },
