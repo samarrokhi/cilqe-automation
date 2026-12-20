@@ -114,7 +114,7 @@ describe('Agentic Harness Fitness Tests', () => {
     expect(onCanceled.decision).toBe('allow');
   });
 
-  it('validates all 10 skills have valid frontmatter and existing relative links', () => {
+  it('validates all 11 skills have valid frontmatter and existing relative links', () => {
     const expectedSkills = [
       'spec-author',
       'contract-sync',
@@ -122,6 +122,7 @@ describe('Agentic Harness Fitness Tests', () => {
       'pod-provider-adapter',
       'qa-verify',
       'pod-print-expert',
+      'pod-principal-pm',
       'shopify-gelato-expert',
       'temporal-hitl-expert',
       'arch-ddd-review',

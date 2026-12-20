@@ -15,6 +15,7 @@ Every non-trivial feature or Tier-1 harness change begins with an approved speci
 1. **Check Ubiquitous Language & Invariants:**
    - Read [glossary.md](../../../specs/domain/glossary.md) and [invariants.md](../../../specs/domain/invariants.md).
    - Ensure all entity, event, and DTO names match the glossary or propose explicit additions.
+   - When a feature introduces new UX/UI flows, pricing/merchandising mechanics, or product scope trade-offs, run product discovery or UX critique with [pod-principal-pm](../pod-principal-pm/SKILL.md) before locking `spec.md`.
 2. **Draft `spec.md`:**
    - Copy [feature-spec.md](../../../specs/templates/feature-spec.md) to `specs/features/<NNN>-<slug>/spec.md`.
    - Fill out Problem & Non-Goals, Contract & Schema Changes, Edge Cases (idempotency, rate limits, `PROVIDER_MODE`, HITL version binding), and testable **Given / When / Then** Acceptance Criteria.
