@@ -1,7 +1,13 @@
 'use client';
 
+import { AlertCircle } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 
 export interface LoginFormProps {
   readonly nextPath: string;
@@ -44,88 +50,87 @@ export function LoginForm({ nextPath, googleEnabled, slackEnabled }: LoginFormPr
   }
 
   return (
-    <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/80 p-8 shadow-xl">
-      <p className="text-xs font-semibold uppercase tracking-widest text-emerald-400">
-        Cilqe Automation
-      </p>
-      <h1 className="mt-2 text-2xl font-bold text-white">Operator Sign In</h1>
-      <p className="mt-1 text-sm text-slate-400">
-        Internal access only. Contact an administrator to provision your account.
-      </p>
+    <Card className="w-full max-w-md shadow-xl">
+      <CardHeader className="space-y-2 pb-2">
+        <Badge variant="info">Cilqe Automation</Badge>
+        <CardTitle as="h1" className="text-2xl font-bold text-foreground">
+          Operator Sign In
+        </CardTitle>
+        <CardDescription className="text-sm">
+          Internal access only. Contact an administrator to provision your account.
+        </CardDescription>
+      </CardHeader>
 
-      {error && (
-        <div
-          role="alert"
-          className="mt-4 rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-sm text-rose-200"
-        >
-          {error}
-        </div>
-      )}
+      <CardContent className="space-y-5">
+        {error && (
+          <div
+            role="alert"
+            className="flex items-start gap-2 rounded-lg border border-destructive/45 bg-destructive/10 px-3.5 py-2.5 text-xs text-foreground"
+          >
+            <AlertCircle className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
+            <span>{error}</span>
+          </div>
+        )}
 
-      <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-        <div>
-          <label htmlFor="email" className="block text-xs font-medium text-slate-300">
-            Email
-          </label>
-          <input
-            id="email"
-            name="email"
-            type="email"
-            required
-            autoComplete="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="operator@cilqe.local"
-            className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
-          />
-        </div>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="email">Email</Label>
+            <Input
+              id="email"
+              name="email"
+              type="email"
+              required
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="operator@cilqe.local"
+              className="h-9 text-sm"
+            />
+          </div>
 
-        <div>
-          <label htmlFor="password" className="block text-xs font-medium text-slate-300">
-            Password
-          </label>
-          <input
-            id="password"
-            name="password"
-            type="password"
-            required
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="••••••••"
-            className="mt-1.5 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-emerald-500 focus:outline-none"
-          />
-        </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="password">Password</Label>
+            <Input
+              id="password"
+              name="password"
+              type="password"
+              required
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="••••••••"
+              className="h-9 text-sm"
+            />
+          </div>
 
-        <button
-          type="submit"
-          disabled={submitting}
-          className="w-full rounded-lg bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
-        >
-          {submitting ? 'Signing in...' : 'Sign In'}
-        </button>
-      </form>
+          <Button type="submit" disabled={submitting} size="lg" className="w-full">
+            {submitting ? 'Signing in...' : 'Sign In'}
+          </Button>
+        </form>
 
-      {(googleEnabled || slackEnabled) && (
-        <div className="mt-6 border-t border-slate-800 pt-5 space-y-2.5">
-          {googleEnabled && (
-            <a
-              href={`/api/auth/sign-in/social?provider=google&callbackURL=${encodeURIComponent(nextPath)}`}
-              className="block w-full rounded-lg border border-slate-700 bg-slate-950 px-4 py-2 text-center text-sm font-medium text-slate-200 transition hover:border-slate-500"
-            >
-              Continue with Google
-            </a>
-          )}
-          {slackEnabled && (
-            <a
-              href={`/api/auth/sign-in/social?provider=slack&callbackURL=${encodeURIComponent(nextPath)}`}
-              className="block w-full rounded-lg border border-slate-700 bg-slate-950 px-4 py-2 text-center text-sm font-medium text-slate-200 transition hover:border-slate-500"
-            >
-              Continue with Slack
-            </a>
-          )}
-        </div>
-      )}
-    </div>
+        {(googleEnabled || slackEnabled) && (
+          <div className="space-y-2.5 border-t border-border pt-5">
+            {googleEnabled && (
+              <Button variant="outline" size="lg" className="w-full" asChild>
+                <a
+                  href={`/api/auth/sign-in/social?provider=google&callbackURL=${encodeURIComponent(nextPath)}`}
+                >
+                  Continue with Google
+                </a>
+              </Button>
+            )}
+            {slackEnabled && (
+              <Button variant="outline" size="lg" className="w-full" asChild>
+                <a
+                  href={`/api/auth/sign-in/social?provider=slack&callbackURL=${encodeURIComponent(nextPath)}`}
+                >
+                  Continue with Slack
+                </a>
+              </Button>
+            )}
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }
