@@ -5,7 +5,21 @@ import type {
   ProductReferencePhotoDto,
   VerifyPrintZoneSampleResponseDto,
 } from '@cilqe/generated-types';
+import { AlertCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { ImageComparison } from '@/components/ui/image-comparison';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
 import { placementLabel } from './wizard-helpers';
 
 export interface SampleVerificationModalProps {
@@ -58,7 +72,13 @@ export function SampleVerificationModal({
     setError(null);
   }, [isOpen, placement, defaultWidthInches, defaultHeightInches]);
 
-  if (!isOpen) return null;
+  const primaryBasePhoto = referencePhotos[0] ?? null;
+  const selectedSamplePhoto =
+    referencePhotos.find((p) => p.id === samplePhotoReferenceId) ?? null;
+  const showComparison =
+    Boolean(selectedSamplePhoto) &&
+    Boolean(primaryBasePhoto) &&
+    selectedSamplePhoto?.id !== primaryBasePhoto?.id;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -119,61 +139,51 @@ export function SampleVerificationModal({
   }
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="sample-verification-title"
-      data-testid="sample-verification-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
-    >
-      <div className="w-full max-w-lg rounded-xl border border-slate-700 bg-slate-900 p-5 shadow-2xl">
-        <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-3">
-          <div>
-            <h3 id="sample-verification-title" className="text-sm font-semibold text-white">
-              Log Physical Sample Verification — {placementLabel(placement)}
-            </h3>
-            <p className="mt-0.5 text-xs text-slate-400">
-              Record empirical ruler measurements from a printed calibration grid sample order to
-              upgrade provenance to <code>SAMPLE_VERIFIED</code>.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded px-2 py-1 text-xs text-slate-400 hover:bg-slate-800 hover:text-white"
-          >
-            &times;
-          </button>
-        </div>
+    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent
+        data-testid="sample-verification-modal"
+        className="cilqe-scroll max-h-[90vh] max-w-xl overflow-y-auto"
+      >
+        <DialogHeader className="pr-8">
+          <DialogTitle>
+            Log Physical Sample Verification &mdash; {placementLabel(placement)}
+          </DialogTitle>
+          <DialogDescription>
+            Record empirical ruler measurements from a printed calibration grid sample order to
+            upgrade provenance to <code>SAMPLE_VERIFIED</code>.
+          </DialogDescription>
+        </DialogHeader>
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="mt-4 space-y-3 text-xs">
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5 text-xs">
           {error ? (
             <div
               role="alert"
-              className="rounded-lg border border-rose-700 bg-rose-950/40 px-3 py-2 text-rose-200"
+              className="flex items-center gap-2 rounded-lg border border-destructive/45 bg-destructive/10 px-3 py-2 text-foreground"
             >
-              {error}
+              <AlertCircle className="size-4 shrink-0 text-destructive" aria-hidden="true" />
+              <span>{error}</span>
             </div>
           ) : null}
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="text-slate-300">
-              Sample Order Reference
-              <input
+            <div className="space-y-1">
+              <Label htmlFor="sample-order-ref">Sample Order Reference</Label>
+              <Input
+                id="sample-order-ref"
                 type="text"
                 data-testid="sample-order-ref-input"
                 value={sampleOrderRef}
                 onChange={(e) => setSampleOrderRef(e.target.value)}
                 placeholder="e.g. GEL-SAMPLE-1042"
-                className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-white"
               />
-            </label>
-            <label className="text-slate-300">
-              Sample Photo (optional)
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="sample-photo-select">Sample Photo (optional)</Label>
               <select
+                id="sample-photo-select"
                 value={samplePhotoReferenceId}
                 onChange={(e) => setSamplePhotoReferenceId(e.target.value)}
-                className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-white"
+                className="h-[var(--ui-control-h,2rem)] w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <option value="">None linked</option>
                 {referencePhotos.map((p) => (
@@ -182,13 +192,29 @@ export function SampleVerificationModal({
                   </option>
                 ))}
               </select>
-            </label>
+            </div>
           </div>
 
+          {showComparison && primaryBasePhoto && selectedSamplePhoto ? (
+            <div data-testid="sample-before-after-comparison" className="space-y-1.5">
+              <p className="text-[11px] font-medium text-muted-foreground">
+                Before / After Drift Comparison (Neutral Mid-Gray)
+              </p>
+              <ImageComparison
+                beforeSrc={`/api/creative/reference-photos/${encodeURIComponent(primaryBasePhoto.id)}/image`}
+                afterSrc={`/api/creative/reference-photos/${encodeURIComponent(selectedSamplePhoto.id)}/image`}
+                beforeLabel="Base Photo"
+                afterLabel="Sample Photo"
+                canvasBackdrop="dark"
+              />
+            </div>
+          ) : null}
+
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="text-slate-300">
-              Measured Width (in) *
-              <input
+            <div className="space-y-1">
+              <Label htmlFor="sample-width">Measured Width (in) *</Label>
+              <Input
+                id="sample-width"
                 type="number"
                 step="0.05"
                 min="0.1"
@@ -196,12 +222,12 @@ export function SampleVerificationModal({
                 data-testid="sample-width-input"
                 value={measuredWidthInches}
                 onChange={(e) => setMeasuredWidthInches(e.target.value)}
-                className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-white"
               />
-            </label>
-            <label className="text-slate-300">
-              Measured Height (in) *
-              <input
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="sample-height">Measured Height (in) *</Label>
+              <Input
+                id="sample-height"
                 type="number"
                 step="0.05"
                 min="0.1"
@@ -209,80 +235,74 @@ export function SampleVerificationModal({
                 data-testid="sample-height-input"
                 value={measuredHeightInches}
                 onChange={(e) => setMeasuredHeightInches(e.target.value)}
-                className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-white"
               />
-            </label>
+            </div>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-3">
-            <label className="text-slate-300">
-              Top / Collar Drop (in)
-              <input
+            <div className="space-y-1">
+              <Label htmlFor="sample-top-offset">Top / Collar Drop (in)</Label>
+              <Input
+                id="sample-top-offset"
                 type="number"
                 step="0.05"
                 min="0"
                 value={topOffsetInches}
                 onChange={(e) => setTopOffsetInches(e.target.value)}
                 placeholder="e.g. 2.75"
-                className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-white"
               />
-            </label>
-            <label className="text-slate-300">
-              Horizontal Drift (mm)
-              <input
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="sample-drift">Horizontal Drift (mm)</Label>
+              <Input
+                id="sample-drift"
                 type="number"
                 step="0.5"
                 value={horizontalDriftMm}
                 onChange={(e) => setHorizontalDriftMm(e.target.value)}
                 placeholder="e.g. -2"
-                className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-white"
               />
-            </label>
-            <label className="text-slate-300">
-              Bleed Observed (mm)
-              <input
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="sample-bleed">Bleed Observed (mm)</Label>
+              <Input
+                id="sample-bleed"
                 type="number"
                 step="0.5"
                 min="0"
                 value={bleedObservedMm}
                 onChange={(e) => setBleedObservedMm(e.target.value)}
                 placeholder="e.g. 3"
-                className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-white"
               />
-            </label>
+            </div>
           </div>
 
-          <label className="block text-slate-300">
-            Measurement &amp; Alignment Notes
-            <textarea
+          <div className="space-y-1">
+            <Label htmlFor="sample-notes">Measurement &amp; Alignment Notes</Label>
+            <Textarea
+              id="sample-notes"
               rows={2}
               data-testid="sample-notes-input"
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="e.g. Crosshair centered cleanly; trimmed 3mm off outer bleed ring."
-              className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-white"
             />
-          </label>
+          </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-slate-800 pt-3">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-1.5 font-medium text-slate-300 hover:bg-slate-700"
-            >
+          <DialogFooter className="border-t border-border pt-3">
+            <Button type="button" variant="outline" onClick={onClose}>
               Cancel
-            </button>
-            <button
+            </Button>
+            <Button
               type="submit"
               data-testid="submit-sample-verification-btn"
               disabled={submitting}
-              className="rounded-lg bg-emerald-600 px-4 py-1.5 font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
             >
               {submitting ? 'Saving...' : 'Save Sample Verification'}
-            </button>
-          </div>
+            </Button>
+          </DialogFooter>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

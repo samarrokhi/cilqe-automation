@@ -2,10 +2,12 @@ import type {
   PaginatedProductBundlesResponseDto,
   PaginatedProductTemplatesResponseDto,
 } from '@cilqe/generated-types';
+import { Plus } from 'lucide-react';
 import { cookies } from 'next/headers';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { AppHeader } from '@/components/AppHeader';
+import { Button } from '@/components/ui/button';
 import {
   exchangeSessionForInternalJwt,
   getMerchandisingServiceUrl,
@@ -67,25 +69,27 @@ export default async function ProductTemplatesPage() {
   return (
     <>
       <AppHeader user={session.user} />
-      <main className="mx-auto max-w-6xl px-6 py-10">
-        <header className="mb-8 flex flex-wrap items-end justify-between gap-4 border-b border-slate-800 pb-5">
+      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+        <header className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-emerald-400">
+            <p className="text-[11px] font-semibold uppercase tracking-widest text-primary">
               Slow Loop &bull; Product Definition
             </p>
-            <h1 className="mt-1 text-2xl font-bold text-white">Cilqe Product Templates</h1>
-            <p className="mt-1 text-sm text-slate-400">
+            <h1 className="mt-1 text-2xl font-bold tracking-tight text-foreground">
+              Cilqe Product Templates
+            </h1>
+            <p className="mt-1 text-sm text-muted-foreground">
               Define each sellable product once: supplier blank &amp; variants, storefront copy,
               size guide table, and photoreal print-zone calibration.
             </p>
           </div>
           {canOperate ? (
-            <Link
-              href="/product-templates/new"
-              className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500"
-            >
-              + New Product Template
-            </Link>
+            <Button asChild size="lg">
+              <Link href="/product-templates/new">
+                <Plus className="size-3.5" aria-hidden="true" />
+                + New Product Template
+              </Link>
+            </Button>
           ) : null}
         </header>
 

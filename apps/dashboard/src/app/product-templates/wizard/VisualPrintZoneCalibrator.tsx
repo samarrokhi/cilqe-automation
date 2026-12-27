@@ -189,6 +189,7 @@ export function VisualPrintZoneCalibrator({
           : 'COLLAR',
   );
   const [newExclLabel, setNewExclLabel] = useState('');
+  const [canvasBackdrop, setCanvasBackdrop] = useState<'dark' | 'light'>('dark');
 
   useEffect(() => {
     if (!dragState || !activeCal) return;
@@ -247,7 +248,7 @@ export function VisualPrintZoneCalibrator({
 
   if (!activePhoto || !activeCal) {
     return (
-      <div className="rounded-lg border border-slate-800 bg-slate-950/70 p-4 text-xs text-slate-400">
+      <div className="rounded-lg border border-border bg-muted/40 p-4 text-xs text-muted-foreground">
         Upload at least 1 reference photo in Section 1 to mark the print area visually.
       </div>
     );
@@ -294,23 +295,48 @@ export function VisualPrintZoneCalibrator({
   return (
     <div
       data-testid="visual-print-zone-calibrator"
-      className="grid gap-4 rounded-xl border border-cyan-700/50 bg-slate-950/80 p-4 lg:grid-cols-12"
+      className="grid gap-4 rounded-xl border border-primary/45 bg-card p-3.5 lg:grid-cols-12"
     >
       {/* Interactive Photo Overlay Canvas */}
-      <div className="space-y-2 lg:col-span-6">
-        <div className="flex items-center justify-between text-[11px] text-slate-300">
-          <span className="font-semibold text-cyan-200">
-            Drag cyan box or corner handle to calibrate print area
+      <div className="space-y-2 lg:col-span-12">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+          <span className="font-semibold text-foreground">
+            Drag cyan box or corner handle ({Math.round(region.widthNorm * 100)}% &times;{' '}
+            {Math.round(region.heightNorm * 100)}%)
           </span>
-          <span className="text-slate-400">
-            {Math.round(region.widthNorm * 100)}% &times; {Math.round(region.heightNorm * 100)}%
-          </span>
+          <div className="flex items-center gap-1" role="group" aria-label="Calibrator canvas backdrop">
+            <button
+              type="button"
+              aria-pressed={canvasBackdrop === 'dark'}
+              onClick={() => setCanvasBackdrop('dark')}
+              className={`min-h-7 rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                canvasBackdrop === 'dark'
+                  ? 'border-primary bg-primary text-primary-foreground'
+                  : 'border-border bg-background text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              Dark Neutral
+            </button>
+            <button
+              type="button"
+              aria-pressed={canvasBackdrop === 'light'}
+              onClick={() => setCanvasBackdrop('light')}
+              className={`min-h-7 rounded border px-2 py-0.5 text-[10px] font-medium transition ${
+                canvasBackdrop === 'light'
+                  ? 'border-primary bg-primary text-primary-foreground'
+                  : 'border-border bg-background text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              Light Neutral
+            </button>
+          </div>
         </div>
 
         <div
           ref={canvasRef}
-          data-testid="visual-calibrator-canvas"
-          className="relative aspect-square w-full select-none overflow-hidden rounded-lg border border-slate-800 bg-slate-900"
+          data-testid="calibrator-canvas-stage"
+          data-canvas={canvasBackdrop}
+          className="cilqe-mockup-canvas relative aspect-square w-full select-none overflow-hidden rounded-lg border border-border"
         >
           <img
             src={`/api/creative/reference-photos/${encodeURIComponent(activePhoto.id)}/image`}
@@ -332,7 +358,7 @@ export function VisualPrintZoneCalibrator({
               }}
               className="pointer-events-none absolute rounded border-2 border-dashed border-amber-400 bg-amber-500/20"
             >
-              <span className="inline-block rounded-br bg-amber-950/90 px-1.5 py-0.5 text-[9px] font-bold text-amber-200">
+              <span className="inline-block rounded-br bg-amber-950 px-1.5 py-0.5 text-[9px] font-bold text-amber-100">
                 NO-PRINT: {ez.label?.trim() || ez.kind}
               </span>
             </div>
@@ -351,7 +377,7 @@ export function VisualPrintZoneCalibrator({
             }}
             className="absolute cursor-move rounded border-2 border-dashed border-cyan-400 bg-cyan-500/15 shadow-[0_0_0_1px_rgba(8,51,68,0.65)]"
           >
-            <span className="pointer-events-none inline-block rounded-br bg-cyan-950/90 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-200">
+            <span className="pointer-events-none inline-block rounded-br bg-cyan-950 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-100">
               PRINT {widthInches}&times;{heightInches}&Prime;
             </span>
 
@@ -361,22 +387,22 @@ export function VisualPrintZoneCalibrator({
               className="pointer-events-none absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-cyan-200 bg-cyan-500 shadow"
             />
 
-            {/* Bottom-right resize handle */}
+            {/* Bottom-right resize handle (24x24px hitbox WCAG 2.5.8) */}
             <button
               type="button"
               aria-label="Resize printable region"
               data-testid="visual-calibration-resize-handle"
               onPointerDown={(e) => startDrag('resize', e)}
-              className="absolute -bottom-1.5 -right-1.5 h-4 w-4 cursor-nwse-resize rounded-sm border border-cyan-950 bg-cyan-300 shadow hover:bg-cyan-200"
+              className="absolute -bottom-3 -right-3 size-6 cursor-nwse-resize rounded-sm border border-cyan-950 bg-cyan-300 shadow hover:bg-cyan-200 focus-visible:ring-2 focus-visible:ring-ring"
             />
           </div>
         </div>
       </div>
 
       {/* Controls & Exclusion Zones */}
-      <div className="space-y-3 text-xs lg:col-span-6">
+      <div className="space-y-3 text-xs lg:col-span-12">
         {photos.length > 1 ? (
-          <label className="block text-slate-300">
+          <label className="block text-foreground">
             Calibration Photo
             <select
               data-testid="visual-cal-photo-select"
@@ -387,7 +413,7 @@ export function VisualPrintZoneCalibrator({
                   referencePhotoId: e.target.value,
                 })
               }
-              className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+              className="mt-1 min-h-7 w-full rounded border border-input bg-background px-2.5 py-1.5 text-xs text-foreground"
             >
               {photos.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -398,7 +424,7 @@ export function VisualPrintZoneCalibrator({
           </label>
         ) : null}
 
-        <label className="block text-slate-300">
+        <label className="block text-foreground">
           Anchor Alignment
           <select
             data-testid="visual-cal-anchor-select"
@@ -412,7 +438,7 @@ export function VisualPrintZoneCalibrator({
                 },
               })
             }
-            className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white"
+            className="mt-1 min-h-7 w-full rounded border border-input bg-background px-2.5 py-1.5 text-xs text-foreground"
           >
             {ANCHOR_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>
@@ -423,7 +449,7 @@ export function VisualPrintZoneCalibrator({
         </label>
 
         <div className="grid grid-cols-5 gap-2">
-          <label className="text-[11px] text-slate-400">
+          <label className="text-[11px] text-muted-foreground">
             X (%)
             <input
               type="number"
@@ -438,10 +464,10 @@ export function VisualPrintZoneCalibrator({
                   region: { ...region, xNorm: (Number(e.target.value) || 0) / 100 },
                 })
               }
-              className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-white"
+              className="mt-1 min-h-7 w-full rounded border border-input bg-background px-2 py-1 text-xs text-foreground"
             />
           </label>
-          <label className="text-[11px] text-slate-400">
+          <label className="text-[11px] text-muted-foreground">
             Y (%)
             <input
               type="number"
@@ -456,10 +482,10 @@ export function VisualPrintZoneCalibrator({
                   region: { ...region, yNorm: (Number(e.target.value) || 0) / 100 },
                 })
               }
-              className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-white"
+              className="mt-1 min-h-7 w-full rounded border border-input bg-background px-2 py-1 text-xs text-foreground"
             />
           </label>
-          <label className="text-[11px] text-slate-400">
+          <label className="text-[11px] text-muted-foreground">
             W (%)
             <input
               type="number"
@@ -474,10 +500,10 @@ export function VisualPrintZoneCalibrator({
                   region: { ...region, widthNorm: (Number(e.target.value) || 5) / 100 },
                 })
               }
-              className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-white"
+              className="mt-1 min-h-7 w-full rounded border border-input bg-background px-2 py-1 text-xs text-foreground"
             />
           </label>
-          <label className="text-[11px] text-slate-400">
+          <label className="text-[11px] text-muted-foreground">
             H (%)
             <input
               type="number"
@@ -492,10 +518,10 @@ export function VisualPrintZoneCalibrator({
                   region: { ...region, heightNorm: (Number(e.target.value) || 5) / 100 },
                 })
               }
-              className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-white"
+              className="mt-1 min-h-7 w-full rounded border border-input bg-background px-2 py-1 text-xs text-foreground"
             />
           </label>
-          <label className="text-[11px] text-slate-400">
+          <label className="text-[11px] text-muted-foreground">
             Rot (&deg;)
             <input
               type="number"
@@ -510,15 +536,15 @@ export function VisualPrintZoneCalibrator({
                   region: { ...region, rotationDeg: Number(e.target.value) || 0 },
                 })
               }
-              className="mt-1 w-full rounded border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-white"
+              className="mt-1 min-h-7 w-full rounded border border-input bg-background px-2 py-1 text-xs text-foreground"
             />
           </label>
         </div>
 
         {/* Exclusion Zones */}
-        <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-900/60 p-3">
+        <div className="space-y-2 rounded-lg border border-border bg-muted/40 p-3">
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-semibold text-amber-200">
+            <span className="text-[11px] font-semibold text-amber-950 dark:text-amber-200">
               No-Print Exclusion Zones ({exclusionZones.length}/8)
             </span>
           </div>
@@ -526,9 +552,10 @@ export function VisualPrintZoneCalibrator({
           <div className="flex flex-wrap items-center gap-2">
             <select
               data-testid="visual-cal-exclusion-kind"
+              aria-label="Exclusion zone kind"
               value={newExclKind}
               onChange={(e) => setNewExclKind(e.target.value as PrintExclusionZoneKind)}
-              className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-white"
+              className="min-h-7 rounded border border-input bg-background px-2 py-1 text-[11px] text-foreground"
             >
               {EXCLUSION_KIND_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -542,7 +569,7 @@ export function VisualPrintZoneCalibrator({
               onChange={(e) => setNewExclLabel(e.target.value)}
               placeholder="Optional label"
               maxLength={80}
-              className="min-w-[120px] flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[11px] text-white"
+              className="min-h-7 min-w-[120px] flex-1 rounded border border-input bg-background px-2 py-1 text-[11px] text-foreground"
             />
             <button
               type="button"
@@ -569,7 +596,7 @@ export function VisualPrintZoneCalibrator({
                 });
                 setNewExclLabel('');
               }}
-              className="rounded border border-amber-600/70 bg-amber-950/50 px-2.5 py-1 text-[11px] font-semibold text-amber-200 hover:border-amber-400 disabled:opacity-40"
+              className="min-h-7 rounded border border-amber-600/50 bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-950 hover:bg-amber-500/25 disabled:opacity-40 dark:text-amber-200"
             >
               + Add Exclusion Zone
             </button>
@@ -580,13 +607,13 @@ export function VisualPrintZoneCalibrator({
               {exclusionZones.map((ez, idx) => (
                 <div
                   key={`${ez.kind}-${idx}`}
-                  className="flex flex-wrap items-center gap-1.5 rounded border border-slate-800 bg-slate-950/70 px-2 py-1 text-[10px]"
+                  className="flex flex-wrap items-center gap-1.5 rounded border border-border bg-background px-2 py-1 text-[10px]"
                 >
-                  <span className="min-w-[85px] font-semibold text-amber-200">
+                  <span className="min-w-[85px] font-semibold text-amber-950 dark:text-amber-200">
                     {ez.label?.trim() || ez.kind}
                   </span>
                   {(['xNorm', 'yNorm', 'widthNorm', 'heightNorm'] as const).map((field) => (
-                    <label key={field} className="inline-flex items-center gap-1 text-slate-400">
+                    <label key={field} className="inline-flex items-center gap-1 text-muted-foreground">
                       <span>{field[0]?.toUpperCase()}</span>
                       <input
                         type="number"
@@ -601,7 +628,7 @@ export function VisualPrintZoneCalibrator({
                           );
                           emitCalibration({ ...activeCal, exclusionZones: nextZones });
                         }}
-                        className="w-12 rounded border border-slate-700 bg-slate-900 px-1 py-0.5 text-[10px] text-white"
+                        className="min-h-7 w-12 rounded border border-input bg-background px-1 py-0.5 text-[10px] text-foreground"
                       />
                     </label>
                   ))}
@@ -613,7 +640,7 @@ export function VisualPrintZoneCalibrator({
                         exclusionZones: exclusionZones.filter((_, i) => i !== idx),
                       })
                     }
-                    className="ml-auto text-rose-300 hover:text-rose-200"
+                    className="ml-auto inline-flex min-h-7 items-center px-1.5 text-destructive hover:underline"
                   >
                     Remove
                   </button>
@@ -630,7 +657,7 @@ export function VisualPrintZoneCalibrator({
             onClick={() =>
               emitCalibration(buildDefaultVisualCalibration(activePhoto.id, category, placement))
             }
-            className="rounded border border-slate-700 bg-slate-900 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:border-cyan-500"
+            className="min-h-7 rounded border border-border bg-background px-2.5 py-1 text-[11px] font-medium text-foreground hover:bg-accent"
           >
             Reset Box
           </button>
@@ -638,7 +665,7 @@ export function VisualPrintZoneCalibrator({
             type="button"
             data-testid="clear-visual-calibration-btn"
             onClick={() => onChange(null)}
-            className="rounded border border-rose-700/60 bg-rose-950/30 px-2.5 py-1 text-[11px] font-medium text-rose-200 hover:border-rose-500"
+            className="min-h-7 rounded border border-destructive/45 bg-destructive/10 px-2.5 py-1 text-[11px] font-medium text-destructive hover:bg-destructive/20"
           >
             Clear Calibration
           </button>

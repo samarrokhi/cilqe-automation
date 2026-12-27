@@ -14,9 +14,13 @@ import type {
   ProviderCatalogSummaryDto,
   ProviderId,
 } from '@cilqe/generated-types';
+import { LayoutGrid, List } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { DataTable, type DataTableColumnConfig } from '@/components/ui/data-table';
 import {
   ProductFamilyVisual,
   resolveSwatchHex,
@@ -189,6 +193,7 @@ export function RawProductsClient({
     Record<string, BlankFamilyReadinessItemDto>
   >({});
   const [photorealOnly, setPhotorealOnly] = useState(false);
+  const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
 
   const hydratedByKeyRef = useRef(hydratedByKey);
   hydratedByKeyRef.current = hydratedByKey;
@@ -709,7 +714,7 @@ export function RawProductsClient({
                 ? `Showing products ${catalogRangeStart}–${catalogRangeEnd} of ${catalogTotalFamilies} (${catalogTotalEstimated.toLocaleString()} active SKUs)`
                 : `Showing products ${catalogRangeStart}–${catalogRangeEnd} (${catalogTotalEstimated.toLocaleString()} active SKUs matching)`}
           </span>
-          <span className="flex items-center gap-4 text-slate-400">
+          <span className="flex flex-wrap items-center gap-3 text-slate-400">
             <label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-300">
               <input
                 type="checkbox"
@@ -718,6 +723,36 @@ export function RawProductsClient({
               />
               <span>Photoreal Ready Only</span>
             </label>
+            <div
+              role="group"
+              aria-label="Catalog view mode"
+              className="inline-flex items-center rounded-md border border-border bg-muted/50 p-0.5"
+            >
+              <Button
+                type="button"
+                variant={viewMode === 'cards' ? 'default' : 'ghost'}
+                size="sm"
+                data-testid="raw-products-view-cards"
+                aria-pressed={viewMode === 'cards'}
+                onClick={() => setViewMode('cards')}
+                className="h-7 gap-1 px-2"
+              >
+                <LayoutGrid className="size-3.5" aria-hidden="true" />
+                <span>Cards</span>
+              </Button>
+              <Button
+                type="button"
+                variant={viewMode === 'table' ? 'default' : 'ghost'}
+                size="sm"
+                data-testid="raw-products-view-table"
+                aria-pressed={viewMode === 'table'}
+                onClick={() => setViewMode('table')}
+                className="h-7 gap-1 px-2"
+              >
+                <List className="size-3.5" aria-hidden="true" />
+                <span>Table</span>
+              </Button>
+            </div>
             <span>
               {catalogTotalPages !== null
                 ? `Page ${catalogCurrentPage} of ${catalogTotalPages}`
@@ -726,7 +761,7 @@ export function RawProductsClient({
           </span>
         </div>
 
-        {/* Live Grouped Product Families Grid */}
+        {/* Live Grouped Product Families Grid or Table */}
         {catalogLoading && catalogPageFamilies.length === 0 ? (
           <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
             {[1, 2, 3, 4, 5, 6].map((idx) => (
@@ -749,6 +784,143 @@ export function RawProductsClient({
               Reset Filters
             </button>
           </div>
+        ) : viewMode === 'table' ? (
+          <DataTable
+            data={catalogPageFamilies}
+            getRowId={(fam) => fam.familyKey}
+            containerTestId="catalog-product-grid"
+            rowTestId="catalog-family-card"
+            initialPageSize={20}
+            columns={
+              [
+                {
+                  id: 'family',
+                  label: 'Family',
+                  accessorFn: (fam) => fam.familyTitle,
+                  enableHiding: false,
+                  cell: (fam) => (
+                    <div className="min-w-52">
+                      <Link
+                        href={buildDetailHref(fam)}
+                        onClick={() => persistFamilyAttrsHint(fam)}
+                        className="font-semibold text-foreground hover:text-primary hover:underline"
+                      >
+                        {fam.familyTitle}
+                      </Link>
+                      {fam.fabricSummary ? (
+                        <p className="truncate text-[11px] text-muted-foreground">
+                          {hydratedByKey[`${fam.familyKey}::${selectedMarket.id}`]?.fabricSummary ??
+                            fam.fabricSummary}
+                        </p>
+                      ) : null}
+                    </div>
+                  ),
+                },
+                {
+                  id: 'brand',
+                  label: 'Brand',
+                  accessorFn: (fam) => fam.brand ?? 'Live Supplier Blank',
+                  cell: (fam) => (
+                    <span className="text-xs text-muted-foreground">
+                      {fam.brand ?? 'Live Supplier Blank'}
+                    </span>
+                  ),
+                },
+                {
+                  id: 'category',
+                  label: 'Category',
+                  accessorFn: (fam) => fam.inferredCategory,
+                  cell: (fam) => (
+                    <Badge variant="outline" className="uppercase">
+                      {fam.inferredCategory}
+                    </Badge>
+                  ),
+                },
+                {
+                  id: 'variants',
+                  label: 'Variants',
+                  accessorFn: (fam) =>
+                    hydratedByKey[`${fam.familyKey}::${selectedMarket.id}`]?.variantCount ??
+                    fam.variantCount,
+                  cell: (fam) => {
+                    const count =
+                      hydratedByKey[`${fam.familyKey}::${selectedMarket.id}`]?.variantCount ??
+                      fam.variantCount;
+                    return (
+                      <span
+                        data-testid="catalog-variant-summary"
+                        className="font-mono text-xs text-foreground"
+                      >
+                        {count} {count === 1 ? 'variant' : 'variants'}
+                      </span>
+                    );
+                  },
+                },
+                {
+                  id: 'basePrice',
+                  label: 'Base Price',
+                  accessorFn: (fam) =>
+                    hydratedByKey[`${fam.familyKey}::${selectedMarket.id}`]?.basePrice
+                      ?.unitCostCents ??
+                    fam.basePrice?.unitCostCents ??
+                    Number.MAX_SAFE_INTEGER,
+                  cell: (fam) => {
+                    const price =
+                      hydratedByKey[`${fam.familyKey}::${selectedMarket.id}`]?.basePrice ??
+                      fam.basePrice;
+                    return (
+                      <span data-testid="catalog-base-price" className="font-mono text-xs">
+                        {price
+                          ? formatBasePriceBadge(price)
+                          : `Unavailable (${selectedMarket.country})`}
+                      </span>
+                    );
+                  },
+                },
+                {
+                  id: 'readiness',
+                  label: 'Blank Readiness',
+                  accessorFn: (fam) => readinessByFamily[fam.familyKey]?.status ?? 'SVG_FALLBACK',
+                  cell: (fam) => {
+                    const status = readinessByFamily[fam.familyKey]?.status ?? 'SVG_FALLBACK';
+                    return (
+                      <Badge
+                        data-testid="blank-readiness-badge"
+                        variant={
+                          status === 'PHOTOREAL_READY'
+                            ? 'success'
+                            : status === 'PARTIAL'
+                              ? 'warning'
+                              : 'secondary'
+                        }
+                      >
+                        {status === 'PHOTOREAL_READY'
+                          ? 'Photoreal Ready'
+                          : status === 'PARTIAL'
+                            ? 'Partial'
+                            : 'SVG Fallback'}
+                      </Badge>
+                    );
+                  },
+                },
+                {
+                  id: 'actions',
+                  label: 'Actions',
+                  enableSorting: false,
+                  enableHiding: false,
+                  cell: (fam) => (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => handleInspectFamily(fam)}
+                    >
+                      Inspect &amp; Configure →
+                    </Button>
+                  ),
+                },
+              ] satisfies DataTableColumnConfig<CatalogSearchFamilyPreviewDto>[]
+            }
+          />
         ) : (
           <div
             data-testid="catalog-product-grid"

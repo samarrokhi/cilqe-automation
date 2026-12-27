@@ -14,18 +14,21 @@ export function formatPublishingEligibilityBadge(eligibility: PublishingEligibil
     case 'BLOCKED':
       return {
         label: 'Blocked · Unverified',
-        className: 'border-rose-500/40 bg-rose-500/15 text-rose-200',
+        className:
+          'border-rose-600/45 bg-rose-500/15 text-rose-950 dark:border-rose-500/40 dark:text-rose-200',
       };
     case 'SAMPLE_ONLY':
       return {
         label: 'Sample Only',
-        className: 'border-amber-500/40 bg-amber-500/15 text-amber-200',
+        className:
+          'border-amber-600/45 bg-amber-500/15 text-amber-950 dark:border-amber-500/40 dark:text-amber-200',
       };
     case 'LIVE_READY':
     default:
       return {
         label: 'Live Ready',
-        className: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200',
+        className:
+          'border-emerald-600/45 bg-emerald-500/15 text-emerald-950 dark:border-emerald-500/40 dark:text-emerald-200',
       };
   }
 }
@@ -38,18 +41,20 @@ export function formatMatchConfidenceBadge(confidence: PrintSpecMatchConfidence)
     case 'EXACT_MANUFACTURER_SKU':
       return {
         label: 'Exact SKU Match',
-        className: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-200',
+        className:
+          'border-emerald-600/45 bg-emerald-500/15 text-emerald-950 dark:border-emerald-500/40 dark:text-emerald-200',
       };
     case 'SAME_FAMILY':
       return {
         label: 'Same Family',
-        className: 'border-sky-500/40 bg-sky-500/15 text-sky-200',
+        className:
+          'border-sky-600/45 bg-sky-500/15 text-sky-950 dark:border-sky-500/40 dark:text-sky-200',
       };
     case 'EQUIVALENT_CATEGORY_DIMENSIONS':
     default:
       return {
         label: 'Equivalent Dimensions',
-        className: 'border-slate-600 bg-slate-800/80 text-slate-200',
+        className: 'border-border bg-muted text-foreground',
       };
   }
 }

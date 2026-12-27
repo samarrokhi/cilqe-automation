@@ -1,6 +1,6 @@
 # Platform Spec 0002: Dashboard UI System, Live Theme Picker & Operator Ergonomics
 
-- **Status:** Approved (Phases 0–2 Pilot Executing)
+- **Status:** Implemented (Phases 0–4 Complete)
 - **Owner:** Frontend / Product / Platform
 - **Affected Bounded Contexts:** `apps/dashboard` (zero backend, contract, DB, or ADL changes)
 - **Related Specs:** [002-dashboard-auth](../../features/002-dashboard-auth/spec.md), [013-hitl-review-and-shopify-draft-publish](../../features/013-hitl-review-and-shopify-draft-publish/spec.md), [ux-ui-heuristics-pod](../../../.agents/skills/pod-principal-pm/references/ux-ui-heuristics-pod.md)
@@ -87,4 +87,6 @@ Adopt a code-ownership UI system (`shadcn/ui` + `@diceui` + `@kibo-ui` patterns)
 - [x] Phase 1: Dependencies, `components.json`, Tailwind v4 tokens, `src/components/ui/`, `ThemePicker`, `OperatorCommandPalette`, `AppHeader`, `layout.tsx`, `page.tsx` (`cilqe-edr.1`)
 - [x] Phase 2: `/reviews` HITL Workbench refactor (`ReviewsQueueClient.tsx`) (`cilqe-edr.2`)
 - [x] QA: `ui-theme-a11y-and-command.spec.ts`, `hitl-reviews-workbench.spec.ts`, `pnpm verify`, and Playwright E2E
-- [ ] UAT-1 checkpoint signed off before Phases 3 (`cilqe-edr.3`) & 4 (`cilqe-edr.4`)
+- [x] UAT-1 checkpoint signed off before Phases 3 (`cilqe-edr.3`) & 4 (`cilqe-edr.4`)
+- [x] Phase 3: `TableCN` data grids (`/product-templates`, `/offers`, `/raw-products` toggle) & `StickyMarginReceiptCard` (`cilqe-edr.3`)
+- [x] Phase 4: 5-Step Wizard Stepper & 3-Pane Print-Zone Studio (`cilqe-edr.4`)

@@ -18,10 +18,14 @@ import type {
   StudioBlankBaseDto,
   TemplateVariantSnapshotDto,
 } from '@cilqe/generated-types';
+import { PanelRightClose, PanelRightOpen } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
 import { ProductFamilyVisual } from '@/components/ProductFamilyVisual';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Stepper } from '@/components/ui/stepper';
 import {
   classifyPrintSpecRiskTierClient,
   derivePrintSpecProvenanceClient,
@@ -139,6 +143,7 @@ export function ProductTemplateWizardClient({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [showStudioSidebar, setShowStudioSidebar] = useState(false);
 
   const allCalibratedBaseIds = useMemo(() => {
     const ids = new Set<string>();
@@ -539,90 +544,121 @@ export function ProductTemplateWizardClient({
     }
   }
 
+  const showSidebar = step !== 4 || showStudioSidebar;
+
+  const stepperItems = [
+    {
+      num: 1,
+      title: 'Supplier Product',
+      summary: variants.length > 0 ? `${variants.length} SKUs` : 'Pick blank',
+    },
+    {
+      num: 2,
+      title: 'Product Details',
+      summary: title.trim() ? 'Configured' : 'Title & copy',
+    },
+    {
+      num: 3,
+      title: 'Size Guide',
+      summary:
+        sizeGuide.rows.length > 0
+          ? `${sizeGuide.rows.length} rows (${sizeGuide.unit})`
+          : 'Optional',
+    },
+    {
+      num: 4,
+      title: 'Images & Print Zones',
+      summary: `${printZones.length} zone${printZones.length === 1 ? '' : 's'}`,
+    },
+    {
+      num: 5,
+      title: 'Review & Create',
+      summary: printZones.length > 0 ? liveEligibilityBadge.label : 'Ready',
+    },
+  ];
+
   return (
-    <div className="space-y-6 pb-16">
+    <div className="space-y-5 pb-16">
       {/* Persistent Top Stepper Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-800 pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-4">
         <div className="space-y-1">
           <Link
             href="/product-templates"
-            className="text-xs font-medium text-emerald-400 hover:underline"
+            className="inline-flex min-h-6 items-center text-xs font-medium text-primary hover:underline"
           >
             &larr; Back to Product Templates
           </Link>
-          <h1 className="text-2xl font-bold text-white">
+          <h1 className="text-2xl font-bold tracking-tight text-foreground">
             {title.trim() || 'New Cilqe Product Template'}
           </h1>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {canOperate ? (
-            <button
+          {step === 4 ? (
+            <Button
               type="button"
+              variant="outline"
+              size="sm"
+              data-testid="toggle-wizard-sidebar-btn"
+              onClick={() => setShowStudioSidebar((v) => !v)}
+              className="gap-1.5"
+            >
+              {showStudioSidebar ? (
+                <>
+                  <PanelRightClose className="size-3.5" aria-hidden="true" />
+                  <span>Hide Summary Sidebar</span>
+                </>
+              ) : (
+                <>
+                  <PanelRightOpen className="size-3.5" aria-hidden="true" />
+                  <span>Show Summary Sidebar</span>
+                </>
+              )}
+            </Button>
+          ) : null}
+          {canOperate ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="lg"
               data-testid="wizard-save-draft-btn"
               disabled={saving || !externalFamilyKey}
               onClick={() => void persistTemplate(status === 'ACTIVE' ? 'ACTIVE' : 'DRAFT', step)}
-              className="rounded-lg border border-slate-700 bg-slate-800 px-3.5 py-2 text-xs font-semibold text-white hover:border-emerald-500/60 disabled:opacity-50"
             >
               {saving ? 'Saving...' : status === 'ACTIVE' ? 'Save Changes' : 'Save Draft'}
-            </button>
+            </Button>
           ) : null}
         </div>
       </div>
 
-      {/* 5-Step Progress Bar */}
-      <nav aria-label="Product Template Wizard Steps" className="grid gap-2 sm:grid-cols-5">
-        {STEPS.map((s) => {
-          const isCurrent = step === s.num;
-          const isCompleted = step > s.num;
-          return (
-            <button
-              key={s.num}
-              type="button"
-              data-testid={`wizard-step-${s.num}`}
-              onClick={() => void goToStep(s.num)}
-              className={`flex items-center gap-2 rounded-lg border px-3 py-2 text-left text-xs transition ${
-                isCurrent
-                  ? 'border-emerald-500 bg-emerald-950/50 text-white'
-                  : isCompleted
-                    ? 'border-emerald-800/60 bg-slate-900/70 text-emerald-300'
-                    : 'border-slate-800 bg-slate-900/40 text-slate-400 hover:border-slate-700'
-              }`}
-            >
-              <span
-                className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
-                  isCurrent
-                    ? 'bg-emerald-500 text-slate-950'
-                    : isCompleted
-                      ? 'bg-emerald-700 text-white'
-                      : 'bg-slate-800 text-slate-400'
-                }`}
-              >
-                {s.num}
-              </span>
-              <span className="truncate font-medium">{s.title}</span>
-            </button>
-          );
-        })}
-      </nav>
+      {/* Accessible 5-Step Dice Stepper */}
+      <Stepper
+        steps={stepperItems}
+        currentStep={step}
+        ariaLabel="Product Template Wizard Steps"
+        onStepSelect={(s) => void goToStep(s)}
+      />
 
       {error ? (
         <div
           role="alert"
-          className="rounded-lg border border-rose-700 bg-rose-950/40 px-4 py-3 text-xs text-rose-200"
+          className="rounded-lg border border-destructive/45 bg-destructive/10 px-4 py-3 text-xs text-foreground"
         >
           {error}
         </div>
       ) : null}
       {feedback ? (
-        <div className="rounded-lg border border-emerald-700 bg-emerald-950/40 px-4 py-3 text-xs text-emerald-200">
+        <div
+          role="status"
+          className="rounded-lg border border-success/45 bg-success/10 px-4 py-3 text-xs text-foreground"
+        >
           {feedback}
         </div>
       ) : null}
 
-      {/* Main Content + Sticky Live Preview */}
+      {/* Main Content + Optional Sticky Live Preview */}
       <div className="grid gap-6 lg:grid-cols-12">
-        <div className="space-y-5 lg:col-span-8">
+        <div className={showSidebar ? 'space-y-5 lg:col-span-8' : 'space-y-5 lg:col-span-12'}>
           {step === 1 ? (
             <Step1SupplierStep
               provider={provider}
@@ -726,130 +762,133 @@ export function ProductTemplateWizardClient({
           ) : null}
 
           {/* Bottom Prev / Next Step Bar */}
-          <div className="flex items-center justify-between border-t border-slate-800 pt-4">
-            <button
+          <div className="flex items-center justify-between border-t border-border pt-4">
+            <Button
               type="button"
+              variant="outline"
+              size="lg"
               disabled={step <= 1}
               onClick={() => void goToStep(step - 1)}
-              className="rounded-lg border border-slate-700 bg-slate-900 px-4 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-40"
             >
               &larr; Previous Step
-            </button>
+            </Button>
 
             {step < 5 ? (
               <div className="flex items-center gap-3">
                 {step === 1 && (!externalFamilyKey || variants.length === 0) ? (
-                  <span className="text-[11px] text-slate-400">
+                  <span className="text-[11px] text-muted-foreground">
                     Select a supplier product to continue
                   </span>
                 ) : null}
-                <button
+                <Button
                   type="button"
+                  size="lg"
                   data-testid="wizard-next-btn"
                   disabled={step === 1 && (!externalFamilyKey || variants.length === 0)}
                   onClick={() => void goToStep(step + 1)}
-                  className="rounded-lg bg-emerald-600 px-5 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
                 >
                   Next: {STEPS[step]?.title} &rarr;
-                </button>
+                </Button>
               </div>
             ) : null}
           </div>
         </div>
 
         {/* Sticky Live Preview Sidebar */}
-        <aside className="lg:col-span-4">
-          <div className="sticky top-6 space-y-4 rounded-xl border border-slate-800 bg-slate-900/70 p-5">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
-                Live Template Preview
-              </span>
-              <div className="flex items-center gap-1.5">
-                {printZones.length > 0 ? (
-                  <span
-                    className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${liveEligibilityBadge.className}`}
-                  >
-                    {liveEligibilityBadge.label}
-                  </span>
-                ) : null}
-                <span className="rounded bg-slate-800 px-2 py-0.5 text-[10px] text-slate-300">
-                  {status}
+        {showSidebar ? (
+          <aside className="lg:col-span-4">
+            <div className="sticky top-20 space-y-4 rounded-xl border border-border bg-card p-5 shadow-sm">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-primary">
+                  Live Template Preview
                 </span>
+                <div className="flex items-center gap-1.5">
+                  {printZones.length > 0 ? (
+                    <span
+                      className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${liveEligibilityBadge.className}`}
+                    >
+                      {liveEligibilityBadge.label}
+                    </span>
+                  ) : null}
+                  <Badge variant="secondary">{status}</Badge>
+                </div>
+              </div>
+
+              <div
+                data-canvas="light"
+                className="cilqe-mockup-canvas overflow-hidden rounded-lg border border-border"
+              >
+                {primaryReferencePhoto ? (
+                  <img
+                    src={`/api/creative/reference-photos/${encodeURIComponent(primaryReferencePhoto.id)}/image`}
+                    alt={primaryReferencePhoto.label}
+                    className="mx-auto h-48 w-full object-contain p-2"
+                  />
+                ) : primaryCalibratedBase ? (
+                  <img
+                    src={`/api/creative/studio-bases/${encodeURIComponent(primaryCalibratedBase.id)}/image?layer=base&v=${primaryCalibratedBase.calibrationVersion ?? 1}`}
+                    alt={primaryCalibratedBase.title}
+                    className="mx-auto h-48 w-full object-contain p-2"
+                  />
+                ) : (
+                  <ProductFamilyVisual
+                    category={category}
+                    provider={provider}
+                    catalogUid={catalogUid}
+                    title={title || familyName || 'Cilqe Product'}
+                    activeColorHex={distinctColors[0]?.hex ?? null}
+                  />
+                )}
+              </div>
+
+              <div className="space-y-2 text-xs">
+                <h3 className="text-base font-bold text-foreground">
+                  {title || familyName || 'Select a supplier blank'}
+                </h3>
+                {details.fitSummary ? (
+                  <p className="text-muted-foreground">{details.fitSummary}</p>
+                ) : null}
+
+                {distinctColors.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {distinctColors.slice(0, 10).map((c) => (
+                      <span
+                        key={c.slug}
+                        title={`${c.name} (${c.textilePattern})`}
+                        className="size-4 rounded-full border border-border"
+                        style={{ backgroundColor: c.hex }}
+                      />
+                    ))}
+                  </div>
+                ) : null}
+
+                <p className="text-muted-foreground">
+                  {variants.length} SKUs &bull; {distinctSizes.join(', ') || 'No sizes selected'}
+                </p>
+
+                {printZones.length > 0 ? (
+                  <div className="space-y-1 border-t border-border pt-2 text-[11px] text-muted-foreground">
+                    {printZones.map((pz) => {
+                      const photoCount =
+                        (pz.referencePhotoIds?.length ?? 0) + pz.studioBlankBaseIds.length;
+                      const guideCount = pz.printSpecIds?.length ?? (pz.printSpecId ? 1 : 0);
+                      return (
+                        <div key={pz.placement} className="flex justify-between gap-2">
+                          <span>{placementLabel(pz.placement)}</span>
+                          <span className="font-mono">
+                            {pz.widthInches}&times;{pz.heightInches}&Prime; ({photoCount} photo
+                            {photoCount === 1 ? '' : 's'} &middot; {guideCount} guide
+                            {guideCount === 1 ? '' : 's'})
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : null}
               </div>
             </div>
-
-            <div className="overflow-hidden rounded-lg border border-slate-800 bg-white">
-              {primaryReferencePhoto ? (
-                <img
-                  src={`/api/creative/reference-photos/${encodeURIComponent(primaryReferencePhoto.id)}/image`}
-                  alt={primaryReferencePhoto.label}
-                  className="mx-auto h-48 w-full object-contain"
-                />
-              ) : primaryCalibratedBase ? (
-                <img
-                  src={`/api/creative/studio-bases/${encodeURIComponent(primaryCalibratedBase.id)}/image?layer=base&v=${primaryCalibratedBase.calibrationVersion ?? 1}`}
-                  alt={primaryCalibratedBase.title}
-                  className="mx-auto h-48 w-full object-contain"
-                />
-              ) : (
-                <ProductFamilyVisual
-                  category={category}
-                  provider={provider}
-                  catalogUid={catalogUid}
-                  title={title || familyName || 'Cilqe Product'}
-                  activeColorHex={distinctColors[0]?.hex ?? null}
-                />
-              )}
-            </div>
-
-            <div className="space-y-2 text-xs">
-              <h3 className="text-base font-bold text-white">
-                {title || familyName || 'Select a supplier blank'}
-              </h3>
-              {details.fitSummary ? (
-                <p className="text-slate-400">{details.fitSummary}</p>
-              ) : null}
-
-              {distinctColors.length > 0 ? (
-                <div className="flex flex-wrap gap-1.5 pt-1">
-                  {distinctColors.slice(0, 10).map((c) => (
-                    <span
-                      key={c.slug}
-                      title={`${c.name} (${c.textilePattern})`}
-                      className="h-4 w-4 rounded-full border border-slate-600"
-                      style={{ backgroundColor: c.hex }}
-                    />
-                  ))}
-                </div>
-              ) : null}
-
-              <p className="text-slate-300">
-                {variants.length} SKUs &bull; {distinctSizes.join(', ') || 'No sizes selected'}
-              </p>
-
-              {printZones.length > 0 ? (
-                <div className="space-y-1 border-t border-slate-800 pt-2 text-[11px] text-slate-400">
-                  {printZones.map((pz) => {
-                    const photoCount =
-                      (pz.referencePhotoIds?.length ?? 0) + pz.studioBlankBaseIds.length;
-                    const guideCount =
-                      pz.printSpecIds?.length ?? (pz.printSpecId ? 1 : 0);
-                    return (
-                      <div key={pz.placement} className="flex justify-between">
-                        <span>{placementLabel(pz.placement)}</span>
-                        <span>
-                          {pz.widthInches}&times;{pz.heightInches}&Prime; ({photoCount} photo
-                          {photoCount === 1 ? '' : 's'} &middot; {guideCount} guide
-                          {guideCount === 1 ? '' : 's'})
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : null}
-            </div>
-          </div>
-        </aside>
+          </aside>
+        ) : null}
       </div>
     </div>
   );

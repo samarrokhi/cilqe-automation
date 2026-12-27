@@ -127,7 +127,7 @@ export default async function EditProductTemplatePage({
   return (
     <>
       <AppHeader user={session.user} />
-      <main className="mx-auto max-w-6xl px-6 py-10">
+      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
         <ProductTemplateWizardClient
           initialTemplate={template}
           initialBases={initialBases}

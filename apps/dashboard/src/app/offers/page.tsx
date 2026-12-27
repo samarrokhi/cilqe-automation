@@ -68,13 +68,15 @@ export default async function OffersPage({
   return (
     <>
       <AppHeader user={session.user} />
-      <main className="mx-auto max-w-6xl px-6 py-10">
-        <header className="mb-8 border-b border-slate-800 pb-5">
-          <p className="text-xs font-semibold uppercase tracking-widest text-emerald-400">
+      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+        <header className="mb-6 border-b border-border pb-5">
+          <p className="text-[11px] font-semibold uppercase tracking-widest text-primary">
             Demand Pipeline (B)
           </p>
-          <h1 className="mt-1 text-2xl font-bold text-white">Offers &amp; Bundles</h1>
-          <p className="mt-1 text-sm text-slate-400">
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-foreground">
+            Offers &amp; Bundles
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
             Manage curated Single Product Offers and market-locked Product Bundles configured from
             live supplier products.
           </p>

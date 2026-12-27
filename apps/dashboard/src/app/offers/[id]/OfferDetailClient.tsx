@@ -22,6 +22,10 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { MockupLightbox, type LightboxMockupItem } from '@/components/MockupLightbox';
+import {
+  StickyMarginReceiptCard,
+  type WorstCaseReceiptMetrics,
+} from '@/components/merchandising/StickyMarginReceiptCard';
 import { resolveSwatchHex } from '@/components/ProductFamilyVisual';
 import { classifyTextileAppearanceClient } from '@/app/product-templates/wizard/wizard-helpers';
 import { formatPublishingEligibilityBadge } from '@/lib/print-spec-ui-helpers';
@@ -1291,6 +1295,29 @@ export function OfferDetailClient({
     }
   }
 
+  function handleApplyTargetMarginPreset(targetBps: number) {
+    if (targetBps === 3500) {
+      setMinMarginPct('35');
+    }
+    const feeBps = Math.max(0, Math.min(5000, Math.round(Number(channelFeePct) * 100)));
+    const fixedCents = Math.max(0, Math.round(Number(fixedFeeDollars) * 100));
+    const shipCents = Math.max(0, Math.round(Number(shippingDollars) * 100));
+    const denom = Math.max(0.05, 1 - targetBps / 10000 - feeBps / 10000);
+
+    if (strategy === 'UNIFORM') {
+      const maxBase = offer.variants.reduce((m, v) => Math.max(m, v.unitCostCents), 0);
+      const cents = Math.max(1, Math.ceil((maxBase + shipCents + fixedCents) / denom));
+      setUniformDollars((cents / 100).toFixed(2));
+    } else {
+      const next: Record<string, string> = {};
+      for (const v of offer.variants) {
+        const cents = Math.max(1, Math.ceil((v.unitCostCents + shipCents + fixedCents) / denom));
+        next[v.externalProductUid] = (cents / 100).toFixed(2);
+      }
+      setVariantDollars(next);
+    }
+  }
+
   function handleApplyUniformPrice(cents: number) {
     setStrategy('UNIFORM');
     setUniformDollars((cents / 100).toFixed(2));
@@ -1630,7 +1657,10 @@ export function OfferDetailClient({
       ) : null}
 
       {feedback ? (
-        <div className="rounded-lg border border-emerald-700 bg-emerald-950/40 px-4 py-2.5 text-sm text-emerald-200">
+        <div
+          role="status"
+          className="rounded-lg border border-emerald-700 bg-emerald-950/40 px-4 py-2.5 text-sm text-emerald-200"
+        >
           {feedback}
         </div>
       ) : null}
@@ -1778,7 +1808,12 @@ export function OfferDetailClient({
               </div>
             ) : null}
 
-            <form onSubmit={(e) => void handleSavePricing(e)} className="mt-4 space-y-4">
+            {/* Pricing Form + Sticky Unit Economics Receipt */}
+            <div className="mt-4 grid items-start gap-5 lg:grid-cols-12">
+              <form
+                onSubmit={(e) => void handleSavePricing(e)}
+                className="space-y-4 lg:col-span-7"
+              >
               {/* Primary Merchandising Levers */}
               <div className="grid gap-3 sm:grid-cols-3">
                 <label className="text-xs text-slate-300">
@@ -1990,7 +2025,43 @@ export function OfferDetailClient({
                   </button>
                 </div>
               ) : null}
-            </form>
+              </form>
+
+              <div className="lg:sticky lg:top-20 lg:col-span-5">
+                <StickyMarginReceiptCard
+                  currency={offer.currency}
+                  strategy={strategy}
+                  worstCaseVariant={
+                    worstCaseVariantMargin
+                      ? ({
+                          title:
+                            offer.variants.find(
+                              (v) =>
+                                v.externalProductUid ===
+                                worstCaseVariantMargin.externalProductUid,
+                            )?.title ?? worstCaseVariantMargin.externalProductUid,
+                          retailPriceCents: worstCaseVariantMargin.retailPriceCents,
+                          unitCostCents: worstCaseVariantMargin.unitCostCents,
+                          estimatedShippingCents: worstCaseVariantMargin.estimatedShippingCents,
+                          channelFeeCents: worstCaseVariantMargin.channelFeeCents,
+                          netProfitCents: worstCaseVariantMargin.netProfitCents,
+                          grossMarginBps: worstCaseVariantMargin.grossMarginBps,
+                          meetsFloor: worstCaseVariantMargin.meetsFloor,
+                        } satisfies WorstCaseReceiptMetrics)
+                      : null
+                  }
+                  minMarginBps={liveMarginSummary?.minMarginBps ?? 0}
+                  maxMarginBps={liveMarginSummary?.maxMarginBps ?? 0}
+                  targetMinMarginBps={draftPricingConfig.targetMinMarginBps}
+                  belowFloorCount={belowFloorCount}
+                  totalVariants={offer.variants.length}
+                  channelFeeBps={draftPricingConfig.channelFeeBps}
+                  fixedChannelFeeCents={draftPricingConfig.fixedChannelFeeCents}
+                  canOperate={canOperate}
+                  onApplyTargetMarginPreset={handleApplyTargetMarginPreset}
+                />
+              </div>
+            </div>
           </section>
 
           {/* Section 2: Artwork Placement & Hybrid Mockup Studio */}
@@ -3125,8 +3196,8 @@ export function OfferDetailClient({
         </div>
       ) : null}
 
-      {/* Floating Bottom-Right Toast Notification */}
-      {toast ? (
+      {/* Floating Bottom-Right Toast Notification (only when distinct from inline banner) */}
+      {toast && toast.message !== feedback && toast.message !== error ? (
         <div
           role="status"
           className={`fixed bottom-5 right-5 z-40 flex max-w-sm items-center gap-3 rounded-lg border px-4 py-3 text-xs shadow-2xl backdrop-blur ${

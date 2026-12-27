@@ -25,25 +25,31 @@ import type {
   VerifyPrintZoneSampleResponseDto,
 } from '@cilqe/generated-types';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Columns3, Rows3 } from 'lucide-react';
 import { MockupLightbox, type LightboxMockupItem } from '@/components/MockupLightbox';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import {
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+} from '@/components/ui/resizable';
+import { cn } from '@/lib/utils';
 import { slugifyFilename } from '@/lib/merchandising-ui-helpers';
 import {
   classifyPrintSpecRiskTierClient,
   derivePrintSpecProvenanceClient,
   evaluateUnverifiedSafeMarginPxClient,
-  getAnatomicalPlacementGuidanceClient,
   isVerifiedPrintSpecProvenanceClient,
 } from '@/lib/print-spec-policy-client';
 import { SampleVerificationModal } from './SampleVerificationModal';
-import {
-  VisualPrintZoneCalibrator,
-  buildDefaultVisualCalibration,
-} from './VisualPrintZoneCalibrator';
+import { GuidedMockupPreviewPanel } from './studio/GuidedMockupPreviewPanel';
+import { PrintZoneSpecsAndCalibrationPanel } from './studio/PrintZoneSpecsAndCalibrationPanel';
+import { ReferencePhotosAndPatternsPanel } from './studio/ReferencePhotosAndPatternsPanel';
 import {
   buildSupplierSpecInquiryText,
   extractDistinctColors,
   extractManufacturerMeta,
-  formatMatchConfidenceBadge,
   formatPrintSpecProvenanceBadge,
   formatPrintSpecRiskTierBadge,
   placementLabel,
@@ -75,13 +81,6 @@ export interface Step4PrintZonesStudioProps {
   readonly onTemplateUpdatedFromServer?: (template: CilqeProductTemplateDto) => void;
 }
 
-const SCENE_OPTIONS: ReadonlyArray<{ value: '' | MockupScenePreset; label: string }> = [
-  { value: '', label: 'Match Reference Photo (exact setting & angle)' },
-  { value: 'minimal-studio-model', label: 'Minimal Studio Model' },
-  { value: 'cafe-tabletop', label: 'Cafe Tabletop' },
-  { value: 'gallery-wall-frame', label: 'Gallery Wall Frame' },
-  { value: 'urban-streetwear', label: 'Urban Streetwear' },
-];
 
 interface GeneratedMockupResult {
   readonly id: string;
@@ -1205,33 +1204,181 @@ export function Step4PrintZonesStudio({
     }
   }
 
+  const [studioLayoutMode, setStudioLayoutMode] = useState<'split' | 'stacked'>('split');
+  const [isWideViewport, setIsWideViewport] = useState(true);
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const media = window.matchMedia('(min-width: 1280px)');
+    const sync = () => setIsWideViewport(media.matches);
+    sync();
+    media.addEventListener('change', sync);
+    return () => media.removeEventListener('change', sync);
+  }, []);
+  const useThreePane = studioLayoutMode === 'split' && isWideViewport;
+
   const readySideLabels = allDisplayZones
     .filter((e) => getZonePhotoIds(e.zone, referencePhotos, externalFamilyKey).length > 0)
     .map((e) => e.label);
 
+  const photosPanel = (
+    <ReferencePhotosAndPatternsPanel
+      activeLabel={activeEntry.label}
+      sourceCodes={activeEntry.sourceCodes}
+      activePhotos={activePhotos}
+      activeBasePhoto={activeBasePhoto}
+      patternedColors={patternedColors}
+      activeExactBySlug={activeExactBySlug}
+      familySwatchesBySlug={familySwatchesBySlug}
+      uploadingPhotos={uploadingPhotos}
+      deletingPhotoId={deletingPhotoId}
+      synthesizingColorSlug={synthesizingColorSlug}
+      onUploadPhotos={handleReferencePhotosUpload}
+      onDeletePhoto={handleRemoveReferencePhoto}
+      onSynthesizePatternedBlank={handleSynthesizePatternedBlank}
+    />
+  );
+
+  const specsPanel = (
+    <PrintZoneSpecsAndCalibrationPanel
+      category={category}
+      activeLabel={activeEntry.label}
+      activeZone={activeZone}
+      activePhotos={activePhotos}
+      activeBasePhoto={activeBasePhoto}
+      activeGuides={activeGuides}
+      activeSpecIds={activeSpecIds}
+      activeRiskTier={activeRiskTier}
+      activeProvenanceBadge={activeProvenanceBadge}
+      activeRiskBadge={activeRiskBadge}
+      activeSafeMarginEval={activeSafeMarginEval}
+      parsingSpecs={parsingSpecs}
+      showVisualCalibrator={showVisualCalibrator}
+      downloadingGrid={downloadingGrid}
+      copiedInquiryText={copiedInquiryText}
+      loadingSuggestions={loadingSuggestions}
+      suggestions={suggestions}
+      showAdvancedSpecs={showAdvancedSpecs}
+      onUploadGuides={handlePrintGuidesUpload}
+      onRemoveGuide={handleRemoveGuide}
+      onSyncDetectedAreas={handleSyncDetectedAreas}
+      onToggleVisualCalibrator={setShowVisualCalibrator}
+      onDownloadCalibrationGrid={handleDownloadCalibrationGrid}
+      onOpenSampleModal={() => setShowSampleModal(true)}
+      onCopySupplierInquiry={handleCopySupplierInquiry}
+      onDismissInquiryText={() => setCopiedInquiryText(null)}
+      onReuseSuggestedSpec={handleReuseSuggestedSpec}
+      onToggleAdvancedSpecs={() => setShowAdvancedSpecs((prev) => !prev)}
+      onUpdateZone={(placement, patch) => ensureZoneInTemplate(placement, patch)}
+    />
+  );
+
+  const mockupsPanel = (
+    <GuidedMockupPreviewPanel
+      category={category}
+      activeZone={activeZone}
+      activeIsVerified={activeIsVerified}
+      activeSafeMarginPx={activeSafeMarginEval.effectiveSafeMarginPx}
+      artworks={artworks}
+      selectedArtworkId={selectedArtworkId}
+      selectedArtwork={selectedArtwork}
+      uploadingArtwork={uploadingArtwork}
+      allDisplayZones={allDisplayZones}
+      getZonePhotoCount={(zone) =>
+        getZonePhotoIds(zone, referencePhotos, externalFamilyKey).length
+      }
+      selectedMockupPlacements={selectedMockupPlacements}
+      distinctColors={distinctColors}
+      selectedColorSlugs={selectedColorSlugs}
+      familySwatchesBySlug={familySwatchesBySlug}
+      activeExactBySlug={activeExactBySlug}
+      showSceneOptions={showSceneOptions}
+      scenePreset={scenePreset}
+      outputQuality={outputQuality}
+      customPrompt={customPrompt}
+      generatingMockups={generatingMockups}
+      generatedMockups={generatedMockups}
+      onUploadArtwork={handleInlineArtworkUpload}
+      onChangeArtworkId={setSelectedArtworkId}
+      onSelectAllReadySides={() => {
+        const withPhotos = allDisplayZones
+          .filter(
+            (e) => getZonePhotoIds(e.zone, referencePhotos, externalFamilyKey).length > 0,
+          )
+          .map((e) => e.placement);
+        if (withPhotos.length > 0) setSelectedMockupPlacements(withPhotos);
+      }}
+      onToggleMockupPlacement={toggleMockupPlacement}
+      onSelectAllColors={() => setSelectedColorSlugs(distinctColors.slice(0, 6).map((c) => c.slug))}
+      onToggleColorSlug={toggleColorSlug}
+      onToggleSceneOptions={() => setShowSceneOptions((prev) => !prev)}
+      onChangeScenePreset={setScenePreset}
+      onChangeOutputQuality={setOutputQuality}
+      onChangeCustomPrompt={setCustomPrompt}
+      onGenerateMockups={handleGenerateMockups}
+      onOpenLightbox={(i) => setLightboxIndex(i)}
+      onClearMockups={() => setGeneratedMockups([])}
+      onRemoveMockup={(id) =>
+        setGeneratedMockups((prev) => prev.filter((m) => m.id !== id))
+      }
+    />
+  );
+
   return (
-    <div className="space-y-5">
-      {/* Sticky Side / Print-Zone Switcher */}
-      <div className="sticky top-2 z-20 space-y-2.5 rounded-xl border border-slate-700/80 bg-slate-900/95 p-4 shadow-lg backdrop-blur">
+    <div className="space-y-4">
+      {/* Sticky Side / Print-Zone Switcher + Layout Mode Toggle */}
+      <div className="sticky top-14 z-20 space-y-2.5 rounded-xl border border-border bg-card/95 p-3.5 shadow-md backdrop-blur">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-semibold text-white">
+            <span className="text-xs font-semibold text-foreground">
               Print Sides ({allDisplayZones.length})
             </span>
-            <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] text-slate-300">
+            <Badge variant="secondary" className="text-[10px]">
               {readySideLabels.length > 0
                 ? `Photos ready: ${readySideLabels.join(', ')}`
                 : 'Upload photos for Front or Back below'}
-            </span>
+            </Badge>
           </div>
-          <button
-            type="button"
-            disabled={loadingSupplierZones}
-            onClick={() => void loadSupplierPrintZones()}
-            className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:border-emerald-500 disabled:opacity-50"
-          >
-            {loadingSupplierZones ? 'Refreshing...' : 'Refresh Sides'}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <div
+              role="group"
+              aria-label="Studio pane layout"
+              className="inline-flex items-center rounded-md border border-border bg-muted/50 p-0.5"
+            >
+              <Button
+                type="button"
+                variant={studioLayoutMode === 'split' ? 'default' : 'ghost'}
+                size="sm"
+                data-testid="studio-layout-split"
+                aria-pressed={studioLayoutMode === 'split'}
+                onClick={() => setStudioLayoutMode('split')}
+                className="h-7 gap-1 px-2 text-[11px]"
+              >
+                <Columns3 className="size-3.5" aria-hidden="true" />
+                <span>3-Pane Studio</span>
+              </Button>
+              <Button
+                type="button"
+                variant={studioLayoutMode === 'stacked' ? 'default' : 'ghost'}
+                size="sm"
+                data-testid="studio-layout-stacked"
+                aria-pressed={studioLayoutMode === 'stacked'}
+                onClick={() => setStudioLayoutMode('stacked')}
+                className="h-7 gap-1 px-2 text-[11px]"
+              >
+                <Rows3 className="size-3.5" aria-hidden="true" />
+                <span>Stacked</span>
+              </Button>
+            </div>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={loadingSupplierZones}
+              onClick={() => void loadSupplierPrintZones()}
+            >
+              {loadingSupplierZones ? 'Refreshing...' : 'Refresh Sides'}
+            </Button>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2" data-testid="supplier-print-zone-tabs">
@@ -1248,24 +1395,28 @@ export function Step4PrintZonesStudio({
                 <button
                   type="button"
                   data-testid={`placement-tab-${entry.placement}`}
+                  aria-pressed={isTabActive}
                   onClick={() => handleSelectSideTab(entry.placement)}
-                  className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
+                  className={cn(
+                    'inline-flex min-h-8 items-center gap-2 rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring',
                     isTabActive
-                      ? 'border-emerald-500 bg-emerald-950/60 text-white shadow-sm'
-                      : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500'
-                  }`}
+                      ? 'border-primary bg-accent text-accent-foreground shadow-xs'
+                      : 'border-border bg-background text-muted-foreground hover:text-foreground',
+                  )}
                 >
                   <span
-                    className={`h-2 w-2 rounded-full ${
+                    aria-hidden="true"
+                    className={cn(
+                      'size-2 rounded-full',
                       photoCount > 0
-                        ? 'bg-emerald-400'
+                        ? 'bg-success'
                         : entry.isActiveInTemplate
-                          ? 'bg-amber-400'
-                          : 'bg-slate-600'
-                    }`}
+                          ? 'bg-warning'
+                          : 'bg-muted-foreground/50',
+                    )}
                   />
                   <span>{entry.label}</span>
-                  <span className="text-[10px] font-normal text-slate-400">
+                  <span className="text-[10px] font-normal text-muted-foreground">
                     {photoCount} photo{photoCount === 1 ? '' : 's'}
                     {guideCount > 0
                       ? ` · ${guideCount} guide${guideCount === 1 ? '' : 's'}`
@@ -1274,20 +1425,22 @@ export function Step4PrintZonesStudio({
                         : ''}
                   </span>
                   {!entry.isActiveInTemplate ? (
-                    <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] font-medium text-slate-400">
+                    <Badge variant="secondary" className="text-[9px]">
                       Optional
-                    </span>
+                    </Badge>
                   ) : null}
                 </button>
                 {entry.isActiveInTemplate && safeZones.length > 1 ? (
-                  <button
+                  <Button
                     type="button"
+                    variant="ghost"
+                    size="icon"
                     aria-label={`Remove ${entry.label}`}
                     onClick={() => handleRemovePlacement(entry.placement)}
-                    className="rounded px-1.5 py-1 text-[11px] text-slate-400 hover:bg-slate-800 hover:text-rose-300"
+                    className="size-7 text-muted-foreground hover:text-destructive"
                   >
                     &times;
-                  </button>
+                  </Button>
                 ) : null}
               </div>
             );
@@ -1298,1055 +1451,42 @@ export function Step4PrintZonesStudio({
       {error ? (
         <div
           role="alert"
-          className="rounded-lg border border-rose-700 bg-rose-950/40 px-4 py-2.5 text-xs text-rose-200"
+          className="rounded-lg border border-destructive/45 bg-destructive/10 px-4 py-2.5 text-xs text-foreground"
         >
           {error}
         </div>
       ) : null}
       {feedback ? (
-        <div className="rounded-lg border border-emerald-700 bg-emerald-950/40 px-4 py-2.5 text-xs text-emerald-200">
+        <div
+          role="status"
+          className="rounded-lg border border-success/45 bg-success/10 px-4 py-2.5 text-xs text-foreground"
+        >
           {feedback}
         </div>
       ) : null}
 
-      {/* Part 1: Multi-Photo Product Reference Gallery */}
-      <section className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/60 p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="max-w-xl">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-semibold text-white">
-                1. Product Photos — {activeEntry.label} ({activePhotos.length})
-              </h3>
-              {activeEntry.sourceCodes.length > 0 ? (
-                <span
-                  title={activeEntry.sourceCodes.join(', ')}
-                  className="cursor-help rounded bg-slate-800 px-2 py-0.5 text-[10px] text-slate-400"
-                >
-                  {activeEntry.sourceCodes.length} supplier code
-                  {activeEntry.sourceCodes.length === 1 ? '' : 's'}
-                </span>
-              ) : null}
-            </div>
-            <p className="mt-0.5 text-xs text-slate-400">
-              Upload one or more photos showing the {activeEntry.label.toLowerCase()} side where
-              prints will appear. Switch sides anytime using the bar above.
-            </p>
-          </div>
-          <label className="cursor-pointer rounded-lg border border-emerald-700/70 bg-emerald-950/40 px-3.5 py-2 text-xs font-semibold text-emerald-300 hover:border-emerald-500">
-            <span>
-              {uploadingPhotos
-                ? 'Uploading Photos...'
-                : `+ Upload ${activeEntry.label} Photos`}
-            </span>
-            <input
-              type="file"
-              multiple
-              data-testid="reference-photo-file-input"
-              accept="image/png,image/jpeg,image/webp"
-              disabled={uploadingPhotos}
-              onChange={(e) => {
-                void handleReferencePhotosUpload(e.target.files);
-                e.target.value = '';
-              }}
-              className="sr-only"
-            />
-          </label>
+      {/* Single-mount 3-Pane Resizable Studio OR Stacked Layout */}
+      {useThreePane ? (
+        <ResizablePanelGroup orientation="horizontal" className="min-h-[680px] items-stretch">
+          <ResizablePanel defaultSize="28" minSize="20">
+            <div className="h-full pr-1">{photosPanel}</div>
+          </ResizablePanel>
+          <ResizableHandle withHandle className="mx-1" />
+          <ResizablePanel defaultSize="42" minSize="28">
+            <div className="h-full px-1">{specsPanel}</div>
+          </ResizablePanel>
+          <ResizableHandle withHandle className="mx-1" />
+          <ResizablePanel defaultSize="30" minSize="22">
+            <div className="h-full pl-1">{mockupsPanel}</div>
+          </ResizablePanel>
+        </ResizablePanelGroup>
+      ) : (
+        <div className="space-y-4">
+          {photosPanel}
+          {specsPanel}
+          {mockupsPanel}
         </div>
-
-        {activePhotos.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-slate-700 bg-slate-950/60 p-6 text-center text-xs text-slate-400">
-            No {activeEntry.label.toLowerCase()} photos uploaded yet. Upload 1+ product images above
-            to enable guided AI mockup placement for this zone.
-          </div>
-        ) : (
-          <div className="grid gap-3 sm:grid-cols-3 md:grid-cols-4">
-            {activePhotos.map((photo) => (
-              <div
-                key={photo.id}
-                data-testid="reference-photo-card"
-                className="group relative overflow-hidden rounded-lg border border-slate-800 bg-slate-950/80"
-              >
-                <img
-                  src={`/api/creative/reference-photos/${encodeURIComponent(photo.id)}/image`}
-                  alt={photo.label}
-                  className="h-36 w-full bg-slate-900 object-cover"
-                />
-                <div className="space-y-1 p-2.5 text-[11px]">
-                  <p className="truncate font-medium text-white" title={photo.label}>
-                    {photo.label}
-                  </p>
-                  <div className="flex items-center justify-between gap-1 text-slate-400">
-                    <span>
-                      {photo.widthPx}&times;{photo.heightPx}
-                      {photo.photoRole === 'COLORWAY_EXACT' && photo.colorSlug
-                        ? ` · ${photo.colorSlug}`
-                        : ''}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={deletingPhotoId === photo.id}
-                      onClick={() => void handleRemoveReferencePhoto(photo.id)}
-                      className="text-rose-300 hover:text-rose-200 disabled:opacity-50"
-                    >
-                      {deletingPhotoId === photo.id ? '...' : 'Remove'}
-                    </button>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {patternedColors.length > 0 ? (
-          <div
-            data-testid="patterned-colorways-panel"
-            className="space-y-3 rounded-lg border border-amber-700/40 bg-slate-950/70 p-4"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h4 className="text-xs font-semibold text-amber-200">
-                  Specialty &amp; Patterned Colors ({patternedColors.length})
-                </h4>
-                <p className="text-[11px] text-slate-400">
-                  Upload an exact photo, upload a fabric swatch, or synthesize a cached patterned
-                  blank from your {activeEntry.label} base photo for higher fidelity.
-                </p>
-              </div>
-            </div>
-            <div className="grid gap-2.5 sm:grid-cols-2">
-              {patternedColors.map((pc) => {
-                const exactPhoto = activeExactBySlug.get(pc.slug);
-                const swatchPhoto = familySwatchesBySlug.get(pc.slug);
-                const canSynthesize =
-                  Boolean(activeBasePhoto) && (Boolean(swatchPhoto) || Boolean(pc.contrastSpec));
-                const badgeLabel = exactPhoto
-                  ? 'Exact Photo'
-                  : swatchPhoto
-                    ? 'Swatch Ready'
-                    : pc.contrastSpec
-                      ? 'Auto Contrast'
-                      : 'Needs Swatch';
-
-                return (
-                  <div
-                    key={pc.slug}
-                    data-testid={`patterned-color-card-${pc.slug}`}
-                    className="flex flex-col justify-between gap-2.5 rounded-lg border border-slate-800 bg-slate-900/70 p-3 text-[11px]"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-2">
-                        {swatchPhoto ? (
-                          <img
-                            src={`/api/creative/reference-photos/${encodeURIComponent(swatchPhoto.id)}/image`}
-                            alt={pc.name}
-                            className="h-5 w-5 shrink-0 rounded-full border border-slate-600 object-cover"
-                          />
-                        ) : (
-                          <span
-                            className="h-5 w-5 shrink-0 rounded-full border border-slate-600"
-                            style={
-                              pc.contrastSpec
-                                ? {
-                                    background: `linear-gradient(90deg, ${pc.contrastSpec.bodyHex} 50%, ${pc.contrastSpec.accentHex} 50%)`,
-                                  }
-                                : { backgroundColor: pc.hex }
-                            }
-                          />
-                        )}
-                        <div className="min-w-0">
-                          <p className="truncate font-semibold text-white">{pc.name}</p>
-                          <p className="text-[10px] text-slate-400">
-                            {pc.patternSubtype ?? 'PATTERNED'}
-                            {pc.contrastSpec ? ` · ${pc.contrastSpec.accentZone}` : ''}
-                          </p>
-                        </div>
-                      </div>
-                      <span
-                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                          exactPhoto
-                            ? 'bg-emerald-500/20 text-emerald-300'
-                            : swatchPhoto || pc.contrastSpec
-                              ? 'bg-sky-500/20 text-sky-300'
-                              : 'bg-amber-500/20 text-amber-300'
-                        }`}
-                      >
-                        {badgeLabel}
-                      </span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <label className="cursor-pointer rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[10px] font-medium text-slate-200 hover:border-emerald-500">
-                        <span>Exact Photo</span>
-                        <input
-                          type="file"
-                          data-testid={`exact-photo-input-${pc.slug}`}
-                          accept="image/png,image/jpeg,image/webp"
-                          disabled={uploadingPhotos}
-                          onChange={(e) => {
-                            void handleReferencePhotosUpload(e.target.files, {
-                              photoRole: 'COLORWAY_EXACT',
-                              colorSlug: pc.slug,
-                              colorName: pc.name,
-                              patternSubtype: pc.patternSubtype,
-                            });
-                            e.target.value = '';
-                          }}
-                          className="sr-only"
-                        />
-                      </label>
-                      <label className="cursor-pointer rounded border border-slate-700 bg-slate-950 px-2 py-1 text-[10px] font-medium text-slate-200 hover:border-sky-500">
-                        <span>{swatchPhoto ? 'Replace Swatch' : 'Upload Swatch'}</span>
-                        <input
-                          type="file"
-                          data-testid={`pattern-swatch-input-${pc.slug}`}
-                          accept="image/png,image/jpeg,image/webp"
-                          disabled={uploadingPhotos}
-                          onChange={(e) => {
-                            void handleReferencePhotosUpload(e.target.files, {
-                              photoRole: 'PATTERN_SWATCH',
-                              colorSlug: pc.slug,
-                              colorName: pc.name,
-                              patternSubtype: pc.patternSubtype,
-                            });
-                            e.target.value = '';
-                          }}
-                          className="sr-only"
-                        />
-                      </label>
-                      <button
-                        type="button"
-                        data-testid={`synthesize-blank-btn-${pc.slug}`}
-                        disabled={!canSynthesize || synthesizingColorSlug === pc.slug}
-                        onClick={() => void handleSynthesizePatternedBlank(pc)}
-                        className="rounded border border-emerald-700/70 bg-emerald-950/50 px-2 py-1 text-[10px] font-semibold text-emerald-300 hover:border-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        {synthesizingColorSlug === pc.slug
-                          ? 'Synthesizing...'
-                          : 'Generate Patterned Blank'}
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        ) : null}
-      </section>
-
-      {/* Part 2: Print Placement & Size Guides (PDF / Image) */}
-      <section className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/60 p-5">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="max-w-xl">
-            <div className="flex flex-wrap items-center gap-2">
-              <h3 className="text-sm font-semibold text-white">
-                2. Print Placement &amp; Size Guides ({activeGuides.length})
-              </h3>
-              <span
-                data-testid="zone-spec-provenance-badge"
-                className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${activeProvenanceBadge.className}`}
-              >
-                {activeProvenanceBadge.label}
-              </span>
-              <span
-                data-testid="zone-risk-tier-badge"
-                className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${activeRiskBadge.className}`}
-              >
-                {activeRiskBadge.label}
-              </span>
-            </div>
-            <p className="mt-0.5 text-xs text-slate-400">
-              Upload one or more PDF or image guides showing where prints go and in what sizes.
-              Gemini reads both your guides and photos to position artwork accurately.
-            </p>
-          </div>
-          <label className="cursor-pointer rounded-lg border border-sky-700/70 bg-sky-950/40 px-3.5 py-2 text-xs font-semibold text-sky-300 hover:border-sky-500">
-            <span>{parsingSpecs ? 'Parsing Guides...' : '+ Upload Print Guides (PDF / IMG)'}</span>
-            <input
-              type="file"
-              multiple
-              data-testid="print-spec-file-input"
-              accept=".pdf,application/pdf,image/png,image/jpeg,image/webp"
-              disabled={parsingSpecs}
-              onChange={(e) => {
-                void handlePrintGuidesUpload(e.target.files);
-                e.target.value = '';
-              }}
-              className="sr-only"
-            />
-          </label>
-        </div>
-
-        {activeGuides.length > 0 ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            {activeGuides.map((guide) => (
-              <div
-                key={guide.id}
-                data-testid="print-guide-card"
-                className="flex gap-3 rounded-lg border border-slate-800 bg-slate-950/80 p-3"
-              >
-                <img
-                  src={toBffCreativeUrl(guide.previewUrl) ?? ''}
-                  alt={guide.sourceFilename}
-                  className="h-20 w-20 shrink-0 rounded border border-slate-800 bg-white object-contain"
-                />
-                <div className="min-w-0 flex-1 space-y-1 text-[11px]">
-                  <div className="flex items-start justify-between gap-2">
-                    <p className="truncate font-semibold text-white" title={guide.sourceFilename}>
-                      {guide.sourceFilename}
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveGuide(guide.id)}
-                      className="shrink-0 text-rose-300 hover:text-rose-200"
-                    >
-                      Remove
-                    </button>
-                  </div>
-                  <p className="text-sky-300">
-                    {guide.detectedAreas
-                      .map(
-                        (a) =>
-                          `${placementLabel(a.placement)}: ${a.widthInches}×${a.heightInches} in (${a.widthCm}×${a.heightCm} cm)`,
-                      )
-                      .join(' · ')}
-                  </p>
-                  {guide.parserNotes.length > 0 ? (
-                    <details className="text-slate-400">
-                      <summary className="cursor-pointer text-[10px] text-slate-400 hover:text-slate-200">
-                        Parser details ({guide.confidence} confidence)
-                      </summary>
-                      <p className="mt-1 text-[10px] text-slate-400">
-                        {guide.parserNotes.join(' · ')}
-                      </p>
-                    </details>
-                  ) : null}
-                  {guide.detectedAreas.length > 1 ? (
-                    <button
-                      type="button"
-                      onClick={() => handleSyncDetectedAreas(guide)}
-                      className="rounded border border-sky-600/60 px-2 py-0.5 text-[10px] font-semibold text-sky-200 hover:bg-sky-900/40"
-                    >
-                      Sync All {guide.detectedAreas.length} Detected Sides
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div
-            data-testid="missing-print-guide-callout"
-            className="space-y-3 rounded-lg border border-amber-700/40 bg-slate-950/75 p-4 text-xs"
-          >
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="max-w-2xl space-y-1">
-                <p className="font-semibold text-amber-200">
-                  No supplier printing guide attached for {activeEntry.label}
-                </p>
-                <p className="text-[11px] text-slate-300">
-                  {getAnatomicalPlacementGuidanceClient(
-                    category,
-                    activeZone.placement,
-                    activeZone.visualCalibration?.region.anchorMode,
-                  )}
-                </p>
-                {activeRiskTier !== 'TIER_1_PLATEN' ? (
-                  <p className="text-[11px] text-rose-300">
-                    {activeRiskTier === 'TIER_3_STRUCTURAL'
-                      ? 'Tier 3 structural blank: attach an official supplier dieline or verify a physical calibration sample before publishing live offers.'
-                      : 'Tier 2 geometry-sensitive blank: visually mark the print area & exclusion zones (handle, camera cutout, seam) and validate with a sample before live launch.'}
-                  </p>
-                ) : null}
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  data-testid="open-visual-calibrator-btn"
-                  disabled={activePhotos.length === 0}
-                  title={
-                    activePhotos.length === 0
-                      ? `Upload a ${activeEntry.label} reference photo in Section 1 first`
-                      : undefined
-                  }
-                  onClick={() => {
-                    const opening = !showVisualCalibrator;
-                    if (opening && !activeZone.visualCalibration && activeBasePhoto) {
-                      const seeded = buildDefaultVisualCalibration(
-                        activeBasePhoto.id,
-                        category,
-                        activeZone.placement,
-                      );
-                      ensureZoneInTemplate(activeZone.placement, {
-                        visualCalibration: seeded,
-                        specProvenance: 'VISUAL_CALIBRATED',
-                        riskTier: activeRiskTier,
-                      });
-                    }
-                    setShowVisualCalibrator(opening);
-                  }}
-                  className="shrink-0 rounded-lg border border-cyan-600/70 bg-cyan-950/50 px-3 py-1.5 text-[11px] font-semibold text-cyan-200 hover:border-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  {showVisualCalibrator
-                    ? 'Hide Visual Calibrator'
-                    : activeZone.visualCalibration
-                      ? 'Edit Visual Print Area'
-                      : 'Mark Print Area Visually'}
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="download-calibration-grid-btn"
-                  disabled={downloadingGrid}
-                  onClick={() => void handleDownloadCalibrationGrid()}
-                  className="shrink-0 rounded-lg border border-indigo-600/70 bg-indigo-950/50 px-3 py-1.5 text-[11px] font-semibold text-indigo-200 hover:border-indigo-400 disabled:opacity-50"
-                >
-                  {downloadingGrid ? 'Rendering Grid...' : 'Download Calibration Grid (300 DPI PNG)'}
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="open-sample-verification-btn"
-                  onClick={() => setShowSampleModal(true)}
-                  className="shrink-0 rounded-lg border border-emerald-600/70 bg-emerald-950/50 px-3 py-1.5 text-[11px] font-semibold text-emerald-200 hover:border-emerald-400"
-                >
-                  {activeZone.latestSampleVerification
-                    ? 'Update Sample Verification'
-                    : 'Log Sample Verification'}
-                </button>
-
-                <button
-                  type="button"
-                  data-testid="copy-supplier-inquiry-btn"
-                  onClick={() => void handleCopySupplierInquiry()}
-                  className="shrink-0 rounded-lg border border-slate-600 bg-slate-900 px-3 py-1.5 text-[11px] font-semibold text-slate-200 hover:border-slate-400"
-                >
-                  Copy Supplier Spec Inquiry
-                </button>
-              </div>
-            </div>
-
-            {activeZone.latestSampleVerification ? (
-              <div
-                data-testid="sample-verification-summary"
-                className="flex flex-wrap items-center justify-between gap-2 rounded border border-emerald-700/50 bg-emerald-950/30 px-3 py-2 text-[11px] text-emerald-200"
-              >
-                <span>
-                  <strong>Sample Verified:</strong>{' '}
-                  {activeZone.latestSampleVerification.measuredWidthInches}&times;
-                  {activeZone.latestSampleVerification.measuredHeightInches}&Prime;
-                  {activeZone.latestSampleVerification.sampleOrderRef
-                    ? ` · Order ${activeZone.latestSampleVerification.sampleOrderRef}`
-                    : ''}
-                  {activeZone.latestSampleVerification.notes
-                    ? ` — ${activeZone.latestSampleVerification.notes}`
-                    : ''}
-                </span>
-                <span className="text-[10px] text-emerald-300/80">
-                  by {activeZone.latestSampleVerification.verifiedBy}
-                </span>
-              </div>
-            ) : null}
-
-            {copiedInquiryText ? (
-              <div className="space-y-1.5 rounded border border-slate-700 bg-slate-900/90 p-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[11px] font-semibold text-slate-200">
-                    Supplier Spec Inquiry Template
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setCopiedInquiryText(null)}
-                    className="text-[10px] text-slate-400 hover:text-white"
-                  >
-                    Dismiss
-                  </button>
-                </div>
-                <pre
-                  data-testid="supplier-inquiry-preview"
-                  className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-slate-950 p-2 font-mono text-[10px] text-slate-300"
-                >
-                  {copiedInquiryText}
-                </pre>
-              </div>
-            ) : null}
-
-            {loadingSuggestions ? (
-              <p className="text-[11px] text-slate-400">
-                Checking library for matching reusable print guides...
-              </p>
-            ) : suggestions.length > 0 ? (
-              <div
-                data-testid="print-spec-suggestions-panel"
-                className="space-y-2 rounded border border-sky-800/50 bg-sky-950/20 p-3"
-              >
-                <p className="text-[11px] font-semibold text-sky-200">
-                  Matching Reusable Print Guides ({suggestions.length})
-                </p>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {suggestions.map((suggestion) => {
-                    const confBadge = formatMatchConfidenceBadge(suggestion.matchConfidence);
-                    return (
-                      <div
-                        key={suggestion.spec.id}
-                        data-testid="print-spec-suggestion-card"
-                        className="flex items-center justify-between gap-3 rounded border border-slate-800 bg-slate-950/80 p-2.5"
-                      >
-                        <div className="min-w-0 flex-1 space-y-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span
-                              className={`rounded-full border px-1.5 py-0.5 text-[9px] font-semibold ${confBadge.className}`}
-                            >
-                              {confBadge.label}
-                            </span>
-                            <span className="truncate text-[11px] font-medium text-white">
-                              {suggestion.spec.sourceFilename}
-                            </span>
-                          </div>
-                          <p className="truncate text-[10px] text-slate-400">
-                            {suggestion.matchReason}
-                          </p>
-                        </div>
-                        <button
-                          type="button"
-                          data-testid="reuse-print-spec-btn"
-                          onClick={() => handleReuseSuggestedSpec(suggestion)}
-                          className="shrink-0 rounded border border-sky-600/70 bg-sky-950/50 px-2.5 py-1 text-[10px] font-semibold text-sky-200 hover:bg-sky-900/60"
-                        >
-                          Reuse This Guide
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            ) : null}
-
-            {showVisualCalibrator && activePhotos.length > 0 ? (
-              <VisualPrintZoneCalibrator
-                photos={activePhotos}
-                category={category}
-                placement={activeZone.placement}
-                widthInches={activeZone.widthInches}
-                heightInches={activeZone.heightInches}
-                value={activeZone.visualCalibration}
-                onChange={(nextCal) =>
-                  ensureZoneInTemplate(activeZone.placement, {
-                    visualCalibration: nextCal,
-                    specProvenance: derivePrintSpecProvenanceClient({
-                      printSpecIds: activeSpecIds,
-                      legacyPrintSpecId: activeZone.printSpecId ?? null,
-                      hasVisualCalibration: Boolean(nextCal),
-                    }),
-                    riskTier: activeRiskTier,
-                  })
-                }
-              />
-            ) : null}
-          </div>
-        )}
-
-        {/* Physical Print Size & Placement Notes */}
-        <div className="space-y-3 border-t border-slate-800 pt-4">
-          <div className="grid gap-3 sm:grid-cols-12">
-            <label className="text-xs text-slate-300 sm:col-span-3">
-              Width (in)
-              <input
-                type="number"
-                step="0.1"
-                min="0.5"
-                value={activeZone.widthInches}
-                onChange={(e) => {
-                  const nextW = Math.max(0.5, Number(e.target.value) || 0.5);
-                  const demoteSample =
-                    activeZone.specProvenance === 'SAMPLE_VERIFIED' && activeGuides.length === 0;
-                  ensureZoneInTemplate(activeZone.placement, {
-                    widthInches: nextW,
-                    ...(demoteSample || (activeGuides.length === 0 && !activeZone.visualCalibration)
-                      ? {
-                          specProvenance: 'MANUAL_ESTIMATE',
-                          latestSampleVerification: null,
-                          riskTier: activeRiskTier,
-                        }
-                      : {}),
-                  });
-                }}
-                className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
-              />
-            </label>
-            <label className="text-xs text-slate-300 sm:col-span-3">
-              Height (in)
-              <input
-                type="number"
-                step="0.1"
-                min="0.5"
-                value={activeZone.heightInches}
-                onChange={(e) => {
-                  const nextH = Math.max(0.5, Number(e.target.value) || 0.5);
-                  const demoteSample =
-                    activeZone.specProvenance === 'SAMPLE_VERIFIED' && activeGuides.length === 0;
-                  ensureZoneInTemplate(activeZone.placement, {
-                    heightInches: nextH,
-                    ...(demoteSample || (activeGuides.length === 0 && !activeZone.visualCalibration)
-                      ? {
-                          specProvenance: 'MANUAL_ESTIMATE',
-                          latestSampleVerification: null,
-                          riskTier: activeRiskTier,
-                        }
-                      : {}),
-                  });
-                }}
-                className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
-              />
-            </label>
-            <label className="text-xs text-slate-300 sm:col-span-6">
-              Placement Instructions (for AI)
-              <input
-                type="text"
-                data-testid="placement-notes-input"
-                value={activeZone.placementNotes ?? ''}
-                onChange={(e) =>
-                  ensureZoneInTemplate(activeZone.placement, {
-                    placementNotes: e.target.value || null,
-                  })
-                }
-                placeholder="e.g. Centered on upper chest, 3 in below collar"
-                className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
-              />
-            </label>
-          </div>
-
-          <div>
-            <button
-              type="button"
-              onClick={() => setShowAdvancedSpecs((prev) => !prev)}
-              className="text-[11px] font-medium text-slate-400 hover:text-slate-200"
-            >
-              {showAdvancedSpecs ? 'Hide' : 'Show'} advanced print specs ({activeZone.minDpi} DPI ·{' '}
-              {Math.round(activeZone.widthInches * activeZone.minDpi)}&times;
-              {Math.round(activeZone.heightInches * activeZone.minDpi)} px min)
-            </button>
-            {showAdvancedSpecs ? (
-              <div className="mt-2 grid gap-3 sm:grid-cols-6">
-                <label className="text-xs text-slate-300 sm:col-span-2">
-                  Min DPI
-                  <input
-                    type="number"
-                    min={300}
-                    step={10}
-                    value={activeZone.minDpi}
-                    onChange={(e) =>
-                      ensureZoneInTemplate(activeZone.placement, {
-                        minDpi: Math.max(300, Math.round(Number(e.target.value) || 300)),
-                      })
-                    }
-                    className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
-                  />
-                </label>
-                <div className="flex flex-col justify-end text-xs text-slate-400 sm:col-span-2">
-                  <span className="rounded border border-slate-800 bg-slate-950 px-2.5 py-1.5">
-                    Min:{' '}
-                    <strong className="text-emerald-300">
-                      {Math.round(activeZone.widthInches * activeZone.minDpi)}&times;
-                      {Math.round(activeZone.heightInches * activeZone.minDpi)}
-                    </strong>
-                  </span>
-                </div>
-                {activeSafeMarginEval.unverifiedSafeMarginApplied ? (
-                  <div className="flex flex-col justify-end text-xs text-amber-200 sm:col-span-2">
-                    <span className="rounded border border-amber-700/50 bg-amber-950/30 px-2.5 py-1.5">
-                      Safe margin: {activeSafeMarginEval.effectiveSafeMarginPx} px (+50% unverified
-                      buffer)
-                    </span>
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        </div>
-      </section>
-
-      {/* Part 3: Preview Mockups (Optional) */}
-      <section
-        data-testid="guided-mockup-studio"
-        className="space-y-4 rounded-xl border border-slate-800 bg-slate-900/60 p-5"
-      >
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="text-sm font-semibold text-white">
-                3. Preview Mockups
-              </h3>
-              <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[10px] font-medium text-slate-300">
-                Optional
-              </span>
-            </div>
-            <p className="mt-0.5 text-xs text-slate-400">
-              Test how an artwork looks on your uploaded photos and chosen colors. You can skip
-              this and click Next anytime.
-            </p>
-          </div>
-          <label className="cursor-pointer rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-emerald-500">
-            <span>{uploadingArtwork ? 'Uploading Artwork...' : '+ Upload New Artwork'}</span>
-            <input
-              type="file"
-              data-testid="inline-artwork-upload-input"
-              accept="image/png,image/jpeg,image/webp"
-              disabled={uploadingArtwork}
-              onChange={(e) => {
-                void handleInlineArtworkUpload(e.target.files?.[0] ?? null);
-                e.target.value = '';
-              }}
-              className="sr-only"
-            />
-          </label>
-        </div>
-
-        <label className="block text-xs text-slate-300">
-          Test Artwork
-          <select
-            aria-label="Artwork for Mockup"
-            value={selectedArtworkId}
-            onChange={(e) => setSelectedArtworkId(e.target.value)}
-            className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
-          >
-            {artworks.length === 0 ? (
-              <option value="">No artworks yet — upload one above</option>
-            ) : null}
-            {artworks.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.title} ({a.widthPx}&times;{a.heightPx})
-              </option>
-            ))}
-          </select>
-        </label>
-
-        {!activeIsVerified &&
-        selectedArtwork &&
-        (selectedArtwork.hardBorderNearEdgeWarning || selectedArtwork.opaqueBackgroundWarning) ? (
-          <div
-            data-testid="artwork-preflight-warning-banner"
-            className="rounded-lg border border-amber-600/60 bg-amber-950/40 px-3.5 py-2.5 text-xs text-amber-200"
-          >
-            <strong>Unverified Spec Pre-Flight Advisory:</strong>{' '}
-            {selectedArtwork.hardBorderNearEdgeWarning
-              ? 'Artwork has solid opaque pixels near the outer 2% border — rectangular frames may look misaligned under supplier trim/platen drift. '
-              : ''}
-            {selectedArtwork.opaqueBackgroundWarning
-              ? 'Artwork lacks substantial transparent margins (DTG rectangular print box risk). '
-              : ''}
-            Expanded safe-zone margin ({activeSafeMarginEval.effectiveSafeMarginPx} px, +50%
-            buffer) is recommended until a supplier guide or sample is verified.
-          </div>
-        ) : null}
-
-        {/* Sides to Preview (only sides with photos are clickable) */}
-        <div className="space-y-1.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[11px] font-medium text-slate-300">
-              Sides to Preview
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                const withPhotos = allDisplayZones
-                  .filter(
-                    (e) => getZonePhotoIds(e.zone, referencePhotos, externalFamilyKey).length > 0,
-                  )
-                  .map((e) => e.placement);
-                if (withPhotos.length > 0) setSelectedMockupPlacements(withPhotos);
-              }}
-              className="text-[11px] text-emerald-400 hover:underline"
-            >
-              Select All Ready Sides
-            </button>
-          </div>
-          <div className="flex flex-wrap gap-2" data-testid="mockup-side-selector">
-            {allDisplayZones.map((entry) => {
-              const photoCount = getZonePhotoIds(
-                entry.zone,
-                referencePhotos,
-                externalFamilyKey,
-              ).length;
-              const checked = selectedMockupPlacements.includes(entry.placement);
-              const disabled = photoCount === 0;
-              return (
-                <button
-                  key={entry.placement}
-                  type="button"
-                  disabled={disabled}
-                  title={disabled ? `Upload a ${entry.label} photo in Section 1 first` : undefined}
-                  data-testid={`mockup-side-chip-${entry.placement}`}
-                  onClick={() => toggleMockupPlacement(entry.placement)}
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] transition ${
-                    disabled
-                      ? 'cursor-not-allowed border-slate-800 bg-slate-950/40 text-slate-600'
-                      : checked
-                        ? 'border-emerald-500 bg-emerald-950/50 text-white'
-                        : 'border-slate-700 bg-slate-950 text-slate-400 hover:border-slate-500'
-                  }`}
-                >
-                  <span>{entry.label}</span>
-                  <span className="text-[10px] opacity-75">
-                    ({photoCount > 0 ? `${photoCount} photo` : 'needs photo'})
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Multi-Select Product Colorways */}
-        {distinctColors.length > 0 ? (
-          <div className="space-y-1.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-medium text-slate-300">
-                Colors ({selectedColorSlugs.length} selected)
-              </span>
-              <button
-                type="button"
-                onClick={() => setSelectedColorSlugs(distinctColors.slice(0, 6).map((c) => c.slug))}
-                className="text-[11px] text-emerald-400 hover:underline"
-              >
-                Select All Colors
-              </button>
-            </div>
-            <div className="flex flex-wrap items-center gap-2" data-testid="mockup-color-selector">
-              <button
-                type="button"
-                data-testid="mockup-color-chip-original"
-                onClick={() => toggleColorSlug('original')}
-                className={`rounded-full border px-2.5 py-1 text-[11px] transition ${
-                  selectedColorSlugs.includes('original')
-                    ? 'border-emerald-500 bg-emerald-950/50 text-white'
-                    : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500'
-                }`}
-              >
-                Original
-              </button>
-              {distinctColors.slice(0, 12).map((c) => {
-                const active = selectedColorSlugs.includes(c.slug);
-                const swatch = familySwatchesBySlug.get(c.slug);
-                const exact = activeExactBySlug.get(c.slug);
-                const patternTag =
-                  c.textilePattern === 'PATTERNED'
-                    ? exact
-                      ? 'Exact'
-                      : swatch
-                        ? 'Swatch'
-                        : c.contrastSpec
-                          ? 'Contrast'
-                          : 'No swatch'
-                    : null;
-                return (
-                  <button
-                    key={c.slug}
-                    type="button"
-                    title={c.name}
-                    data-testid={`mockup-color-chip-${c.slug}`}
-                    onClick={() => toggleColorSlug(c.slug)}
-                    className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[11px] transition ${
-                      active
-                        ? 'border-emerald-500 bg-emerald-950/50 text-white'
-                        : 'border-slate-700 bg-slate-950 text-slate-300 hover:border-slate-500'
-                    }`}
-                  >
-                    {swatch ? (
-                      <img
-                        src={`/api/creative/reference-photos/${encodeURIComponent(swatch.id)}/image`}
-                        alt=""
-                        className="h-3 w-3 rounded-full border border-slate-500 object-cover"
-                      />
-                    ) : (
-                      <span
-                        className="h-3 w-3 rounded-full border border-slate-500"
-                        style={
-                          c.contrastSpec
-                            ? {
-                                background: `linear-gradient(90deg, ${c.contrastSpec.bodyHex} 50%, ${c.contrastSpec.accentHex} 50%)`,
-                              }
-                            : { backgroundColor: c.hex }
-                        }
-                      />
-                    )}
-                    <span className="max-w-[80px] truncate">{c.name}</span>
-                    {patternTag ? (
-                      <span className="rounded bg-slate-800 px-1 text-[9px] text-slate-300">
-                        {patternTag}
-                      </span>
-                    ) : null}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        ) : null}
-
-        <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={() => setShowSceneOptions((prev) => !prev)}
-              className="text-[11px] font-medium text-slate-400 hover:text-slate-200"
-            >
-              {showSceneOptions ? 'Hide' : 'Customize'} scene &amp; prompt (optional)
-            </button>
-            <button
-              type="button"
-              data-testid="generate-guided-mockup-btn"
-              disabled={generatingMockups || (!selectedArtworkId && artworks.length === 0)}
-              onClick={() => void handleGenerateMockups()}
-              className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
-            >
-              {generatingMockups ? 'Generating Mockup...' : 'Place Artwork & Generate Mockup'}
-            </button>
-          </div>
-
-          {showSceneOptions ? (
-            <div className="grid gap-3 rounded-lg border border-slate-800 bg-slate-950/60 p-3 md:grid-cols-3">
-              <label className="text-xs text-slate-300">
-                Scene Style
-                <select
-                  aria-label="Scene Style"
-                  value={scenePreset}
-                  onChange={(e) => setScenePreset(e.target.value as '' | MockupScenePreset)}
-                  className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
-                >
-                  {SCENE_OPTIONS.map((opt) => (
-                    <option key={opt.value || 'match'} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="text-xs text-slate-300">
-                Output Quality
-                <select
-                  aria-label="Output Quality"
-                  value={outputQuality}
-                  onChange={(e) => setOutputQuality(e.target.value as GuidedOutputQuality)}
-                  className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
-                >
-                  <option value="STANDARD_2K">Standard 2K (Nano Banana 2.1)</option>
-                  <option value="HERO_PRO">Hero Pro 2K (Nano Banana Pro)</option>
-                </select>
-              </label>
-              <label className="text-xs text-slate-300">
-                Optional Styling Prompt
-                <input
-                  type="text"
-                  value={customPrompt}
-                  onChange={(e) => setCustomPrompt(e.target.value)}
-                  placeholder="e.g. Soft studio daylight, keep subtle vintage fabric grain"
-                  className="mt-1 w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
-                />
-              </label>
-            </div>
-          ) : null}
-        </div>
-
-        {generatedMockups.length > 0 ? (
-          <div className="space-y-3 border-t border-slate-800 pt-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-medium text-slate-300">
-                Generated Mockups ({generatedMockups.length})
-              </span>
-              <div className="flex items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => setLightboxIndex(0)}
-                  className="text-[11px] font-medium text-sky-300 hover:underline"
-                >
-                  Inspect All Full Size ({generatedMockups.length}) &rarr;
-                </button>
-                <button
-                  type="button"
-                  data-testid="clear-guided-mockups-btn"
-                  onClick={() => setGeneratedMockups([])}
-                  className="text-[11px] text-rose-300 hover:text-rose-200 hover:underline"
-                >
-                  Clear all
-                </button>
-              </div>
-            </div>
-            <div data-testid="guided-mockup-gallery" className="grid gap-4 sm:grid-cols-2">
-              {generatedMockups.map((item, idx) => {
-                const dataUrl = `data:${item.response.mimeType};base64,${item.response.previewBase64}`;
-                return (
-                  <div
-                    key={item.id}
-                    data-testid="guided-mockup-card"
-                    className="group space-y-2 rounded-lg border border-slate-800 bg-slate-950/80 p-3"
-                  >
-                    <button
-                      type="button"
-                      data-testid="guided-mockup-open-lightbox-btn"
-                      aria-label={`View full size ${placementLabel(item.placement)} mockup (${item.colorLabel})`}
-                      onClick={() => setLightboxIndex(idx)}
-                      className="relative block h-64 w-full cursor-zoom-in overflow-hidden rounded border border-slate-800 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-400"
-                    >
-                      <img
-                        data-testid="guided-mockup-preview-img"
-                        src={dataUrl}
-                        alt={`Generated ${placementLabel(item.placement)} mockup (${item.colorLabel})`}
-                        className="h-full w-full object-contain transition duration-200 group-hover:scale-[1.02]"
-                      />
-                      <span className="pointer-events-none absolute inset-x-0 bottom-2 mx-auto w-max rounded-full bg-slate-950/80 px-2.5 py-1 text-[11px] font-semibold text-white opacity-0 shadow backdrop-blur transition group-hover:opacity-100">
-                        ⤢ View Full Size
-                      </span>
-                    </button>
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300">
-                      <div className="flex items-center gap-1.5">
-                        {item.colorHex ? (
-                          <span
-                            className="inline-block h-3 w-3 rounded-full border border-slate-500"
-                            style={{ backgroundColor: item.colorHex }}
-                          />
-                        ) : null}
-                        <span>
-                          <strong className="text-white">{placementLabel(item.placement)}</strong>{' '}
-                          &bull; {item.colorLabel} &bull; {item.response.referencePhotoCount}{' '}
-                          photo(s), {item.response.printGuideCount} guide(s)
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {item.response.usedSyntheticGuide ? (
-                          <span
-                            data-testid="synthetic-guide-badge"
-                            className="rounded border border-cyan-500/40 bg-cyan-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-cyan-200"
-                          >
-                            Synthetic Guide
-                          </span>
-                        ) : null}
-                        <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
-                          {item.response.engine}
-                        </span>
-                        <a
-                          href={dataUrl}
-                          download={`mockup-${item.placement}.webp`}
-                          className="text-sky-300 hover:underline"
-                        >
-                          Download
-                        </a>
-                        <button
-                          type="button"
-                          data-testid="remove-guided-mockup-btn"
-                          onClick={() =>
-                            setGeneratedMockups((prev) => prev.filter((m) => m.id !== item.id))
-                          }
-                          className="text-rose-300 hover:text-rose-200 hover:underline"
-                        >
-                          Remove
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        ) : null}
-      </section>
+      )}
 
       <SampleVerificationModal
         isOpen={showSampleModal}

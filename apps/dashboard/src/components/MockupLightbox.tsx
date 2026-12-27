@@ -2,6 +2,7 @@
 
 import type { MockupKind, MockupScenePreset } from '@cilqe/generated-types';
 import { useEffect, useRef, useState } from 'react';
+import { ImageComparison } from '@/components/ui/image-comparison';
 
 export interface LightboxMockupItem {
   readonly id: string;
@@ -33,19 +34,21 @@ export interface MockupLightboxProps {
   readonly onDelete?: (id: string) => Promise<void> | void;
 }
 
-type BackdropMode = 'dark' | 'studio' | 'white' | 'checkerboard';
+type BackdropMode = 'dark-neutral' | 'light-neutral' | 'white' | 'checkerboard';
 type ZoomMode = 'fit' | number;
 
 const ZOOM_STEPS = [1, 1.5, 2, 3] as const;
 
 const BACKDROP_STYLES: Record<BackdropMode, { label: string; className: string; style?: React.CSSProperties }> = {
-  dark: {
-    label: 'Dark',
-    className: 'bg-slate-950',
+  'dark-neutral': {
+    label: 'Dark Neutral',
+    className: 'cilqe-mockup-canvas',
+    style: { backgroundColor: '#374151' },
   },
-  studio: {
-    label: 'Studio Gray',
-    className: 'bg-slate-200',
+  'light-neutral': {
+    label: 'Light Neutral',
+    className: 'cilqe-mockup-canvas',
+    style: { backgroundColor: '#e5e7eb' },
   },
   white: {
     label: 'White',
@@ -107,10 +110,11 @@ export function MockupLightbox({
   const [zoom, setZoom] = useState<ZoomMode>('fit');
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
-  const [backdrop, setBackdrop] = useState<BackdropMode>('studio');
+  const [backdrop, setBackdrop] = useState<BackdropMode>('dark-neutral');
   const [showInspector, setShowInspector] = useState(true);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [compareMode, setCompareMode] = useState(false);
+  const [sliderCompare, setSliderCompare] = useState(false);
   const [pinnedCompareIndex, setPinnedCompareIndex] = useState<number | null>(null);
 
   const dragOriginRef = useRef<{ clientX: number; clientY: number; panX: number; panY: number } | null>(null);
@@ -472,7 +476,7 @@ export function MockupLightbox({
             data-testid="mockup-lightbox-close"
             onClick={onClose}
             aria-label="Close full-size mockup viewer"
-            className="rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700"
+            className="min-h-7 rounded-lg border border-slate-700 bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700"
           >
             ✕ Close
           </button>
@@ -496,7 +500,30 @@ export function MockupLightbox({
           style={backdropCfg.style}
         >
           {effectiveCompare && pinnedItem ? (
-            <div className="grid h-full w-full grid-cols-1 gap-3 md:grid-cols-2">
+            <div className="flex h-full w-full flex-col gap-2">
+              <div className="flex justify-center">
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onClick={() => setSliderCompare((v) => !v)}
+                  className="min-h-7 rounded-md border border-slate-600 bg-slate-900/90 px-3 py-1 text-[11px] font-semibold text-slate-100 hover:bg-slate-800"
+                >
+                  {sliderCompare ? 'Side-by-Side View' : 'Slider Compare'}
+                </button>
+              </div>
+              {sliderCompare ? (
+                <div className="mx-auto flex w-full max-w-2xl flex-1 items-center justify-center">
+                  <ImageComparison
+                    beforeSrc={pinnedItem.imageUrl}
+                    afterSrc={currentItem.imageUrl}
+                    beforeLabel={pinnedItem.title}
+                    afterLabel={currentItem.title}
+                    canvasBackdrop={backdrop === 'light-neutral' ? 'light' : 'dark'}
+                    className="w-full"
+                  />
+                </div>
+              ) : (
+            <div className="grid min-h-0 w-full flex-1 grid-cols-1 gap-3 md:grid-cols-2">
               {/* Left Pinned Reference Panel */}
               <div className="relative flex min-h-0 flex-col overflow-hidden rounded-lg border border-slate-700/70 bg-slate-950/20">
                 <div className="z-10 flex items-center justify-between gap-2 border-b border-slate-700/60 bg-slate-950/85 px-3 py-1.5 text-[11px] text-slate-200 backdrop-blur">
@@ -590,6 +617,8 @@ export function MockupLightbox({
                   />
                 </div>
               </div>
+            </div>
+              )}
             </div>
           ) : (
             <img
