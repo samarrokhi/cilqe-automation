@@ -1,0 +1,24 @@
+DESCRIPTION Describe Commerce Bounded Context
+CATEGORY Structural
+NAMESPACE CommerceNS
+DEFINE SYSTEM Cilqe Automation AS cilqe-automation
+    DEFINE DOMAIN Supply And Commerce Services AS services
+        DEFINE SERVICE Commerce Service AS services/commerce
+            DEFINE LAYER Domain Layer AS src/domain
+            DEFINE LAYER Application Layer AS src/application
+            DEFINE LAYER Infrastructure Layer AS src/infrastructure
+                DEFINE COMPONENT Shopify ACL Adapter AS src/infrastructure/adapters/shopify
+                DEFINE COMPONENT Commerce Persistence AS src/infrastructure/persistence
+            DEFINE LAYER Interfaces Layer AS src/interfaces
+
+# Clean Architecture layer assertions
+ASSERT(Domain Layer HAS NO DEPENDENCY ON any other LAYER)
+ASSERT(Domain Layer contains pure TypeScript with zero I/O or framework dependencies)
+ASSERT(Application Layer IS DEPENDENT ON Domain Layer)
+ASSERT(Application Layer HAS NO DEPENDENCY ON Infrastructure Layer, Interfaces Layer)
+ASSERT(Infrastructure Layer IS DEPENDENT ON Domain Layer, Application Layer)
+ASSERT(Interfaces Layer IS DEPENDENT ON Application Layer, Domain Layer)
+
+# Bounded context and ACL assertions
+ASSERT(Shopify Admin GraphQL integration is only CONTAINED within Shopify ACL Adapter)
+ASSERT(Commerce Service HAS NO DEPENDENCY ON other SERVICES)

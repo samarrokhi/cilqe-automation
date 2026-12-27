@@ -1,0 +1,427 @@
+openapi: 3.1.0
+info:
+  title: Staging HITL Service API
+  version: 0.1.0
+  description: Version-locked ProductDraft snapshots, risk-first ReviewItem queue, immutable ReviewDecision audit trail, and anti-rubber-stamping metrics.
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Service health check
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, service]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  service:
+                    type: string
+  /v1/product-drafts:
+    get:
+      operationId: listProductDrafts
+      summary: List ProductDrafts with pagination and filters
+      parameters:
+        - name: offerId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 24
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Paginated ProductDrafts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedProductDraftsResponseDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    post:
+      operationId: createProductDraft
+      summary: Create a self-contained ProductDraft snapshot and stage a PENDING_REVIEW ReviewItem
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProductDraftRequest'
+      responses:
+        '201':
+          description: Created ProductDraft
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductDraftDto'
+        '200':
+          description: Idempotent replay of existing ProductDraft
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductDraftDto'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Idempotency key conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/product-drafts/{id}:
+    get:
+      operationId: getProductDraft
+      summary: Get a ProductDraft by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ProductDraft
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductDraftDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: ProductDraft not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+    patch:
+      operationId: updateProductDraft
+      summary: Update listing copy on a ProductDraft, bumping ReviewVersion and invalidating prior approvals
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProductDraftRequest'
+      responses:
+        '200':
+          description: Updated ProductDraft
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductDraftDto'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: ProductDraft not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/reviews:
+    get:
+      operationId: listReviews
+      summary: List ReviewItems ordered risk-first by PublishingEligibility, margin, and SLA
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: eligibility
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Paginated ReviewItems
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedReviewsResponseDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/reviews/metrics:
+    get:
+      operationId: getReviewMetrics
+      summary: Get anti-rubber-stamping HITL decision metrics
+      responses:
+        '200':
+          description: Review metrics summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewMetricsSummaryDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/reviews/{reviewId}:
+    get:
+      operationId: getReviewDetail
+      summary: Get ReviewItem with its ProductDraft snapshot and decision audit history
+      parameters:
+        - name: reviewId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Review detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewDetailDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: ReviewItem not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/reviews/{reviewId}/decisions:
+    post:
+      operationId: submitReviewDecision
+      summary: Submit a version-locked HITL ReviewDecision (APPROVE, REJECT, REQUEST_CHANGES)
+      parameters:
+        - name: reviewId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitReviewDecisionRequest'
+      responses:
+        '201':
+          description: Recorded ReviewDecision
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewDetailDto'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: ReviewItem not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Stale ReviewVersion or contentHash mismatch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Missing required rejection reason code
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/reviews/{reviewId}/edit-and-approve:
+    post:
+      operationId: editAndApproveReview
+      summary: Atomically update listing copy, bump ReviewVersion, recompute contentHash, and APPROVE
+      parameters:
+        - name: reviewId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EditAndApproveReviewRequest'
+      responses:
+        '200':
+          description: Updated and approved ReviewDetail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewDetailDto'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: ReviewItem not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Stale ReviewVersion or contentHash mismatch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+components:
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error, message]
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+    ProductDraftDto:
+      type: object
+    CreateProductDraftRequest:
+      type: object
+    UpdateProductDraftRequest:
+      type: object
+    PaginatedProductDraftsResponseDto:
+      type: object
+    ReviewItemDto:
+      type: object
+    ReviewDecisionDto:
+      type: object
+    ReviewDetailDto:
+      type: object
+    SubmitReviewDecisionRequest:
+      type: object
+    EditAndApproveReviewRequest:
+      type: object
+    ReviewMetricsSummaryDto:
+      type: object
+    PaginatedReviewsResponseDto:
+      type: object

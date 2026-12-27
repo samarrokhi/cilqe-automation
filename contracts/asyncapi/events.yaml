@@ -49,6 +49,11 @@ channels:
     messages:
       ReviewDecisionRecorded:
         $ref: '#/components/messages/ReviewDecisionRecorded'
+  commerceProductPublished:
+    address: commerce.product.published
+    messages:
+      ShopifyProductPublished:
+        $ref: '#/components/messages/ShopifyProductPublished'
   identityOperatorUserCreated:
     address: identity.operator-user.created
     messages:
@@ -441,4 +446,59 @@ components:
           sampleOrderRef:
             type: [string, 'null']
           verifiedBy:
+            type: string
+    ShopifyProductPublished:
+      name: ShopifyProductPublished
+      payload:
+        type: object
+        additionalProperties: false
+        required:
+          - eventId
+          - occurredAt
+          - receiptId
+          - providerMode
+          - dryRun
+          - shopifyStoreDomain
+          - shopifyProductId
+          - targetStatus
+          - offerId
+          - productDraftId
+          - reviewId
+          - reviewVersion
+          - contentHash
+          - variantCount
+          - idempotencyKey
+        properties:
+          eventId:
+            type: string
+          occurredAt:
+            type: string
+            format: date-time
+          receiptId:
+            type: string
+          providerMode:
+            type: string
+            enum: [mock, sandbox, live]
+          dryRun:
+            type: boolean
+          shopifyStoreDomain:
+            type: string
+          shopifyProductId:
+            type: string
+          targetStatus:
+            type: string
+            enum: [DRAFT, ACTIVE]
+          offerId:
+            type: string
+          productDraftId:
+            type: string
+          reviewId:
+            type: string
+          reviewVersion:
+            type: integer
+          contentHash:
+            type: string
+          variantCount:
+            type: integer
+          idempotencyKey:
             type: string

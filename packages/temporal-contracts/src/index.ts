@@ -1,6 +1,7 @@
 export const TASK_QUEUES = {
   CREATIVE_RENDERING: 'cilqe-creative-rendering',
   CREATIVE_ACTIVITIES: 'cilqe-creative-activities',
+  COMMERCE_PUBLISH: 'cilqe-commerce-publish',
   PRODUCT_CREATION: 'cilqe-product-creation',
   CAMPAIGN_LAUNCH: 'cilqe-campaign-launch',
 } as const;
@@ -9,6 +10,7 @@ export const SIGNALS = {} as const;
 
 export const QUERIES = {
   GET_MOCKUP_JOB_STATUS: 'getMockupJobStatus',
+  GET_PUBLISH_JOB_STATUS: 'getPublishJobStatus',
 } as const;
 
 export type MockupRenderTargetType = 'OFFER' | 'BUNDLE_ITEM';
@@ -215,5 +217,57 @@ export interface CreativeStudioActivities {
     jobId: string;
     status: MockupRenderJobStatus;
     items: readonly MockupRenderItemOutcome[];
+  }): Promise<void>;
+}
+
+export type CommercePublishJobStatus = 'PENDING' | 'RUNNING' | 'COMPLETED' | 'FAILED';
+
+export interface ShopifyPublishWorkflowInput {
+  readonly jobId: string;
+  readonly offerId: string;
+  readonly productDraftId: string;
+  readonly reviewId: string;
+  readonly reviewVersion: number;
+  readonly contentHash: string;
+  readonly targetStatus: 'DRAFT' | 'ACTIVE';
+  readonly idempotencyKey: string;
+  readonly requestedBy: string;
+}
+
+export interface ShopifyPublishJobProgress {
+  readonly jobId: string;
+  readonly status: CommercePublishJobStatus;
+  readonly receiptId: string | null;
+  readonly shopifyProductId: string | null;
+  readonly errorCode: string | null;
+  readonly errorMessage: string | null;
+}
+
+export interface CommercePublishActivities {
+  fetchApprovedDraft(input: {
+    productDraftId: string;
+    reviewId: string;
+    reviewVersion: number;
+    contentHash: string;
+  }): Promise<{ draftJson: string; mockupAssetIds: readonly string[] }>;
+
+  fetchMockupBinaries(input: {
+    mockupAssetIds: readonly string[];
+  }): Promise<{ mockupDataUrls: Record<string, string> }>;
+
+  publishToShopify(input: {
+    jobId: string;
+    draftJson: string;
+    targetStatus: 'DRAFT' | 'ACTIVE';
+    idempotencyKey: string;
+    mockupDataUrls: Record<string, string>;
+  }): Promise<{ receiptId: string; shopifyProductId: string }>;
+
+  recordPublishReceipt(input: {
+    jobId: string;
+    status: CommercePublishJobStatus;
+    receiptId: string | null;
+    errorCode: string | null;
+    errorMessage: string | null;
   }): Promise<void>;
 }

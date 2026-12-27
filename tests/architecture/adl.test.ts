@@ -8,7 +8,9 @@ const ADL_DIR = path.join(ROOT, 'adl');
 const SERVICE_OWNED_SQL_SCHEMAS: Readonly<Record<string, readonly string[]>> = {
   identity: ['auth'],
   'catalog-templates': ['catalog'],
+  commerce: ['commerce'],
   'creative-studio': ['creative'],
+  'staging-hitl': ['hitl'],
   merchandising: ['merchandising'],
   workflows: [],
 };

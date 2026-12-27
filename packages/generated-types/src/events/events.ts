@@ -124,3 +124,21 @@ export interface ProductTemplateSampleVerified {
   sampleOrderRef?: string | null;
   verifiedBy: string;
 }
+
+export interface ShopifyProductPublished {
+  eventId: string;
+  occurredAt: string;
+  receiptId: string;
+  providerMode: "mock" | "sandbox" | "live";
+  dryRun: boolean;
+  shopifyStoreDomain: string;
+  shopifyProductId: string;
+  targetStatus: "DRAFT" | "ACTIVE";
+  offerId: string;
+  productDraftId: string;
+  reviewId: string;
+  reviewVersion: number;
+  contentHash: string;
+  variantCount: number;
+  idempotencyKey: string;
+}

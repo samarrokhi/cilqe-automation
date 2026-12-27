@@ -1,0 +1,232 @@
+openapi: 3.1.0
+info:
+  title: Commerce Service API
+  version: 0.1.0
+  description: Risk-tiered Shopify Admin GraphQL publisher (DRAFT-first), PublishJob/PublishReceipt ledger, and deterministic ShopifyVariantBinding records.
+paths:
+  /health:
+    get:
+      operationId: getHealth
+      summary: Service health check
+      responses:
+        '200':
+          description: Service is healthy
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, service]
+                properties:
+                  status:
+                    type: string
+                    enum: [ok]
+                  service:
+                    type: string
+  /v1/shopify/publish:
+    post:
+      operationId: publishToShopify
+      summary: Validate HITL approval, margin floor, and print-spec gates, then publish an approved ProductDraft to Shopify
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PublishToShopifyRequest'
+      responses:
+        '202':
+          description: Publish job executed/accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishJobDto'
+        '200':
+          description: Idempotent replay returning existing completed job/receipt
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishJobDto'
+        '400':
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '403':
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '409':
+          description: Idempotency conflict or approval contentHash mismatch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '422':
+          description: Publish gate failure (HITL approval, margin floor, BLOCKED print spec, or DRY_RUN_PUBLISH)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/publish-jobs/{jobId}:
+    get:
+      operationId: getPublishJob
+      summary: Get a PublishJob by ID
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: PublishJob
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishJobDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: PublishJob not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/publish-receipts:
+    get:
+      operationId: listPublishReceipts
+      summary: List immutable PublishReceipts with pagination and filters
+      parameters:
+        - name: offerId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: productDraftId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 24
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Paginated PublishReceipts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedPublishReceiptsResponseDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/publish-receipts/{id}:
+    get:
+      operationId: getPublishReceipt
+      summary: Get a PublishReceipt by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: PublishReceipt
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishReceiptDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: PublishReceipt not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+  /v1/shopify/bindings:
+    get:
+      operationId: listShopifyVariantBindings
+      summary: List deterministic ShopifyVariantBindings by offerId or shopifyProductId
+      parameters:
+        - name: offerId
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: shopifyProductId
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: ShopifyVariantBindings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShopifyVariantBindingsResponseDto'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+components:
+  schemas:
+    ErrorResponse:
+      type: object
+      required: [error, message]
+      properties:
+        error:
+          type: string
+        message:
+          type: string
+    PublishToShopifyRequest:
+      type: object
+    PublishJobDto:
+      type: object
+    PublishReceiptDto:
+      type: object
+    PaginatedPublishReceiptsResponseDto:
+      type: object
+    ShopifyVariantBindingsResponseDto:
+      type: object

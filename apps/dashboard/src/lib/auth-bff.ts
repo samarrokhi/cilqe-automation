@@ -19,6 +19,14 @@ export function getCreativeServiceUrl(): string {
   return process.env.CREATIVE_SERVICE_URL ?? 'http://127.0.0.1:3004';
 }
 
+export function getStagingHitlServiceUrl(): string {
+  return process.env.STAGING_HITL_SERVICE_URL ?? 'http://127.0.0.1:3005';
+}
+
+export function getCommerceServiceUrl(): string {
+  return process.env.COMMERCE_SERVICE_URL ?? 'http://127.0.0.1:3006';
+}
+
 export function sanitizeNextPath(rawNext: string | null | undefined): string {
   if (!rawNext) return '/';
   if (!rawNext.startsWith('/') || rawNext.startsWith('//') || rawNext.includes('\\')) {

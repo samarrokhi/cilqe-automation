@@ -1,0 +1,24 @@
+DESCRIPTION Describe Staging HITL Bounded Context
+CATEGORY Structural
+NAMESPACE StagingHitlNS
+DEFINE SYSTEM Cilqe Automation AS cilqe-automation
+    DEFINE DOMAIN Supply And Commerce Services AS services
+        DEFINE SERVICE Staging HITL Service AS services/staging-hitl
+            DEFINE LAYER Domain Layer AS src/domain
+            DEFINE LAYER Application Layer AS src/application
+            DEFINE LAYER Infrastructure Layer AS src/infrastructure
+                DEFINE COMPONENT Staging HITL Persistence AS src/infrastructure/persistence
+            DEFINE LAYER Interfaces Layer AS src/interfaces
+
+# Clean Architecture layer assertions
+ASSERT(Domain Layer HAS NO DEPENDENCY ON any other LAYER)
+ASSERT(Domain Layer contains pure TypeScript with zero I/O or framework dependencies)
+ASSERT(Application Layer IS DEPENDENT ON Domain Layer)
+ASSERT(Application Layer HAS NO DEPENDENCY ON Infrastructure Layer, Interfaces Layer)
+ASSERT(Infrastructure Layer IS DEPENDENT ON Domain Layer, Application Layer)
+ASSERT(Interfaces Layer IS DEPENDENT ON Application Layer, Domain Layer)
+
+# Bounded context isolation assertions
+ASSERT(Staging HITL Service HAS NO DEPENDENCY ON MerchandisingNS.Merchandising Service)
+ASSERT(Staging HITL Service contains zero external provider SDK dependencies)
+ASSERT(Staging HITL Service HAS NO DEPENDENCY ON other SERVICES)

@@ -11,9 +11,11 @@ DEFINE SYSTEM Cilqe Automation AS cilqe-automation
         DEFINE LIBRARY Temporal Contracts Library AS packages/temporal-contracts
     DEFINE DOMAIN Supply And Commerce Services AS services
         DEFINE SERVICE Catalog Templates Service AS services/catalog-templates
+        DEFINE SERVICE Commerce Service AS services/commerce
         DEFINE SERVICE Creative Studio Service AS services/creative-studio
         DEFINE SERVICE Identity Service AS services/identity
         DEFINE SERVICE Merchandising Service AS services/merchandising
+        DEFINE SERVICE Staging HITL Service AS services/staging-hitl
         DEFINE SERVICE Workflows Service AS services/workflows
     DEFINE DOMAIN Control Plane AS apps
         DEFINE SERVICE Dashboard Control Plane AS apps/dashboard
@@ -30,16 +32,22 @@ ASSERT(Creative Studio Service IS DEPENDENT ON
 ASSERT(Workflows Service IS DEPENDENT ON Temporal Contracts Library, Observability Library)
 ASSERT(Catalog Templates Service IS DEPENDENT ON
        Generated Types Library, Auth Library, Domain Primitives Library, Observability Library)
+ASSERT(Commerce Service IS DEPENDENT ON
+       Generated Types Library, Auth Library, Domain Primitives Library, Observability Library)
 ASSERT(Identity Service IS DEPENDENT ON
        Generated Types Library, Auth Library, Domain Primitives Library, Observability Library)
 ASSERT(Merchandising Service IS DEPENDENT ON
        Generated Types Library, Auth Library, Domain Primitives Library, Observability Library)
+ASSERT(Staging HITL Service IS DEPENDENT ON
+       Generated Types Library, Auth Library, Domain Primitives Library, Observability Library)
 
 # Disallowed dependencies
 ASSERT(Catalog Templates Service HAS NO DEPENDENCY ON other SERVICES)
+ASSERT(Commerce Service HAS NO DEPENDENCY ON other SERVICES)
 ASSERT(Creative Studio Service HAS NO DEPENDENCY ON other SERVICES)
 ASSERT(Identity Service HAS NO DEPENDENCY ON other SERVICES)
 ASSERT(Merchandising Service HAS NO DEPENDENCY ON other SERVICES)
+ASSERT(Staging HITL Service HAS NO DEPENDENCY ON other SERVICES)
 ASSERT(Workflows Service HAS NO DEPENDENCY ON other SERVICES)
 ASSERT(Dashboard Control Plane HAS NO DEPENDENCY ON any SERVICE)
 

@@ -3048,13 +3048,27 @@ export function OfferDetailClient({
               </ul>
             </div>
           ) : publishingEligibility === 'SAMPLE_ONLY' ? (
-            <div className="rounded-lg border border-amber-500/30 bg-amber-950/20 p-3 text-[11px] text-amber-200">
-              Readiness checks passed — marked <strong>Sample Only</strong> (dry-run / sample
-              review only until print spec is verified or admin-overridden).
+            <div className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-950/20 p-3 text-[11px] text-amber-200">
+              <p>
+                Readiness checks passed — marked <strong>Sample Only</strong> (Shopify{' '}
+                <code>DRAFT</code> only until print spec is verified or admin-overridden).
+              </p>
+              <Link
+                href={`/reviews/new?offerId=${encodeURIComponent(offer.id)}`}
+                className="inline-flex min-h-[32px] items-center justify-center rounded-md bg-amber-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-amber-400"
+              >
+                Prepare Shopify Listing
+              </Link>
             </div>
           ) : (
-            <div className="rounded-lg border border-emerald-500/30 bg-emerald-950/20 p-3 text-[11px] text-emerald-200">
-              All readiness checks passed. Ready for Stage 3 HITL review.
+            <div className="space-y-2 rounded-lg border border-emerald-500/30 bg-emerald-950/20 p-3 text-[11px] text-emerald-200">
+              <p>All readiness checks passed. Ready for HITL review &amp; Shopify draft publish.</p>
+              <Link
+                href={`/reviews/new?offerId=${encodeURIComponent(offer.id)}`}
+                className="inline-flex min-h-[32px] items-center justify-center rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400"
+              >
+                Prepare Shopify Listing
+              </Link>
             </div>
           )}
         </aside>

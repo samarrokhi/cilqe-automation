@@ -2709,6 +2709,535 @@
       "properties": {
         "reason": { "type": "string", "minLength": 1, "maxLength": 500 }
       }
+    },
+    "ReviewStatus": {
+      "type": "string",
+      "enum": ["PENDING_REVIEW", "APPROVED", "REJECTED", "CHANGES_REQUESTED"]
+    },
+    "ReviewDecisionType": {
+      "type": "string",
+      "enum": ["APPROVE", "REJECT", "REQUEST_CHANGES"]
+    },
+    "ReviewDecisionSource": {
+      "type": "string",
+      "enum": ["DASHBOARD", "SLACK"]
+    },
+    "RejectionReasonCode": {
+      "type": "string",
+      "enum": [
+        "LOW_DPI_OR_BLURRY",
+        "MISALIGNED_PRINT_ZONE",
+        "COLOR_OR_MOCKUP_DEFECT",
+        "UNSAFE_MARGIN",
+        "COPY_OR_BRAND_VOICE",
+        "MISSING_SIZE_GUIDE",
+        "IP_OR_TRADEMARK_RISK",
+        "PRINT_SPEC_UNVERIFIED",
+        "OTHER"
+      ]
+    },
+    "PublishTargetStatus": {
+      "type": "string",
+      "enum": ["DRAFT", "ACTIVE"]
+    },
+    "PublishJobStatus": {
+      "type": "string",
+      "enum": ["PENDING", "RUNNING", "COMPLETED", "FAILED"]
+    },
+    "StorefrontListingCopyDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "seoTitle",
+        "metaDescription",
+        "handle",
+        "descriptionHtml",
+        "bulletHighlights",
+        "careInstructions",
+        "tags",
+        "collections"
+      ],
+      "properties": {
+        "seoTitle": { "type": "string", "minLength": 1, "maxLength": 70 },
+        "metaDescription": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "handle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        },
+        "descriptionHtml": { "type": "string", "minLength": 1 },
+        "bulletHighlights": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "fitSummary": { "type": ["string", "null"] },
+        "careInstructions": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "tags": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "collections": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "productType": { "type": ["string", "null"] },
+        "vendor": { "type": ["string", "null"] },
+        "sizeGuide": {
+          "anyOf": [
+            { "$ref": "#/definitions/ProductSizeGuideDto" },
+            { "type": "null" }
+          ]
+        }
+      }
+    },
+    "ProductDraftDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "offerId",
+        "version",
+        "contentHash",
+        "reviewId",
+        "reviewStatus",
+        "title",
+        "listingCopy",
+        "country",
+        "currency",
+        "variants",
+        "pricing",
+        "marginSummary",
+        "creativeBinding",
+        "publishingEligibility",
+        "unverifiedPrintSpecWarnings",
+        "skuPrefix",
+        "seoWarnings",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "offerId": { "type": "string", "minLength": 1 },
+        "productTemplateId": { "type": ["string", "null"] },
+        "version": { "type": "integer", "minimum": 1 },
+        "contentHash": { "type": "string", "minLength": 64, "maxLength": 64 },
+        "reviewId": { "type": "string", "minLength": 1 },
+        "reviewStatus": { "$ref": "#/definitions/ReviewStatus" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "listingCopy": { "$ref": "#/definitions/StorefrontListingCopyDto" },
+        "country": { "type": "string", "pattern": "^[A-Z]{2}$" },
+        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "familyName": { "type": ["string", "null"] },
+        "brand": { "type": ["string", "null"] },
+        "variants": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/definitions/OfferVariantSnapshotDto" }
+        },
+        "pricing": { "$ref": "#/definitions/OfferPricingConfigDto" },
+        "marginSummary": { "$ref": "#/definitions/MarginSummaryDto" },
+        "creativeBinding": { "$ref": "#/definitions/OfferCreativeBindingDto" },
+        "publishingEligibility": { "$ref": "#/definitions/PublishingEligibility" },
+        "unverifiedPrintSpecWarnings": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "skuPrefix": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "seoWarnings": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "createdBy": { "type": "string", "minLength": 1 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "CreateProductDraftRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "offerId",
+        "title",
+        "listingCopy",
+        "country",
+        "currency",
+        "variants",
+        "pricing",
+        "marginSummary",
+        "creativeBinding",
+        "publishingEligibility",
+        "skuPrefix"
+      ],
+      "properties": {
+        "offerId": { "type": "string", "minLength": 1 },
+        "productTemplateId": { "type": ["string", "null"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "listingCopy": { "$ref": "#/definitions/StorefrontListingCopyDto" },
+        "country": { "type": "string", "pattern": "^[A-Z]{2}$" },
+        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" },
+        "familyName": { "type": ["string", "null"] },
+        "brand": { "type": ["string", "null"] },
+        "variants": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/definitions/OfferVariantSnapshotDto" }
+        },
+        "pricing": { "$ref": "#/definitions/OfferPricingConfigDto" },
+        "marginSummary": { "$ref": "#/definitions/MarginSummaryDto" },
+        "creativeBinding": { "$ref": "#/definitions/OfferCreativeBindingDto" },
+        "publishingEligibility": { "$ref": "#/definitions/PublishingEligibility" },
+        "unverifiedPrintSpecWarnings": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "skuPrefix": { "type": "string", "minLength": 1, "maxLength": 40 }
+      }
+    },
+    "UpdateProductDraftRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "listingCopy": { "$ref": "#/definitions/StorefrontListingCopyDto" },
+        "skuPrefix": { "type": "string", "minLength": 1, "maxLength": 40 }
+      }
+    },
+    "PaginatedProductDraftsResponseDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "total", "limit", "offset", "hasMore"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/ProductDraftDto" }
+        },
+        "total": { "type": "integer", "minimum": 0 },
+        "limit": { "type": "integer", "minimum": 1 },
+        "offset": { "type": "integer", "minimum": 0 },
+        "hasMore": { "type": "boolean" }
+      }
+    },
+    "ReviewItemDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reviewId",
+        "draftId",
+        "offerId",
+        "title",
+        "currentVersion",
+        "currentContentHash",
+        "status",
+        "triagePriority",
+        "publishingEligibility",
+        "minMarginBps",
+        "submittedBy",
+        "submittedAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "reviewId": { "type": "string", "minLength": 1 },
+        "draftId": { "type": "string", "minLength": 1 },
+        "offerId": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "currentVersion": { "type": "integer", "minimum": 1 },
+        "currentContentHash": { "type": "string", "minLength": 64, "maxLength": 64 },
+        "status": { "$ref": "#/definitions/ReviewStatus" },
+        "triagePriority": { "type": "integer", "minimum": 0 },
+        "publishingEligibility": { "$ref": "#/definitions/PublishingEligibility" },
+        "minMarginBps": { "type": "integer" },
+        "submittedBy": { "type": "string", "minLength": 1 },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "ReviewDecisionDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "reviewId",
+        "version",
+        "contentHash",
+        "decision",
+        "source",
+        "reasonCodes",
+        "reviewerId",
+        "reviewerRoles",
+        "decidedAt"
+      ],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "reviewId": { "type": "string", "minLength": 1 },
+        "version": { "type": "integer", "minimum": 1 },
+        "contentHash": { "type": "string", "minLength": 64, "maxLength": 64 },
+        "decision": { "$ref": "#/definitions/ReviewDecisionType" },
+        "source": { "$ref": "#/definitions/ReviewDecisionSource" },
+        "reasonCodes": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/RejectionReasonCode" }
+        },
+        "notes": { "type": ["string", "null"] },
+        "reviewerId": { "type": "string", "minLength": 1 },
+        "reviewerRoles": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "dwellMs": { "type": ["integer", "null"], "minimum": 0 },
+        "decidedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "ReviewDetailDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["review", "draft", "decisions"],
+      "properties": {
+        "review": { "$ref": "#/definitions/ReviewItemDto" },
+        "draft": { "$ref": "#/definitions/ProductDraftDto" },
+        "decisions": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/ReviewDecisionDto" }
+        }
+      }
+    },
+    "SubmitReviewDecisionRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["expectedVersion", "expectedContentHash", "decision"],
+      "properties": {
+        "expectedVersion": { "type": "integer", "minimum": 1 },
+        "expectedContentHash": { "type": "string", "minLength": 64, "maxLength": 64 },
+        "decision": { "$ref": "#/definitions/ReviewDecisionType" },
+        "reasonCodes": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/RejectionReasonCode" }
+        },
+        "notes": { "type": ["string", "null"], "maxLength": 2000 },
+        "dwellMs": { "type": ["integer", "null"], "minimum": 0 }
+      }
+    },
+    "EditAndApproveReviewRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["expectedVersion", "expectedContentHash", "listingCopy"],
+      "properties": {
+        "expectedVersion": { "type": "integer", "minimum": 1 },
+        "expectedContentHash": { "type": "string", "minLength": 64, "maxLength": 64 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "listingCopy": { "$ref": "#/definitions/StorefrontListingCopyDto" },
+        "skuPrefix": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "notes": { "type": ["string", "null"], "maxLength": 2000 },
+        "dwellMs": { "type": ["integer", "null"], "minimum": 0 }
+      }
+    },
+    "ReviewMetricsSummaryDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "totalDecisions",
+        "approvedCount",
+        "rejectedCount",
+        "changesRequestedCount",
+        "approvalRate",
+        "medianDwellMs",
+        "rubberStampAlert",
+        "sampleSize"
+      ],
+      "properties": {
+        "totalDecisions": { "type": "integer", "minimum": 0 },
+        "approvedCount": { "type": "integer", "minimum": 0 },
+        "rejectedCount": { "type": "integer", "minimum": 0 },
+        "changesRequestedCount": { "type": "integer", "minimum": 0 },
+        "approvalRate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "medianDwellMs": { "type": ["number", "null"], "minimum": 0 },
+        "rubberStampAlert": { "type": "boolean" },
+        "sampleSize": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "PaginatedReviewsResponseDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "total", "limit", "offset", "hasMore"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/ReviewItemDto" }
+        },
+        "total": { "type": "integer", "minimum": 0 },
+        "limit": { "type": "integer", "minimum": 1 },
+        "offset": { "type": "integer", "minimum": 0 },
+        "hasMore": { "type": "boolean" }
+      }
+    },
+    "PublishToShopifyRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["draft", "approvedDecision"],
+      "properties": {
+        "draft": { "$ref": "#/definitions/ProductDraftDto" },
+        "approvedDecision": { "$ref": "#/definitions/ReviewDecisionDto" },
+        "targetStatus": { "$ref": "#/definitions/PublishTargetStatus" },
+        "mockupDataUrls": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    },
+    "PublishJobDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "jobId",
+        "workflowId",
+        "provider",
+        "idempotencyKey",
+        "offerId",
+        "productDraftId",
+        "reviewId",
+        "reviewVersion",
+        "contentHash",
+        "targetStatus",
+        "providerMode",
+        "dryRun",
+        "status",
+        "requestedBy",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "jobId": { "type": "string", "minLength": 1 },
+        "workflowId": { "type": "string", "minLength": 1 },
+        "provider": { "type": "string", "enum": ["shopify"] },
+        "idempotencyKey": { "type": "string", "minLength": 1 },
+        "offerId": { "type": "string", "minLength": 1 },
+        "productDraftId": { "type": "string", "minLength": 1 },
+        "reviewId": { "type": "string", "minLength": 1 },
+        "reviewVersion": { "type": "integer", "minimum": 1 },
+        "contentHash": { "type": "string", "minLength": 64, "maxLength": 64 },
+        "targetStatus": { "$ref": "#/definitions/PublishTargetStatus" },
+        "providerMode": { "$ref": "#/definitions/ProviderMode" },
+        "dryRun": { "type": "boolean" },
+        "status": { "$ref": "#/definitions/PublishJobStatus" },
+        "receiptId": { "type": ["string", "null"] },
+        "errorCode": { "type": ["string", "null"] },
+        "errorMessage": { "type": ["string", "null"] },
+        "requestedBy": { "type": "string", "minLength": 1 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "PublishReceiptDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "jobId",
+        "provider",
+        "providerMode",
+        "dryRun",
+        "shopifyStoreDomain",
+        "shopifyProductId",
+        "shopifyAdminUrl",
+        "handle",
+        "status",
+        "targetStatus",
+        "offerId",
+        "productDraftId",
+        "reviewId",
+        "reviewVersion",
+        "contentHash",
+        "idempotencyKey",
+        "uploadedMediaCount",
+        "variantCount",
+        "publishedBy",
+        "publishedAt"
+      ],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "jobId": { "type": "string", "minLength": 1 },
+        "provider": { "type": "string", "enum": ["shopify"] },
+        "providerMode": { "$ref": "#/definitions/ProviderMode" },
+        "dryRun": { "type": "boolean" },
+        "shopifyStoreDomain": { "type": "string", "minLength": 1 },
+        "shopifyProductId": { "type": "string", "minLength": 1 },
+        "shopifyAdminUrl": { "type": "string", "minLength": 1 },
+        "handle": { "type": "string", "minLength": 1 },
+        "status": { "$ref": "#/definitions/PublishTargetStatus" },
+        "targetStatus": { "$ref": "#/definitions/PublishTargetStatus" },
+        "offerId": { "type": "string", "minLength": 1 },
+        "productDraftId": { "type": "string", "minLength": 1 },
+        "reviewId": { "type": "string", "minLength": 1 },
+        "reviewVersion": { "type": "integer", "minimum": 1 },
+        "contentHash": { "type": "string", "minLength": 64, "maxLength": 64 },
+        "idempotencyKey": { "type": "string", "minLength": 1 },
+        "uploadedMediaCount": { "type": "integer", "minimum": 0 },
+        "variantCount": { "type": "integer", "minimum": 1 },
+        "publishedBy": { "type": "string", "minLength": 1 },
+        "publishedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "PaginatedPublishReceiptsResponseDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items", "total", "limit", "offset", "hasMore"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/PublishReceiptDto" }
+        },
+        "total": { "type": "integer", "minimum": 0 },
+        "limit": { "type": "integer", "minimum": 1 },
+        "offset": { "type": "integer", "minimum": 0 },
+        "hasMore": { "type": "boolean" }
+      }
+    },
+    "ShopifyVariantBindingDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "shopifyStoreDomain",
+        "shopifyProductId",
+        "shopifyVariantId",
+        "sku",
+        "offerId",
+        "productDraftId",
+        "externalProductUid",
+        "placementsJson",
+        "artworkContentHash",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "shopifyStoreDomain": { "type": "string", "minLength": 1 },
+        "shopifyProductId": { "type": "string", "minLength": 1 },
+        "shopifyVariantId": { "type": "string", "minLength": 1 },
+        "sku": { "type": "string", "minLength": 1 },
+        "offerId": { "type": "string", "minLength": 1 },
+        "productDraftId": { "type": "string", "minLength": 1 },
+        "externalProductUid": { "type": "string", "minLength": 1 },
+        "placementsJson": { "type": "string", "minLength": 2 },
+        "artworkContentHash": { "type": "string", "minLength": 1 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "ShopifyVariantBindingsResponseDto": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["items"],
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/ShopifyVariantBindingDto" }
+        }
+      }
     }
   }
 }

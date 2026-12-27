@@ -224,6 +224,65 @@ services:
       retries: 10
       start_period: 5s
 
+  staging-hitl:
+    build:
+      context: ..
+      dockerfile: services/staging-hitl/Dockerfile
+    environment:
+      PORT: 3005
+      HOST: 0.0.0.0
+      PROVIDER_MODE: ${PROVIDER_MODE:-mock}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-cilqe}:${POSTGRES_PASSWORD:-cilqe_dev}@postgres:5432/${POSTGRES_DB:-cilqe}
+    ports:
+      - '${STAGING_HITL_PORT:-3105}:3005'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3005/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
+  commerce:
+    build:
+      context: ..
+      dockerfile: services/commerce/Dockerfile
+    environment:
+      PORT: 3006
+      HOST: 0.0.0.0
+      PROVIDER_MODE: ${PROVIDER_MODE:-mock}
+      COMMERCE_PROVIDER_MODE: ${COMMERCE_PROVIDER_MODE:-${PROVIDER_MODE:-mock}}
+      DRY_RUN_PUBLISH: ${DRY_RUN_PUBLISH:-true}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-cilqe}:${POSTGRES_PASSWORD:-cilqe_dev}@postgres:5432/${POSTGRES_DB:-cilqe}
+      SHOPIFY_STORE_DOMAIN: ${SHOPIFY_STORE_DOMAIN:-}
+      SHOPIFY_ADMIN_TOKEN: ${SHOPIFY_ADMIN_TOKEN:-}
+      SHOPIFY_API_VERSION: ${SHOPIFY_API_VERSION:-2025-10}
+    ports:
+      - '${COMMERCE_PORT:-3106}:3006'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3006/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 5s
+
   dashboard:
     build:
       context: ..
@@ -234,6 +293,8 @@ services:
       CATALOG_SERVICE_URL: http://catalog-templates:3001
       MERCHANDISING_SERVICE_URL: http://merchandising:3003
       CREATIVE_SERVICE_URL: http://creative-studio:3004
+      STAGING_HITL_SERVICE_URL: http://staging-hitl:3005
+      COMMERCE_SERVICE_URL: http://commerce:3006
     ports:
       - '${DASHBOARD_PORT:-3100}:3000'
     depends_on:
@@ -244,6 +305,10 @@ services:
       merchandising:
         condition: service_healthy
       creative-studio:
+        condition: service_healthy
+      staging-hitl:
+        condition: service_healthy
+      commerce:
         condition: service_healthy
     healthcheck:
       test:

@@ -1449,3 +1449,261 @@ export interface AdminSpecOverrideDto {
 export interface AdminSpecOverrideRequest {
   reason: string;
 }
+
+export type ReviewStatus = "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "CHANGES_REQUESTED";
+
+export type ReviewDecisionType = "APPROVE" | "REJECT" | "REQUEST_CHANGES";
+
+export type ReviewDecisionSource = "DASHBOARD" | "SLACK";
+
+export type RejectionReasonCode =
+  | "LOW_DPI_OR_BLURRY"
+  | "MISALIGNED_PRINT_ZONE"
+  | "COLOR_OR_MOCKUP_DEFECT"
+  | "UNSAFE_MARGIN"
+  | "COPY_OR_BRAND_VOICE"
+  | "MISSING_SIZE_GUIDE"
+  | "IP_OR_TRADEMARK_RISK"
+  | "PRINT_SPEC_UNVERIFIED"
+  | "OTHER";
+
+export type PublishTargetStatus = "DRAFT" | "ACTIVE";
+
+export type PublishJobStatus = "PENDING" | "RUNNING" | "COMPLETED" | "FAILED";
+
+export interface StorefrontListingCopyDto {
+  seoTitle: string;
+  metaDescription: string;
+  handle: string;
+  descriptionHtml: string;
+  bulletHighlights: string[];
+  fitSummary?: string | null;
+  careInstructions: string[];
+  tags: string[];
+  collections: string[];
+  productType?: string | null;
+  vendor?: string | null;
+  sizeGuide?: ProductSizeGuideDto | null;
+}
+
+export interface ProductDraftDto {
+  id: string;
+  offerId: string;
+  productTemplateId?: string | null;
+  version: number;
+  contentHash: string;
+  reviewId: string;
+  reviewStatus: ReviewStatus;
+  title: string;
+  listingCopy: StorefrontListingCopyDto;
+  country: string;
+  currency: string;
+  familyName?: string | null;
+  brand?: string | null;
+  /**
+   * @minItems 1
+   */
+  variants: [OfferVariantSnapshotDto, ...OfferVariantSnapshotDto[]];
+  pricing: OfferPricingConfigDto;
+  marginSummary: MarginSummaryDto;
+  creativeBinding: OfferCreativeBindingDto;
+  publishingEligibility: PublishingEligibility;
+  unverifiedPrintSpecWarnings: string[];
+  skuPrefix: string;
+  seoWarnings: string[];
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateProductDraftRequest {
+  offerId: string;
+  productTemplateId?: string | null;
+  title: string;
+  listingCopy: StorefrontListingCopyDto;
+  country: string;
+  currency: string;
+  familyName?: string | null;
+  brand?: string | null;
+  /**
+   * @minItems 1
+   */
+  variants: [OfferVariantSnapshotDto, ...OfferVariantSnapshotDto[]];
+  pricing: OfferPricingConfigDto;
+  marginSummary: MarginSummaryDto;
+  creativeBinding: OfferCreativeBindingDto;
+  publishingEligibility: PublishingEligibility;
+  unverifiedPrintSpecWarnings?: string[];
+  skuPrefix: string;
+}
+
+export interface UpdateProductDraftRequest {
+  title?: string;
+  listingCopy?: StorefrontListingCopyDto;
+  skuPrefix?: string;
+}
+
+export interface PaginatedProductDraftsResponseDto {
+  items: ProductDraftDto[];
+  total: number;
+  limit: number;
+  offset: number;
+  hasMore: boolean;
+}
+
+export interface ReviewItemDto {
+  reviewId: string;
+  draftId: string;
+  offerId: string;
+  title: string;
+  currentVersion: number;
+  currentContentHash: string;
+  status: ReviewStatus;
+  triagePriority: number;
+  publishingEligibility: PublishingEligibility;
+  minMarginBps: number;
+  submittedBy: string;
+  submittedAt: string;
+  updatedAt: string;
+}
+
+export interface ReviewDecisionDto {
+  id: string;
+  reviewId: string;
+  version: number;
+  contentHash: string;
+  decision: ReviewDecisionType;
+  source: ReviewDecisionSource;
+  reasonCodes: RejectionReasonCode[];
+  notes?: string | null;
+  reviewerId: string;
+  reviewerRoles: string[];
+  dwellMs?: number | null;
+  decidedAt: string;
+}
+
+export interface ReviewDetailDto {
+  review: ReviewItemDto;
+  draft: ProductDraftDto;
+  decisions: ReviewDecisionDto[];
+}
+
+export interface SubmitReviewDecisionRequest {
+  expectedVersion: number;
+  expectedContentHash: string;
+  decision: ReviewDecisionType;
+  reasonCodes?: RejectionReasonCode[];
+  notes?: string | null;
+  dwellMs?: number | null;
+}
+
+export interface EditAndApproveReviewRequest {
+  expectedVersion: number;
+  expectedContentHash: string;
+  title?: string;
+  listingCopy: StorefrontListingCopyDto;
+  skuPrefix?: string;
+  notes?: string | null;
+  dwellMs?: number | null;
+}
+
+export interface ReviewMetricsSummaryDto {
+  totalDecisions: number;
+  approvedCount: number;
+  rejectedCount: number;
+  changesRequestedCount: number;
+  approvalRate: number;
+  medianDwellMs: number | null;
+  rubberStampAlert: boolean;
+  sampleSize: number;
+}
+
+export interface PaginatedReviewsResponseDto {
+  items: ReviewItemDto[];
+  total: number;
+  limit: number;
+  offset: number;
+  hasMore: boolean;
+}
+
+export interface PublishToShopifyRequest {
+  draft: ProductDraftDto;
+  approvedDecision: ReviewDecisionDto;
+  targetStatus?: PublishTargetStatus;
+  mockupDataUrls?: {
+    [k: string]: string;
+  };
+}
+
+export interface PublishJobDto {
+  jobId: string;
+  workflowId: string;
+  provider: "shopify";
+  idempotencyKey: string;
+  offerId: string;
+  productDraftId: string;
+  reviewId: string;
+  reviewVersion: number;
+  contentHash: string;
+  targetStatus: PublishTargetStatus;
+  providerMode: ProviderMode;
+  dryRun: boolean;
+  status: PublishJobStatus;
+  receiptId?: string | null;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  requestedBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PublishReceiptDto {
+  id: string;
+  jobId: string;
+  provider: "shopify";
+  providerMode: ProviderMode;
+  dryRun: boolean;
+  shopifyStoreDomain: string;
+  shopifyProductId: string;
+  shopifyAdminUrl: string;
+  handle: string;
+  status: PublishTargetStatus;
+  targetStatus: PublishTargetStatus;
+  offerId: string;
+  productDraftId: string;
+  reviewId: string;
+  reviewVersion: number;
+  contentHash: string;
+  idempotencyKey: string;
+  uploadedMediaCount: number;
+  variantCount: number;
+  publishedBy: string;
+  publishedAt: string;
+}
+
+export interface PaginatedPublishReceiptsResponseDto {
+  items: PublishReceiptDto[];
+  total: number;
+  limit: number;
+  offset: number;
+  hasMore: boolean;
+}
+
+export interface ShopifyVariantBindingDto {
+  id: string;
+  shopifyStoreDomain: string;
+  shopifyProductId: string;
+  shopifyVariantId: string;
+  sku: string;
+  offerId: string;
+  productDraftId: string;
+  externalProductUid: string;
+  placementsJson: string;
+  artworkContentHash: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ShopifyVariantBindingsResponseDto {
+  items: ShopifyVariantBindingDto[];
+}
