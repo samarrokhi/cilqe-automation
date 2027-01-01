@@ -3,7 +3,7 @@
 TypeScript-first monorepo (`pnpm` + `Turborepo`) for Print-on-Demand (POD) & Merchandising automation (Shopify, Gelato, Slack HITL, Temporal, Next.js).
 
 ## 1. Repository Map
-- `specs/` — Domain glossary (`specs/domain/`), ADRs (`specs/architecture/`), feature/platform specs (`specs/features/`, `specs/platform/`).
+- `specs/` — Domain docs (`specs/domain/`), product strategy & MVP roadmap (`specs/product/`), ADRs (`specs/architecture/`), feature/platform specs (`specs/features/`, `specs/platform/`).
 - `adl/` — Architecture Definition Language files (Richards/Ford syntax) describing load-bearing structure, data ownership, coupling, and capabilities.
 - `contracts/` — Machine-readable source of truth (`openapi/`, `asyncapi/`, `jsonschema/`).
 - `packages/` — Thin shared libraries (`generated-types/`, `domain-primitives/`, `temporal-contracts/`, `observability/`).
@@ -21,7 +21,16 @@ TypeScript-first monorepo (`pnpm` + `Turborepo`) for Print-on-Demand (POD) & Mer
 
 ## 3. Execution Ledger (Beads `bd`)
 - Use `specs/` + `contracts/` for intent and schemas; use **Beads (`bd`)** for multi-step/cross-service task execution (no `tasks.md` files).
-- Standard loop: `bd ready` -> `bd update <id> --claim` -> implement + verify -> `bd close <id>`.
+- **Standard 6-Step Loop:**
+  1. **Brief (`specs/product/`):** Run `bd ready` + `bd show <id>`. Before claiming or coding, explain what the task is for—referencing the relevant goal/section in `specs/product/` (`mvp-roadmap.md`, `vision-and-strategy.md`, `business-plan-reference.md`) and `specs/domain/` (`brand-playbook.md`, `invariants.md`)—plus its acceptance criteria and what it unblocks.
+  2. **Claim:** `bd update <id> --claim`.
+  3. **Implement:** Follow Contract-First SDD (`contracts/` -> `pnpm contracts:codegen`; update `adl/` when boundaries change) and add/update tests covering the task's acceptance criteria.
+  4. **Code & Architecture Review:** Inspect `git diff` against domain invariants, `PROVIDER_MODE=mock` / `DRY_RUN_PUBLISH=true` safety, and Clean Architecture / DDD / ACL rules (invoke `arch-ddd-review` for service, contract, or ADL changes).
+  5. **Verify & QA:**
+     - *Docs-only tasks:* Run `pnpm test:harness` (plus `pnpm test:arch` if harness/structure changed) and check relative links.
+     - *Code / contract / UI tasks:* Run targeted tests + full `pnpm verify`; if `apps/dashboard` changed, also run Playwright E2E (`pnpm --filter @cilqe/dashboard test:e2e`). Before closing an epic or feature PR, run `qa-verify` (spec `AC-xx` traceability + adversarial edge-case check).
+  6. **Close & Hand Off:** Run `bd close <id>` only after verification passes; report exact commands/results, changed files, and the next `bd ready` task.
+- **Trigger-Gated Deferred Epics:** Never un-defer `status=deferred` roadmap epics without explicit user confirmation that the business trigger in `specs/product/mvp-roadmap.md` has been met; when unlocked, author `spec.md` via `spec-author` before decomposing child tasks.
 - *Sandbox note:* If `$HOME` is read-only when running `bd`, set `DOLT_ROOT_PATH=/tmp/cilqe-dolt-home` and `--sandbox`.
 
 ## 4. 2-Tier Harness Policy

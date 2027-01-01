@@ -165,4 +165,15 @@ describe('Agentic Harness Fitness Tests', () => {
       expect(stat.size).toBeLessThan(12000);
     }
   });
+
+  it('enforces Beads execution loop product-context, review, QA, and deferred-epic rules in AGENTS.md', () => {
+    const agentsContent = fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8');
+    expect(agentsContent).toContain('specs/product/');
+    expect(agentsContent).toContain('bd update <id> --claim');
+    expect(agentsContent).toContain('bd close <id>');
+    expect(agentsContent).toContain('arch-ddd-review');
+    expect(agentsContent).toContain('pnpm verify');
+    expect(agentsContent).toContain('qa-verify');
+    expect(agentsContent).toContain('status=deferred');
+  });
 });
