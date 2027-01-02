@@ -29,3 +29,4 @@ Every non-trivial feature or Tier-1 harness change begins with an approved speci
    - Create contract bead first, then service/workflow/dashboard beads with `--deps blocked-by:<contractBeadId>`, and finally a QA verification bead blocked by implementation beads.
 5. **Verify:**
    - Run `bd ready` to confirm the contract bead is unblocked and downstream beads wait on it.
+   - Confirm `.beads/issues.jsonl` is updated (auto-exported on `bd` writes, or via `bd export -o .beads/issues.jsonl`) and staged with the spec/epic commit.

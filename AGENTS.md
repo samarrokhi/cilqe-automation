@@ -29,7 +29,11 @@ TypeScript-first monorepo (`pnpm` + `Turborepo`) for Print-on-Demand (POD) & Mer
   5. **Verify & QA:**
      - *Docs-only tasks:* Run `pnpm test:harness` (plus `pnpm test:arch` if harness/structure changed) and check relative links.
      - *Code / contract / UI tasks:* Run targeted tests + full `pnpm verify`; if `apps/dashboard` changed, also run Playwright E2E (`pnpm --filter @cilqe/dashboard test:e2e`). Before closing an epic or feature PR, run `qa-verify` (spec `AC-xx` traceability + adversarial edge-case check).
-  6. **Close & Hand Off:** Run `bd close <id>` only after verification passes; report exact commands/results, changed files, and the next `bd ready` task.
+  6. **Close & Hand Off:** Run `bd close <id>` only after verification passes; commit `.beads/issues.jsonl` alongside task changes (auto-exported on every `bd` write via `.beads/config.yaml`; run `bd export -o .beads/issues.jsonl` manually if needed); report exact commands/results, changed files, and the next `bd ready` task.
+- **Cross-Machine Ledger Sync (`.beads/issues.jsonl`):**
+  - `.beads/issues.jsonl` is tracked in Git (`export.auto: true`, `interval: 0s`, `import.path: issues.jsonl`).
+  - On a fresh clone or after `git pull`, `.agents/hooks/session-start-beads.mjs` automatically runs `bd bootstrap --yes` (fresh clone) or `bd import` (updated JSONL) before reading `bd ready`.
+  - For manual CLI usage outside an agent session: run `bd bootstrap --yes` on a fresh clone, or `bd import` after `git pull`.
 - **Trigger-Gated Deferred Epics:** Never un-defer `status=deferred` roadmap epics without explicit user confirmation that the business trigger in `specs/product/mvp-roadmap.md` has been met; when unlocked, author `spec.md` via `spec-author` before decomposing child tasks.
 - *Sandbox note:* If `$HOME` is read-only when running `bd`, set `DOLT_ROOT_PATH=/tmp/cilqe-dolt-home` and `--sandbox`.
 

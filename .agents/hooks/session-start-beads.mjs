@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,6 +18,58 @@ function isDirWritable(dirPath) {
     return true;
   } catch {
     return false;
+  }
+}
+
+function sha256File(filePath) {
+  return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+}
+
+function hasLocalDoltDb(beadsDir) {
+  return (
+    fs.existsSync(path.join(beadsDir, 'embeddeddolt')) ||
+    fs.existsSync(path.join(beadsDir, 'dolt'))
+  );
+}
+
+function syncTrackedJsonl(cwd, beadsDir, env) {
+  const jsonlPath = path.join(beadsDir, 'issues.jsonl');
+  if (!fs.existsSync(jsonlPath)) {
+    return;
+  }
+
+  const stateDir = path.join(beadsDir, 'export-state');
+  const hashFile = path.join(stateDir, 'jsonl-sync-hash');
+
+  if (!hasLocalDoltDb(beadsDir)) {
+    execFileSync('bd', ['bootstrap', '--yes', '--sandbox'], {
+      cwd,
+      env,
+      timeout: 20000,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    fs.mkdirSync(stateDir, { recursive: true });
+    fs.writeFileSync(hashFile, sha256File(jsonlPath) + '\n', 'utf8');
+    return;
+  }
+
+  let prevHash = '';
+  try {
+    prevHash = fs.readFileSync(hashFile, 'utf8').trim();
+  } catch {
+    prevHash = '';
+  }
+
+  const currentHash = sha256File(jsonlPath);
+  if (prevHash !== currentHash) {
+    execFileSync('bd', ['import', '--sandbox'], {
+      cwd,
+      env,
+      timeout: 15000,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    fs.mkdirSync(stateDir, { recursive: true });
+    fs.writeFileSync(hashFile, sha256File(jsonlPath) + '\n', 'utf8');
   }
 }
 
@@ -49,10 +102,12 @@ function main() {
   }
 
   try {
+    syncTrackedJsonl(cwd, beadsDir, env);
+
     const out = execFileSync('bd', ['ready', '--json', '--limit', '10', '--sandbox'], {
       cwd,
       env,
-      timeout: 4000,
+      timeout: 8000,
       stdio: ['ignore', 'pipe', 'pipe'],
       encoding: 'utf8',
     });

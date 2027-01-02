@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { parse as parseYaml } from 'yaml';
 
 const ROOT = process.cwd();
 const HOOKS_DIR = path.join(ROOT, '.agents', 'hooks');
@@ -175,5 +176,115 @@ describe('Agentic Harness Fitness Tests', () => {
     expect(agentsContent).toContain('pnpm verify');
     expect(agentsContent).toContain('qa-verify');
     expect(agentsContent).toContain('status=deferred');
+    expect(agentsContent).toContain('.beads/issues.jsonl');
+    expect(agentsContent).toContain('bd bootstrap');
+    expect(agentsContent).toContain('bd import');
+  });
+
+  it('tracks valid Beads JSONL export/import configuration and ledger data', () => {
+    const configPath = path.join(ROOT, '.beads', 'config.yaml');
+    const config = parseYaml(fs.readFileSync(configPath, 'utf8')) as {
+      export?: { auto?: boolean; path?: string; interval?: string; 'git-add'?: boolean };
+      import?: { path?: string };
+    };
+    expect(config.export?.auto).toBe(true);
+    expect(config.export?.path).toBe('issues.jsonl');
+    expect(config.import?.path).toBe('issues.jsonl');
+
+    const jsonlPath = path.join(ROOT, '.beads', 'issues.jsonl');
+    expect(fs.existsSync(jsonlPath)).toBe(true);
+    const lines = fs
+      .readFileSync(jsonlPath, 'utf8')
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean);
+    expect(lines.length).toBeGreaterThan(0);
+    for (const line of lines) {
+      const parsed = JSON.parse(line) as { id?: unknown };
+      expect(typeof parsed.id).toBe('string');
+      expect((parsed.id as string).length).toBeGreaterThan(0);
+    }
+
+    const runNodeScript = fs.readFileSync(path.join(HOOKS_DIR, 'run-node.sh'), 'utf8');
+    expect(runNodeScript).toContain('$HOME/.local/bin');
+  });
+
+  it('auto-bootstraps and incrementally imports .beads/issues.jsonl in SessionStart hook', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cilqe-beads-sync-test-'));
+    const binDir = path.join(tmpDir, 'bin');
+    const repoDir = path.join(tmpDir, 'repo');
+    const beadsDir = path.join(repoDir, '.beads');
+    const logPath = path.join(tmpDir, 'bd-calls.log');
+    const fakeBd = path.join(binDir, 'bd');
+
+    try {
+      fs.mkdirSync(binDir, { recursive: true });
+      fs.mkdirSync(beadsDir, { recursive: true });
+      fs.writeFileSync(
+        path.join(beadsDir, 'issues.jsonl'),
+        `${JSON.stringify({ id: 'cilqe-test', title: 'Mock Ready Task' })}\n`,
+        'utf8',
+      );
+      fs.writeFileSync(
+        fakeBd,
+        [
+          '#!/usr/bin/env bash',
+          'set -euo pipefail',
+          `echo "$*" >> "${logPath}"`,
+          'if [ "${1:-}" = "bootstrap" ]; then',
+          `  mkdir -p "${path.join(beadsDir, 'embeddeddolt')}"`,
+          '  exit 0',
+          'fi',
+          'if [ "${1:-}" = "import" ]; then',
+          '  exit 0',
+          'fi',
+          'if [ "${1:-}" = "ready" ]; then',
+          '  echo \'[{"id":"cilqe-test","title":"Mock Ready Task"}]\'',
+          '  exit 0',
+          'fi',
+          'exit 0',
+        ].join('\n') + '\n',
+        { mode: 0o755 },
+      );
+
+      const env = { ...process.env, PATH: `${binDir}:${process.env.PATH ?? ''}` };
+      const readCalls = () =>
+        fs.readFileSync(logPath, 'utf8').trim().split('\n').filter(Boolean);
+
+      // Run 1: fresh clone (no embeddeddolt) -> bootstrap then ready
+      const res1 = runNodeHook('session-start-beads.mjs', { cwd: repoDir }, { cwd: repoDir, env });
+      expect(res1.injectSteps[0].systemMessage.systemMessage).toContain('cilqe-test');
+      expect(readCalls()).toEqual([
+        'bootstrap --yes --sandbox',
+        'ready --json --limit 10 --sandbox',
+      ]);
+      const hashFile = path.join(beadsDir, 'export-state', 'jsonl-sync-hash');
+      expect(fs.existsSync(hashFile)).toBe(true);
+      const firstHash = fs.readFileSync(hashFile, 'utf8').trim();
+
+      // Run 2: unchanged JSONL -> only ready (no bootstrap, no import)
+      fs.writeFileSync(logPath, '', 'utf8');
+      const res2 = runNodeHook('session-start-beads.mjs', { cwd: repoDir }, { cwd: repoDir, env });
+      expect(res2.injectSteps[0].systemMessage.systemMessage).toContain('cilqe-test');
+      expect(readCalls()).toEqual(['ready --json --limit 10 --sandbox']);
+
+      // Run 3: modified JSONL -> import then ready, hash updated
+      fs.writeFileSync(logPath, '', 'utf8');
+      fs.appendFileSync(
+        path.join(beadsDir, 'issues.jsonl'),
+        `${JSON.stringify({ id: 'cilqe-test-2', title: 'Second Task' })}\n`,
+        'utf8',
+      );
+      const res3 = runNodeHook('session-start-beads.mjs', { cwd: repoDir }, { cwd: repoDir, env });
+      expect(res3.injectSteps[0].systemMessage.systemMessage).toContain('cilqe-test');
+      expect(readCalls()).toEqual([
+        'import --sandbox',
+        'ready --json --limit 10 --sandbox',
+      ]);
+      const secondHash = fs.readFileSync(hashFile, 'utf8').trim();
+      expect(secondHash).not.toBe(firstHash);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });

@@ -18,7 +18,7 @@
       {
         "type": "command",
         "command": "./hooks/run-node.sh ./hooks/session-start-beads.mjs",
-        "timeout": 10
+        "timeout": 30
       }
     ]
   },
